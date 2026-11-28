@@ -1,8 +1,8 @@
 """Journal profile, journal conformance and Word export helpers (stdlib only). [C72, C73, C76]
 
 A manuscript is written for one journal. The journal's requirements are read once, from the official guide
-for authors, into submission/JOURNAL_PROFILE.md at S2 (before writing starts) and enforced on the manuscript
-at S7. Each check returns (blockers, warnings).
+for authors, into submission/JOURNAL_PROFILE.md at the protocol stage (before writing) and enforced on the manuscript
+at the manuscript stage. Each check returns (blockers, warnings).
 """
 
 from __future__ import annotations
@@ -235,7 +235,7 @@ def check_conformance(profile_text: str, text: str, highlights: str, figure_file
         ref_limit = parse_limit(prof.get("max references", "none"))
         item_limit = parse_limit(prof.get("max display items", "none"))
     except ValueError as exc:
-        return [f"{PROFILE} has an unreadable value {exc}; fix it (S2 gate) [C72]"], []
+        return [f"{PROFILE} has an unreadable value {exc}; fix it (protocol gate) [C72]"], []
     main = main_text_words(sections)
     if main_limit is not None and main > main_limit:
         blockers.append(f"main text has {main} words; the journal allows {main_limit} [C73]")

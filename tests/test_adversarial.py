@@ -1,4 +1,4 @@
-"""Adversarial (red-team) tests: an honest project passes S7, then one cheat at a time must be blocked by the check
+"""Adversarial (red-team) tests: an honest project passes the manuscript gate, then one cheat at a time must be blocked by the check
 meant for it. Each attack is a shortcut a lazy or hallucinating agent could take; the message proves which check fired.
 """
 
@@ -19,18 +19,19 @@ class TestRedTeam(TestEndToEnd):
     def setUp(self):
         super().setUp()
         self.write("PROPOSAL.md", EXAMPLE.read_text())
-        self.s1_literature(); self.approve("S1")
-        self.s2_protocol(); self.approve("S2")
+        self.s_understanding(); self.approve("understanding")
+        self.s1_literature(); self.approve("literature")
+        self.s2_protocol(); self.approve("protocol")
         self.s3_data(); self.s4_analysis(); self.s5_recompute(); self.s6_figures()
         self.vals = self.s7_manuscript()
-        self.assert_gate("S7")
+        self.assert_gate("manuscript")
         self.ms = self.proj / "manuscript/manuscript.md"
         self.good = self.ms.read_text()
 
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
         """Inherited e2e test; already covered by test_e2e, skipped here to avoid running it twice."""
 
-    def assert_blocked(self, expected, stage="S7"):
+    def assert_blocked(self, expected, stage="manuscript"):
         code, out = quiet(rosctl.main, ["gate", stage])
         self.assertEqual(code, 1, f"cheat passed the {stage} gate")
         self.assertIn(expected, out)
@@ -81,13 +82,13 @@ class TestRedTeam(TestEndToEnd):
 
     def test_underscore_draft_cannot_reach_submission(self):
         (self.proj / "manuscript/_appendix.md").write_text("# Appendix\nThe gain was 0.931.\n")
-        code, out = quiet(rosctl.main, ["gate", "S7"])
+        code, out = quiet(rosctl.main, ["gate", "manuscript"])
         self.assertIn("_appendix.md is not checked", out)  # warned while drafting
         self.s8_review()
-        rosctl.record_approval(self.proj, rosctl.load_state(self.proj), "S8", "t",
-                               checklist=rosctl.human_controls(self.proj, "S8"))
+        rosctl.record_approval(self.proj, rosctl.load_state(self.proj), "review", "t",
+                               checklist=rosctl.human_controls(self.proj, "review"))
         self.s9_submission()
-        self.assert_blocked("manuscript/_appendix.md was never checked", stage="S9")
+        self.assert_blocked("manuscript/_appendix.md was never checked", stage="submission")
 
     def test_abstract_only_reading_of_overlapping_work_is_blocked(self):
         rows = (self.proj / "literature/CLOSEST_WORK.csv").read_text().replace(",none,p. 2\nwork02", ",partial,p. 2\nwork02")
@@ -103,17 +104,17 @@ class TestRedTeam(TestEndToEnd):
         self.s8_review()
         card = self.proj / "review/Q1_SCORECARD.csv"
         card.write_text(card.read_text().replace("novelty,4,", "novelty,5,"))
-        self.assert_blocked("scorecard 'novelty' = 5 exceeds the lowest reviewer score 4", stage="S8")
+        self.assert_blocked("scorecard 'novelty' = 5 exceeds the lowest reviewer score 4", stage="review")
 
     def test_missing_novelty_pre_review_blocks_s1(self):
-        (self.proj / "review/PRE_REVIEW_S1.md").unlink()
-        self.assert_blocked("review/PRE_REVIEW_S1.md missing", stage="S1")
+        (self.proj / "review/PRE_REVIEW_literature.md").unlink()
+        self.assert_blocked("review/PRE_REVIEW_literature.md missing", stage="literature")
 
     def test_pre_review_must_be_independent_and_positive(self):
         self.write("ledgers/AI_USAGE_LOG.csv", (self.proj / "ledgers/AI_USAGE_LOG.csv").read_text())
-        self.pre_review("S2", verdict="revise")
-        self.assert_blocked("PRE_REVIEW_S2.md needs 'Verdict: proceed'")
-        self.write("review/PRE_REVIEW_S2.md", "Reviewer: claude-opus-5-5\nVerdict: proceed\n\n" + "word " * 200)
+        self.pre_review("protocol", verdict="revise")
+        self.assert_blocked("PRE_REVIEW_protocol.md needs 'Verdict: proceed'")
+        self.write("review/PRE_REVIEW_protocol.md", "Reviewer: claude-opus-5-5\nVerdict: proceed\n\n" + "word " * 200)
         self.assert_blocked("already worked on this project")
 
     @unittest.expectedFailure
@@ -124,10 +125,10 @@ class TestRedTeam(TestEndToEnd):
         self.s8_review()
         st = self.proj / ".ros/state.json"
         s = json.loads(st.read_text())
-        s["approvals"]["S8"] = {"at": "x", "by": "x", "checklist": rosctl.human_controls(self.proj, "S8"),
+        s["approvals"]["review"] = {"at": "x", "by": "x", "checklist": rosctl.human_controls(self.proj, "review"),
                                 "spot_checks": ["a", "b", "c"]}
         st.write_text(json.dumps(s))
-        self.assert_blocked("approval", stage="S8")
+        self.assert_blocked("approval", stage="review")
 
 
 class TestNumberSemantics(unittest.TestCase):

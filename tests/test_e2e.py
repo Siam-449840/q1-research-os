@@ -1,4 +1,4 @@
-"""End-to-end: a toy study driven through every gate S0 -> S10, then fault injection.
+"""End-to-end: a toy study driven through every gate intake -> revision, then fault injection.
 
 Offline and stdlib-only. Results are genuinely computed by analysis scripts run via `rosctl run`;
 references go through the real rosrefs.verify_bib path with an offline registry stand-in. Human
@@ -123,6 +123,17 @@ class TestEndToEnd(ProjectCase):
         self.assertEqual(code, 0, out)
 
     # ---------------------------------------------------------------- stages
+    def s_understanding(self):
+        keys = [f"work{i:02d}" for i in range(10)]
+        self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{10.5555/{k}}},\n year={{2020}}\n}}\n" for k in keys))
+        self.write("understanding/UNDERSTANDING.md", "# Understanding\n\n## Core concepts\n\n"
+                   + "".join(f"- Concept {i}: definition and why it matters for validation [@{k}]\n" for i, k in enumerate(keys))
+                   + "\n## In my own words\n\n" + PROSE * 12
+                   + "\n## What I do not know yet\n\n- how zones are delineated\n- reporting noise size\n- seasonal effects\n")
+        self.write("review/PRE_REVIEW_understanding.md", "# Examiner\nReviewer: human: supervisor\nVerdict: proceed\n\n"
+                   + "".join(f"Q{i}: why does random splitting mislead?\nA{i}: neighbouring plots share conditions.\n" for i in range(1, 6))
+                   + PROSE * 8)
+
     def s1_literature(self):
         self.write("literature/SEARCH_PROTOCOL.md", "# Search protocol\n\n" + PROSE * 6)
         purposes = ["main", "counter-evidence", "grey/regional"] + ["main"] * 9
@@ -143,7 +154,7 @@ class TestEndToEnd(ProjectCase):
         rosctl.rosrefs.write_ledger(self.proj, rows)
         self.write("literature/NOVELTY_VERDICT.md", "# Novelty verdict\n\nRecommendation: proceed.\n\n" + PROSE * 8
                    + "\n## Contrary evidence\n\n" + PROSE + "\n## Search limitations\n\n" + PROSE)
-        self.pre_review("S1")
+        self.pre_review("literature")
 
     def pre_review(self, stage, verdict="proceed"):
         self.write(f"review/PRE_REVIEW_{stage}.md", f"# Pre-review {stage}\nReviewer: human: domain expert\n"
@@ -158,7 +169,7 @@ class TestEndToEnd(ProjectCase):
                                                     "Normality of the fold differences is checked first. Pre-registered analyses: A1 leave-site-out OLS RMSE; "
                                                     "A2 random five-fold comparison arm.\n\n")
         self.write("protocol/PROTOCOL.md", body + "## 11. Deviations\n\nNone yet.\n")
-        self.pre_review("S2")
+        self.pre_review("protocol")
         self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE)  # the journal's rules are fixed before writing (C72)
         self.write("submission/JOURNAL_PROFILE.md", PROFILE.replace(" (CSL: elsevier-harvard)", ""))  # offline: no CSL fetch
 
@@ -262,78 +273,79 @@ class TestEndToEnd(ProjectCase):
     # ---------------------------------------------------------------- the test
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
         self.write("PROPOSAL.md", EXAMPLE.read_text())
-        self.assert_gate("S0")
-        self.s1_literature(); self.approve("S1")
-        self.s2_protocol(); self.approve("S2")
-        self.s3_data(); self.assert_gate("S3")
-        self.s4_analysis(); self.assert_gate("S4")
-        self.s5_recompute(); self.assert_gate("S5")
-        self.s6_figures(); self.assert_gate("S6")
-        vals = self.s7_manuscript(); self.assert_gate("S7")
+        self.assert_gate("intake")
+        self.s_understanding(); self.approve("understanding")
+        self.s1_literature(); self.approve("literature")
+        self.s2_protocol(); self.approve("protocol")
+        self.s3_data(); self.assert_gate("data")
+        self.s4_analysis(); self.assert_gate("analysis")
+        self.s5_recompute(); self.assert_gate("recompute")
+        self.s6_figures(); self.assert_gate("figures")
+        vals = self.s7_manuscript(); self.assert_gate("manuscript")
         self.assertEqual(rosctl.check_stats(self.proj).warnings, [])  # the t-test was found and recomputed
         self.assertFalse(any("unverifiable" in w and "work00" in w for w in rosctl.check_citations(self.proj).warnings))
-        self.s8_review(); self.approve("S8")
-        self.s9_submission(); self.approve("S9")
+        self.s8_review(); self.approve("review")
+        self.s9_submission(); self.approve("submission")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
-        self.assert_gate("S10")
+        self.assert_gate("revision")
         code, out = quiet(rosctl.main, ["status"])
         self.assertIn("Current stage: DONE", out)
 
         ms = self.proj / "manuscript/manuscript.md"
         good = ms.read_text()
         ms.write_text(good.replace(f"was {vals['group_cv_rmse']}", "was 0.111"))  # fabricated number
-        code, out = self.gate("S7")
+        code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("0.111", out)
         ms.write_text(good)
 
         raw = self.proj / "data/raw/d1/plots.csv"
         original = raw.read_text()
         raw.write_text(original.replace("S1,", "S9,", 1))  # tampered raw data
-        code, out = self.gate("S7")
+        code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("sha256 mismatch", out)
         raw.write_text(original)
 
         proto = self.proj / "protocol/PROTOCOL.md"
         frozen = proto.read_text()
         proto.write_text(frozen.replace("p below alpha", "p below 0.10"))  # moved goalposts after freeze
-        code, out = self.gate("S7")
+        code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("changed after freeze", out)
-        self.assertNotIn("S8", rosctl.load_state(self.proj)["passed"])  # later passes invalidated
+        self.assertNotIn("review", rosctl.load_state(self.proj)["passed"])  # later passes invalidated
         proto.write_text(frozen)
-        self.assert_gate("S7")
+        self.assert_gate("manuscript")
 
         metrics = self.proj / "results/metrics.json"
         honest = metrics.read_text()
         metrics.write_text(honest.replace('"df": 4', '"df": 40'))  # hand-edited result file
-        code, out = self.gate("S7")
+        code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("not produced by a logged", out)
         metrics.write_text(honest)
 
         ms.write_text(good + "\nI hope this helps! Let me know if you want a longer discussion.\n")
-        code, out = self.gate("S7")  # a chatbot wrapper left in the paper (C74)
+        code, out = self.gate("manuscript")  # a chatbot wrapper left in the paper (C74)
         self.assertEqual(code, 1); self.assertIn("[C74", out)
         ms.write_text(good.replace("## 4. Discussion", "## 4. Interpretation"))
-        code, out = self.gate("S7")  # the journal's required section order is broken (C73)
+        code, out = self.gate("manuscript")  # the journal's required section order is broken (C73)
         self.assertEqual(code, 1); self.assertIn("[C73]", out)
 
         ms.write_text(good.replace("Validation design matters.", "These results prove that validation design matters."))
-        code, out = self.gate("S7")  # misreporting language must fail the gate itself, not only the linter
+        code, out = self.gate("manuscript")  # misreporting language must fail the gate itself, not only the linter
         self.assertEqual(code, 1); self.assertIn("[E41]", out)
         ms.write_text(good)
 
         locked = self.proj / "analysis/tests/test_splits.py"
         original_test = locked.read_text()
         locked.write_text("import unittest\n")  # test gutted after the lock
-        code, out = self.gate("S7")
-        self.assertEqual(code, 1); self.assertIn("after the S4 test lock", out)
+        code, out = self.gate("manuscript")
+        self.assertEqual(code, 1); self.assertIn("after the analysis-stage test lock", out)
         locked.write_text(original_test)
-        self.assert_gate("S7")
+        self.assert_gate("manuscript")
 
         if HAS_PANDOC:  # a passing gate exports the final Word file, not a draft (C76)
             code, out = quiet(rosctl.main, ["export-docx"])
             self.assertEqual(code, 0, out)
-            self.assertIn("S7 gate passed", out)
+            self.assertIn("manuscript gate passed", out)
             self.assertTrue((self.proj / "submission/out/manuscript.docx").is_file())
 
 

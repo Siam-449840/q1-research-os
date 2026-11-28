@@ -1,12 +1,12 @@
 ---
 name: q1-write
-description: Write and revise the manuscript for ONE target journal - its sections, limits, abstract format, reference style and tone taken from submission/JOURNAL_PROFILE.md and its exemplar papers - with every claim bound to evidence, then a science-aware pass that removes generic LLM prose, then the Word export for the supervisor or the journal. Use in S7, when the user says "write the paper", "write the discussion", "make it read like a person wrote it", "humanize", "format for <journal>", "export to Word/docx", or when `rosctl check style` or `rosctl check journal` fails.
+description: Write and revise the manuscript for ONE target journal - its sections, limits, abstract format, reference style and tone taken from submission/JOURNAL_PROFILE.md and its exemplar papers - with every claim bound to evidence, then a science-aware pass that removes generic LLM prose, then the Word export for the supervisor or the journal. Use in manuscript, when the user says "write the paper", "write the discussion", "make it read like a person wrote it", "humanize", "format for <journal>", "export to Word/docx", or when `rosctl check style` or `rosctl check journal` fails.
 ---
 
 # Journal-targeted writing
 
-The constitution (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) overrides this skill. The S7 playbook
-(`q1-pipeline/stages/S7_manuscript.md`) defines the evidence rules; this skill defines how to write well
+The constitution (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) overrides this skill. The manuscript playbook
+(`q1-pipeline/stages/08_manuscript.md`) defines the evidence rules; this skill defines how to write well
 within them.
 
 ## 1. Before the first sentence
@@ -14,7 +14,7 @@ within them.
 Read in full (not skimmed):
 
 1. `submission/JOURNAL_PROFILE.md`: section names and order, word limits, abstract format, keywords,
-   highlights, reference style, house style. These are the journal's rules, copied from its guide in S2.
+   highlights, reference style, house style. These are the journal's rules, copied from its guide in protocol.
 2. The exemplar papers listed in the profile (full text in `literature/text/`; fetch them with
    `rosctl add-ref` + `rosctl fetch-text`). Write down in the profile's "Structure and tone" section how they
    state the gap, report results and place limitations. Model the manuscript on them, not on a generic
@@ -25,7 +25,7 @@ Read in full (not skimmed):
    wrote themselves (a thesis chapter or report). Match its sentence length, word choice and transitions.
    Keep it out of `manuscript/`: it is not part of the paper.
 
-## 2. Section loop (repeat for every section, in the S7 writing order)
+## 2. Section loop (repeat for every section, in the manuscript writing order)
 
 1. **Plan:** list the section's claims as bullets, each with its source: `[Source: results/...]`,
    `[@citekey]` or the protocol line. A claim without a source is deleted, not softened.
@@ -54,7 +54,7 @@ Read in full (not skimmed):
 Adapted for science from humanizer (MIT, see `THIRD_PARTY_NOTICES.md`). Read the section once, mark the
 patterns below, then rewrite whole sentences around their specific claim. Do not patch words one by one.
 
-**Remove (the S7 gate blocks these):**
+**Remove (the manuscript gate blocks these):**
 
 - Chatbot residue: "Certainly!", "I hope this helps", "Here is the revised ...", "As an AI ...".
 - Knowledge-limit text: "as of my last training update", "while specific details are limited".
@@ -97,7 +97,7 @@ patterns below, then rewrite whole sentences around their specific claim. Do not
   sentence. Check the target journal's current AI policy (H23); it can be stricter. Undisclosed use and
   fabricated content are what get papers rejected or retracted.
 - Therefore the goal is: specific, evidence-bound text in the journal's style, revised by the owner, and an
-  accurate AI declaration (`ledgers/AI_USAGE_LOG.csv` → the Generative AI section). At S9 the owner confirms
+  accurate AI declaration (`ledgers/AI_USAGE_LOG.csv` → the Generative AI section). At submission the owner confirms
   H28: they revised every section in their own words and can explain every sentence and number without the AI.
 - Ask the owner to rewrite at least the Introduction's gap paragraph and the Discussion's interpretation in
   their own words. These parts carry the argument, and reviewers judge expertise from them.
@@ -110,7 +110,7 @@ for length, run the checks after every chunk, and paste the gate output instead 
 ## 7. Word export
 
 - Supervisor copy: `rosctl export-docx --draft --with-sources` (marked DRAFT; evidence bindings visible).
-- Final copy: `rosctl export-docx` refuses while the S7 gate fails. Output: `submission/out/manuscript.docx`.
+- Final copy: `rosctl export-docx` refuses while the manuscript gate fails. Output: `submission/out/manuscript.docx`.
 - Journal formatting: references use `submission/style.csl` (downloaded automatically from the CSL repository
   when the profile says `Reference style: ... (CSL: <name>)`); page styles use `submission/reference.docx`
   if the journal provides a Word template (open it, save it as reference.docx).

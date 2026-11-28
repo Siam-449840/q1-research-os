@@ -1,7 +1,7 @@
 # Open data for computational agriculture research
 
 > Curated November 2026. URLs were checked to respond at curation time, but **datasets move, versions
-> change and licenses differ by product**. In S3 the agent must open each source page, record the exact
+> change and licenses differ by product**. In data the agent must open each source page, record the exact
 > version/access date and the license in `ledgers/DATA_PROVENANCE.csv`, and never assume a license
 > from this list.
 

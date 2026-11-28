@@ -1,4 +1,4 @@
-# S5: Independent re-computation
+# recompute: Independent re-computation
 
 **Goal:** catch silent bugs. Every headline statistic is computed a second time by an independent
 route. If the two disagree, the paper is not ready.
@@ -20,7 +20,7 @@ route. If the two disagree, the paper is not ready.
    `stat_id, hypothesis_id, description, primary_value, primary_method, independent_value,
    independent_method, abs_tolerance, rel_tolerance, status`.
    Choose tolerances before comparing (e.g. 1e-6 for deterministic, 1e-2 relative for bootstrap).
-4. Any mismatch → STOP. Find which one is wrong. Fix the bug, re-run S4 outputs, re-compute. Record the
+4. Any mismatch → STOP. Find which one is wrong. Fix the bug, re-run analysis outputs, re-compute. Record the
    bug and fix in `ledgers/DECISION_LOG.csv` (this is valuable evidence of rigour).
 5. Use the `q1-verify` skill for the comparison script.
-6. `rosctl gate S5`.
+6. `rosctl gate recompute`.

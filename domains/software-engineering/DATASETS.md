@@ -1,6 +1,6 @@
 # Open data for empirical software engineering
 
-> Record version/access date and license for each source in S3. Respect API terms and rate limits;
+> Record version/access date and license for each source in data. Respect API terms and rate limits;
 > never collect personal data beyond what the study needs (developer emails are personal data).
 
 | Source | What | URL |

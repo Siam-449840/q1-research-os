@@ -1,6 +1,6 @@
 ---
 name: q1-verify
-description: Verification toolkit for Q1 Research OS - number provenance, citation/claim support, independent re-computation audits, reference existence checks and reproducibility re-runs. Use in S5, S7 and S8, whenever a number or citation is added to the manuscript, or when the user asks "check everything" / "is this traceable?".
+description: Verification toolkit for Q1 Research OS - number provenance, citation/claim support, independent re-computation audits, reference existence checks and reproducibility re-runs. Use in recompute, manuscript and review, whenever a number or citation is added to the manuscript, or when the user asks "check everything" / "is this traceable?".
 ---
 
 # Verification toolkit
@@ -59,9 +59,9 @@ bibvet refs/refs.bib
 academic-refchecker --paper manuscript/manuscript.md
 ```
 
-Save outputs to `review/refcheck_<date>.txt`. Any unresolved reference is a blocker for S8.
+Save outputs to `review/refcheck_<date>.txt`. Any unresolved reference is a blocker for review.
 
-## 5. Reproducibility re-run (S8 auditor)
+## 5. Reproducibility re-run (review auditor)
 
 From a clean clone: create the environment from the lock file, run `analysis/run_all.sh`, then
 diff `results/` against the committed versions (byte-identical or within stated tolerances). Report

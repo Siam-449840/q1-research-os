@@ -1,4 +1,4 @@
-# S7: Evidence-bound manuscript
+# manuscript: Evidence-bound manuscript
 
 **Goal:** a complete, journal-formatted draft in which every number is provenanced, every citation is
 verified and supports its sentence, and the contribution is unmistakable.
@@ -13,7 +13,7 @@ Keywords / Highlights → statements (data, code, AI use, CRediT, competing inte
 - **Methods:** enough detail to replicate: data (IDs, versions, access dates), preprocessing, models,
   hyperparameter search, validation design, metrics, statistics as pre-registered, software versions
   (in `code spans`), seeds, hardware, and a "Deviations from protocol" paragraph. The Deviations paragraph must match
-  `ledgers/PROTOCOL_EXECUTION.csv`; the S7 gate blocks "no deviations" while any analysis is a deviation or unexecuted. Cite the reporting
+  `ledgers/PROTOCOL_EXECUTION.csv`; the manuscript gate blocks "no deviations" while any analysis is a deviation or unexecuted. Cite the reporting
   guideline you followed.
 - **Results:** one subsection per RQ. First sentence answers the RQ. Then numbers with uncertainty and
   figure/table references. No interpretation beyond the numbers. Exploratory results clearly labelled.
@@ -30,7 +30,7 @@ Keywords / Highlights → statements (data, code, AI use, CRediT, competing inte
 After editing text, run `rosctl provenance --apply`: it re-points ledger rows whose line moved (C60).
 
 1. Draft ≤ 800 words at a time in `manuscript/manuscript.md` (or one file per section; files starting
-   with `_` are ignored by checks and must be merged or removed before S9).
+   with `_` are ignored by checks and must be merged or removed before submission).
 2. While drafting, bind sources: `[@citekey]` or `[Source: results/<file>]`. Copy numbers from results
    files, never from memory. Never cite as (Author, Year), `\cite{}` or [1]: those bypass verification (C62).
    Inequalities are numbers too: bind `p < .001` with `rosctl cite-number "<.001" <file> <locator>` (the
@@ -54,8 +54,8 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
    (C70; attached as a supplement).
 6. Embed every figure where the text first cites it: `![Fig. 1. <finding>](figures/<file>)`.
    `rosctl export-docx --draft --with-sources` builds a marked review copy for the supervisor at any time;
-   `rosctl export-docx` builds `submission/out/manuscript.docx` once the S7 gate passes (C76).
-7. `rosctl gate S7`.
+   `rosctl export-docx` builds `submission/out/manuscript.docx` once the manuscript gate passes (C76).
+7. `rosctl gate manuscript`.
 
 ## Failure modes
 
@@ -88,7 +88,7 @@ whose producing script is known from the output manifest; decide the `CHOOSE` it
 - Complete `submission/REPORTING_CHECKLIST.md` (C70): name the guideline from `.ros/domain/REPORTING.md`
   and give one row per item with the section, figure or table that answers it (>= 8 rows, no empty or n/a
   locations).
-- Overlapping closest works must be cited from full text (C69); see S1.
+- Overlapping closest works must be cited from full text (C69); see literature.
 
 ## v1.6 requirements (enforced)
 

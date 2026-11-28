@@ -1,6 +1,6 @@
 # Data collection protocol
 
-<!-- Needed only for data YOU collected (DATA_PROVENANCE origin = owner-collected). The S3 gate requires
+<!-- Needed only for data YOU collected (DATA_PROVENANCE origin = owner-collected). The data gate requires
 >= 150 words outside this comment (C77). Write it from your field book or lab notebook, not from memory of
 what should have happened. Cover:
 - who collected the data, when (dates), where (sites, coordinates or institutions);

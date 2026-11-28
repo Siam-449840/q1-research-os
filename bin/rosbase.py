@@ -46,21 +46,7 @@ SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
 AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
 AGENT_PROCESS_NAMES = {"claude", "codex", "gemini", "agy", "antigravity", "cursor-agent", "aider"}
 STATE_FILE = Path(".ros/state.json")
-STAGES = ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"]
-STAGE_NAMES = {
-    "S0": "Proposal intake & lint",
-    "S1": "Literature, positioning & novelty",
-    "S2": "Protocol & pre-registration freeze",
-    "S3": "Data acquisition & provenance",
-    "S4": "Analysis pipeline (tested, logged)",
-    "S5": "Independent re-computation",
-    "S6": "Figures & tables",
-    "S7": "Evidence-bound manuscript",
-    "S8": "Adversarial Q1 review",
-    "S9": "Submission package",
-    "S10": "Revision & rebuttal",
-}
-APPROVAL_STAGES = {"S1", "S2", "S8", "S9"}
+# stage order, labels, gates and approvals: core/STAGES.csv (loaded below, after read_csv)
 RUBRIC_DIMENSIONS = [
     "significance", "novelty", "positioning", "design_validity",
     "external_validity", "statistical_rigor", "baselines", "robustness",
@@ -245,7 +231,11 @@ def load_state(root: Path) -> dict:
     path = root / STATE_FILE
     if not path.exists():
         raise SystemExit(f"error: {path} not found. Run `rosctl init <dir>` or cd into a project.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if state.get("version", 1) < STATE_VERSION:
+        raise SystemExit("error: this project uses the v1 stage numbering (S0-S10). Run `rosctl migrate` once; it backs "
+                         "up the state and maps each stage to its v2 name.")
+    return state
 
 
 def save_state(root: Path, state: dict) -> None:
@@ -267,3 +257,50 @@ def protocol_hash(root: Path) -> str:
     return hashlib.sha256(protocol_core(root).encode("utf-8")).hexdigest()
 
 
+# --------------------------------------------------------------------------- stage registry (v2)
+
+STATE_VERSION = 2
+STAGE_REGISTRY = FRAMEWORK_ROOT / "core/STAGES.csv"
+
+
+def load_stage_registry(path: Path = STAGE_REGISTRY) -> List[Dict[str, str]]:
+    """core/STAGES.csv is the single source of stage order; a malformed registry stops rosctl instead of guessing."""
+    rows = read_csv(path)
+    ids = [r.get("id", "") for r in rows]
+    if not rows or len(set(ids)) != len(ids) or not all(re.fullmatch(r"[a-z][a-z_]*", i) for i in ids):
+        raise SystemExit(f"error: {path} must list unique lower-case stage ids")
+    if [r.get("position") for r in rows] != [str(i) for i in range(len(rows))]:
+        raise SystemExit(f"error: {path} positions must be 0..{len(rows) - 1} in order")
+    if any(r.get("approval") not in {"yes", "no"} for r in rows):
+        raise SystemExit(f"error: {path} approval must be yes or no")
+    return rows
+
+
+STAGE_ROWS = load_stage_registry()
+STAGES = [r["id"] for r in STAGE_ROWS]
+STAGE_NAMES = {r["id"]: r["label"] for r in STAGE_ROWS}
+APPROVAL_STAGES = {r["id"] for r in STAGE_ROWS if r["approval"] == "yes"}
+LEGACY_STAGE_IDS = {r["legacy_id"]: r["id"] for r in STAGE_ROWS if r.get("legacy_id")}
+MODES = {
+    "quantitative": "computational or secondary-data analysis (all standard gates)",
+    "primary-data": "you collect data from human participants or animals: ethics approval and consent are enforced at "
+                    "the data stage",
+}
+PLANNED_MODES = {
+    "qualitative": "interview, archival or text interpretation: coding-frame and reflexivity gates are not built yet",
+    "review": "systematic review / meta-analysis: PRISMA flow and screening gates are not built yet",
+}
+
+
+def stage_id(name: str) -> str:
+    """Normalise a stage argument; a v1 'S7' gets a clear pointer to its v2 name instead of a silent mapping."""
+    low = name.strip().lower()
+    if low in STAGES:
+        return low
+    legacy = LEGACY_STAGE_IDS.get(name.strip().upper())
+    hint = f" (v1 '{name.strip().upper()}' is now '{legacy}')" if legacy else ""
+    raise SystemExit(f"error: unknown stage '{name}'{hint}. Stages: {', '.join(STAGES)}")
+
+
+def project_modes(state: dict) -> List[str]:
+    return state.get("modes") or ["quantitative"]

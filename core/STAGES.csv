@@ -1,0 +1,13 @@
+id,position,label,approval,gate,playbook,legacy_id
+intake,0,Proposal intake and lint,no,stage_intake,00_intake.md,S0
+understanding,1,Understanding of the field (examiner-checked),yes,stage_understanding,01_understanding.md,
+literature,2,"Literature, positioning and novelty",yes,stage_literature,02_literature.md,S1
+protocol,3,Protocol and pre-registration freeze,yes,stage_protocol,03_protocol.md,S2
+data,4,Data acquisition and provenance,no,stage_data,04_data.md,S3
+analysis,5,"Analysis pipeline (tested, logged)",no,stage_analysis,05_analysis.md,S4
+recompute,6,Independent re-computation,no,stage_recompute,06_recompute.md,S5
+figures,7,Figures and tables,no,stage_figures,07_figures.md,S6
+manuscript,8,Evidence-bound manuscript,no,stage_manuscript,08_manuscript.md,S7
+review,9,Adversarial Q1 review,yes,stage_review,09_review.md,S8
+submission,10,Submission package (DOCX),yes,stage_submission,10_submission.md,S9
+revision,11,Revision and rebuttal,no,stage_revision,11_revision.md,S10

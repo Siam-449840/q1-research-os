@@ -1,6 +1,6 @@
 # Data Card
 
-<!-- Written in S3. One section per dataset ID from ledgers/DATA_PROVENANCE.csv. -->
+<!-- Written in data. One section per dataset ID from ledgers/DATA_PROVENANCE.csv. -->
 
 ## D1: <dataset name>
 

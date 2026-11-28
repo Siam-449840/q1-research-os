@@ -1,6 +1,6 @@
 ---
 name: q1-literature
-description: Systematic, logged, legal literature search and reference verification for Q1 Research OS - paper-search CLI/MCP (OpenAlex, Crossref, Semantic Scholar, arXiv, PubMed, CORE, DOAJ...), OpenAlex citation snowballing, open-access PDF download, PaperQA2 question answering over PDFs, Zotero, and DOI-verified BibTeX. Use in S1 (novelty), S7 (citations) and S8 (adversarial evidence).
+description: Systematic, logged, legal literature search and reference verification for Q1 Research OS - paper-search CLI/MCP (OpenAlex, Crossref, Semantic Scholar, arXiv, PubMed, CORE, DOAJ...), OpenAlex citation snowballing, open-access PDF download, PaperQA2 question answering over PDFs, Zotero, and DOI-verified BibTeX. Use in literature (novelty), manuscript (citations) and review (adversarial evidence).
 ---
 
 # Literature toolkit
@@ -82,7 +82,7 @@ If the owner uses Zotero: Zotero 7 desktop running with the local API enabled, p
 `refs/refs.bib` (Better BibTeX keeps citekeys stable). Zotero is a convenience; `refs/refs.bib` is
 what `rosctl` checks.
 
-## 6. Search-quality checklist (S1)
+## 6. Search-quality checklist (literature)
 
 - ≥ 3 sources, ≥ 10 queries, synonyms per concept, date range justified.
 - Forward + backward snowballing on the 3–5 closest papers.

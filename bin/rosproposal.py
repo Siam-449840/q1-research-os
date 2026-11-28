@@ -1,4 +1,4 @@
-"""PROPOSAL.md linter (S0). Split from rosctl.py in v2 P0 without behaviour change."""
+"""PROPOSAL.md linter (intake stage). Split from rosctl.py in v2 P0 without behaviour change."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
     refs = set(re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", body)) | set(CITE_RE.findall(body))
     if len(refs) < MIN_PROPOSAL_REFS:
         rep.block(f"State of Knowledge and Gap cites {len(refs)} prior works by DOI or [@citekey] (need >= "
-                  f"{MIN_PROPOSAL_REFS}): name the closest works so S1 can verify the gap [C67]")
+                  f"{MIN_PROPOSAL_REFS}): name the closest works so the literature stage can verify the gap [C67]")
     if not any(t in body.lower() for t in GAP_TYPES):
         rep.block("classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap [C67]")
 

@@ -1,7 +1,7 @@
 # Submission Checklist
 
 <!-- The agent ticks items only with evidence; the owner re-checks before submitting.
-`rosctl gate S9` fails while any "- [ ]" remains. Delete items that truly do not apply and say why in
+`rosctl gate submission` fails while any "- [ ]" remains. Delete items that truly do not apply and say why in
 ledgers/DECISION_LOG.csv. -->
 
 ## Journal requirements (from the current Guide for Authors, downloaded by the owner)
@@ -15,7 +15,7 @@ ledgers/DECISION_LOG.csv. -->
 - [ ] Journal AI-use policy read and declaration matches it
 
 ## Integrity
-- [ ] All rosctl gates S0-S8 pass (paste output into ledgers/DECISION_LOG.csv)
+- [ ] All rosctl gates intake-review pass (paste output into ledgers/DECISION_LOG.csv)
 - [ ] Reference audit clean (academic-refchecker / bibvet output saved in review/)
 - [ ] Similarity check run by the owner through the institution (Turnitin / iThenticate)
 - [ ] Reporting-guideline checklist completed and attached as supplementary material

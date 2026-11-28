@@ -39,7 +39,7 @@ Then fill `PROPOSAL.md` section by section from the answers, marking anything yo
    - **Data feasibility:** URLs, licenses, sizes, access verified?
    - **Figures:** do the planned figures tell the story without text?
    - **Venue fit:** do the target journals publish this design? Is the primary target journal named with
-     its guide-for-authors URL (the manuscript will be written for it from S2 on)?
+     its guide-for-authors URL (the manuscript will be written for it from protocol on)?
    - **Evidence density:** does the gap section cite >= 5 prior works by DOI, and does each one say what it
      did not do? A proposal that cites nothing produces a paper positioned against nothing.
 3. Present edits as a numbered list (old → new). Apply only those the owner accepts.

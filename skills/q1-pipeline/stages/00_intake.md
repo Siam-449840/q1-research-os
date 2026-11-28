@@ -1,4 +1,4 @@
-# S0: Proposal intake and lint
+# intake: Proposal intake and lint
 
 **Goal:** make sure the brief is specific enough that 90 % autonomous work will go in the right direction.
 Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 outcome.
@@ -20,7 +20,7 @@ Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 o
 4. Do **not** rewrite the owner's intent. Use the `q1-proposal` skill to propose concrete edits as a
    diff or a list, and ask the owner to accept/reject each. The owner edits `PROPOSAL.md` (or tells you
    to apply the accepted edits).
-5. Re-run `rosctl lint-proposal` until it has no blockers, then `rosctl gate S0`.
+5. Re-run `rosctl lint-proposal` until it has no blockers, then `rosctl gate intake`.
 
 ## Output
 
@@ -31,11 +31,11 @@ Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 o
 
 - Accepting a "new region, same method" contribution without challenge.
 - Silently changing the research question.
-- Starting S1 with datasets that have never been opened.
+- Starting literature with datasets that have never been opened.
 
 ## v1.5 proposal requirements (enforced by `rosctl lint-proposal`, C67)
 
-The S0 gate now blocks a proposal unless it has: >= 5 prior works cited by DOI or `[@citekey]` in
+The intake gate now blocks a proposal unless it has: >= 5 prior works cited by DOI or `[@citekey]` in
 "State of Knowledge and Gap"; a gap type (evidence, method, data/coverage, contradiction, transferability);
 for every hypothesis a rival explanation, discriminating prediction, decision rule and smallest effect size
 of interest; access status for every dataset; an uncertainty method (bootstrap, CI, posterior...); a

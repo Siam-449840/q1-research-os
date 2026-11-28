@@ -1,4 +1,4 @@
-# Reporting standards (choose in S2, complete in S7)
+# Reporting standards (choose in protocol, complete in manuscript)
 
 | Study type | Guideline | Where to get it |
 |---|---|---|

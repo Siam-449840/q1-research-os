@@ -1,4 +1,4 @@
-# S10: Revision and rebuttal
+# revision: Revision and rebuttal
 
 ## Steps
 
@@ -11,12 +11,12 @@
    **Change:** <section, line or figure; quote the new text>
    ```
 
-3. Classify each: text fix / new analysis / new data / disagreement. New analyses go through S4–S6
+3. Classify each: text fix / new analysis / new data / disagreement. New analyses go through analysis–figures
    with a `## Deviations` entry ("added at reviewer request") and new provenance rows.
 4. Disagree only with evidence (data, citations with CLAIM_SUPPORT rows), never with tone.
-5. Re-run `rosctl gate S7` and a fresh `q1-review` on the changed parts.
+5. Re-run `rosctl gate manuscript` and a fresh `q1-review` on the changed parts.
 6. Produce a tracked-changes version for the journal when the owner asks.
-7. `rosctl gate S10`. The owner submits the revision personally.
+7. `rosctl gate revision`. The owner submits the revision personally.
 
 ## v1.2 requirement (enforced)
 

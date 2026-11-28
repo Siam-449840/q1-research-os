@@ -29,28 +29,29 @@ until stage == DONE or the owner says stop
 
 | Stage | Playbook | Gate checks (summary) | Human gate |
 |---|---|---|---|
-| S0 | `stages/S0_proposal.md` | `rosctl lint-proposal` has no blockers | no |
-| S1 | `stages/S1_literature.md` | search protocol, ≥10 logged queries over ≥3 sources, ≥10 closest works, novelty verdict, every bib entry registry-verified (`rosctl verify-refs`: exists, title matches, not retracted) | **yes** |
-| S2 | `stages/S2_protocol.md` | protocol sections, hypotheses with decision rules, journal profile from the saved guide | **yes** (freezes protocol) |
-| S3 | `stages/S3_data.md` | data card, provenance rows, SHA-256 of raw files match | no |
-| S4 | `stages/S4_analysis.md` | logged successful run + passing tests after freeze, results present, last run not failed, split manifest shows no train/test group leakage | no |
-| S5 | `stages/S5_recompute.md` | every hypothesis re-computed by an independent method within tolerance | no |
-| S6 | `stages/S6_figures.md` | every figure has a script, ≥300 dpi, colour-blind safe | no |
-| S7 | `stages/S7_manuscript.md` | required sections, no placeholders, every number traced to an exact located cell, every citation verified with a (machine-checked) quote, every reported p-value recomputed, journal limits met, no chatbot residue or truncation | no |
-| S8 | `stages/S8_review.md` | four independent reviewer reports; 15-dimension scorecard all ≥4 with evidence; no open major issue | **yes** |
-| S9 | `stages/S9_submission.md` | cover letter, checklist fully ticked, journal verified by owner | **yes** |
-| S10 | `stages/S10_revision.md` | every reviewer comment has a response | no |
+| intake | `stages/00_intake.md` | `rosctl lint-proposal` has no blockers | no |
+| understanding | `stages/01_understanding.md` | >= 10 cited core concepts, owner's own explanation (>= 300 words), >= 3 unknowns, independent examiner with >= 5 answered questions | **yes** |
+| literature | `stages/02_literature.md` | search protocol, ≥10 logged queries over ≥3 sources, ≥10 closest works, novelty verdict, every bib entry registry-verified (`rosctl verify-refs`: exists, title matches, not retracted) | **yes** |
+| protocol | `stages/03_protocol.md` | protocol sections, hypotheses with decision rules, journal profile from the saved guide | **yes** (freezes protocol) |
+| data | `stages/04_data.md` | data card, provenance rows, SHA-256 of raw files match | no |
+| analysis | `stages/05_analysis.md` | logged successful run + passing tests after freeze, results present, last run not failed, split manifest shows no train/test group leakage | no |
+| recompute | `stages/06_recompute.md` | every hypothesis re-computed by an independent method within tolerance | no |
+| figures | `stages/07_figures.md` | every figure has a script, ≥300 dpi, colour-blind safe | no |
+| manuscript | `stages/08_manuscript.md` | required sections, no placeholders, every number traced to an exact located cell, every citation verified with a (machine-checked) quote, every reported p-value recomputed, journal limits met, no chatbot residue or truncation | no |
+| review | `stages/09_review.md` | four independent reviewer reports; 15-dimension scorecard all ≥4 with evidence; no open major issue | **yes** |
+| submission | `stages/10_submission.md` | cover letter, checklist fully ticked, journal verified by owner | **yes** |
+| revision | `stages/11_revision.md` | every reviewer comment has a response | no |
 
-Gates are **cumulative**: `rosctl gate S7` re-checks S0–S7, so a later edit cannot silently break an
+Gates are **cumulative**: `rosctl gate manuscript` re-checks intake–manuscript, so a later edit cannot silently break an
 earlier guarantee (for example, editing the frozen protocol or raw data).
 
 ## Companion skills (use them; they do not override the constitution)
 
-- `q1-proposal`: interview the owner and improve `PROPOSAL.md` (S0).
-- `q1-literature`: search, snowball, download open-access PDFs, PaperQA2, Zotero, BibTeX (S1, S7).
-- `q1-verify`: numbers, citations, claims, re-computation audits (S5, S7, S8).
-- `q1-review`: independent multi-reviewer panel and desk-reject simulation (S8).
-- `q1-write`: journal-targeted writing, science-aware removal of generic LLM prose, Word export (S7, S9).
+- `q1-proposal`: interview the owner and improve `PROPOSAL.md` (intake).
+- `q1-literature`: search, snowball, download open-access PDFs, PaperQA2, Zotero, BibTeX (literature, manuscript).
+- `q1-verify`: numbers, citations, claims, re-computation audits (recompute, manuscript, review).
+- `q1-review`: independent multi-reviewer panel and desk-reject simulation (review).
+- `q1-write`: journal-targeted writing, science-aware removal of generic LLM prose, Word export (manuscript, submission).
 - If installed (see docs/SETUP_GUIDE.md): K-Dense `scientific-agent-skills` (e.g. `literature-review`,
   `hypothesis-generation`, `statistical-analysis`, `scientific-writing`, `peer-review`,
   `scientific-visualization`, `citation-management`, `venue-templates`) and `claude-scholar`

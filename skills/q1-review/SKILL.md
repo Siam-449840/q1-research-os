@@ -1,6 +1,6 @@
 ---
 name: q1-review
-description: Independent adversarial Q1 review panel for Q1 Research OS - editor desk-reject simulation, methods/statistics reviewer, domain reviewer and reproducibility auditor, scored on the 15-dimension Q1 rubric with evidence. Use in S8, after major revisions, or when the user asks "would this get into a Q1 journal?" / "review my paper harshly".
+description: Independent adversarial Q1 review panel for Q1 Research OS - editor desk-reject simulation, methods/statistics reviewer, domain reviewer and reproducibility auditor, scored on the 15-dimension Q1 rubric with evidence. Use in review, after major revisions, or when the user asks "would this get into a Q1 journal?" / "review my paper harshly".
 ---
 
 # Q1 review panel
@@ -40,7 +40,7 @@ Do NOT give them PROPOSAL.md, chat history or the author's opinions.
 ## Output files
 
 - `review/REVIEW_<role>_v<N>.md` with role ∈ `editor`, `methods`, `domain`, `reproducibility`
-  (≥ 150 words each; the S8 gate requires all four).
+  (≥ 150 words each; the review gate requires all four).
 - `review/ISSUES.csv`: `issue_id, reviewer, severity (major|minor), location, issue, action,
   status (open|resolved|justified), resolution_note`.
 - `review/Q1_SCORECARD.csv`: editor consolidates one score (1–5) per rubric dimension with evidence.
@@ -61,14 +61,14 @@ Every reviewer ends the report with one line per rubric dimension they assess:
 `SCORE|<dimension id from Q1_RUBRIC.md>|<1-5>|<evidence with file:line>`. The scorecard is copied from these
 lines (never raised). The editor scores all 15 dimensions.
 
-## Pre-reviews before S1 and S2 (required, C68)
+## Pre-reviews before literature and protocol (required, C68)
 
-Same independence rules as S8 (a human, or a model not listed in `AI_USAGE_LOG`). Output starts with
+Same independence rules as review (a human, or a model not listed in `AI_USAGE_LOG`). Output starts with
 `Reviewer: <id>` and `Verdict: proceed | revise`, then at least 150 words and a list of issues.
 
-- **S1 novelty pre-review** (`review/PRE_REVIEW_S1.md`): give PROPOSAL.md, CLOSEST_WORK.csv,
+- **literature novelty pre-review** (`review/PRE_REVIEW_literature.md`): give PROPOSAL.md, CLOSEST_WORK.csv,
   NOVELTY_VERDICT.md. Ask: is the gap real and checkable, is any closest work a direct overlap, what key
   work is missing (describe it; never invent references), would an editor see a contribution?
-- **S2 design pre-review** (`review/PRE_REVIEW_S2.md`): give PROPOSAL.md and protocol/PROTOCOL.md. Ask: does
+- **protocol design pre-review** (`review/PRE_REVIEW_protocol.md`): give PROPOSAL.md and protocol/PROTOCOL.md. Ask: does
   the design answer the question, does validation match the dependence structure, are baselines strong
   and tuned with equal effort, which confounders are unaddressed, do decision rules allow failure?

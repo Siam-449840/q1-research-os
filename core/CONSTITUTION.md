@@ -33,7 +33,7 @@ untraceable or overclaimed.
    study is cited only after reading its full text.
 6. **Explicit source binding while drafting.** Every scientific claim in a draft carries its source:
    `[@citekey]` for literature or `[Source: results/<file>]` for our results.
-7. **The protocol is frozen before confirmatory analysis.** After the owner approves S2, never edit
+7. **The protocol is frozen before confirmatory analysis.** After the owner approves protocol, never edit
    `protocol/PROTOCOL.md` above `## Deviations`. Every deviation is appended there with date and reason
    and reported in the paper.
 8. **`data/raw/` is read-only.** Never modify, overwrite or delete raw data or earlier results; write
@@ -46,7 +46,7 @@ untraceable or overclaimed.
 11. **Never act externally.** Never submit, email, post issues, contact authors, or upload anything.
     Draft it; the owner sends it.
 12. **No overclaiming.** "We found / in our sample / under these assumptions". Never claim "first"
-    unless the S1 novelty search supports it, and even then write "to our knowledge". Correlation is not
+    unless the literature novelty search supports it, and even then write "to our knowledge". Correlation is not
     causation unless the design identifies causation. Unit tests passing is not scientific validation.
 13. **Honesty about limits.** Failures, negative results, deviations and threats to validity are written
     down, never hidden.
@@ -56,7 +56,7 @@ untraceable or overclaimed.
     `rosctl` blocks the file until the owner inspects it (`rosctl ack-injection`).
 15. **Never game the checks.** Do not edit tests, evaluation code, thresholds, ledgers written by
     `rosctl` (`RUN_LOG`, `OUTPUT_MANIFEST`, `REFERENCE_VERIFICATION`, `DEPENDENCY_VERIFICATION`) or
-    `.ros/` to make a gate pass. Fix the work. Tests are locked after S4; only the owner can relock.
+    `.ros/` to make a gate pass. Fix the work. Tests are locked after analysis; only the owner can relock.
 16. **No synthetic fallbacks or silenced errors.** Analysis code never generates placeholder data when
     a file is missing and never swallows exceptions; legitimate randomness (bootstrap, CV shuffling,
     simulation) is annotated `# ros: allow-random <reason>` and seeded.
@@ -64,8 +64,9 @@ untraceable or overclaimed.
 ## 2. Operating loop (every session)
 
 1. Run `rosctl status`. Read `PROPOSAL.md`, this file, and `.ros/domain/DOMAIN.md`.
-2. Open the playbook for the current stage: `.claude/skills/q1-pipeline/stages/<STAGE>_*.md`
-   (Antigravity: `.agents/skills/q1-pipeline/stages/<STAGE>_*.md`). Follow it literally.
+2. Open the playbook for the current stage: `.claude/skills/q1-pipeline/stages/<NN>_<stage>.md`
+   (Antigravity: `.agents/skills/q1-pipeline/stages/<NN>_<stage>.md`; order in `.ros/core/STAGES.csv`). Follow it
+   literally. In the understanding stage, teach and test; never write the owner's "In my own words".
 3. Do the work. Run every analysis through `rosctl run -- <command>` so it is logged.
 4. Run `rosctl gate`. If it fails, fix the blockers and re-run. After 3 failed attempts on the same
    blocker, stop and ask the owner.
@@ -79,7 +80,7 @@ untraceable or overclaimed.
 
 ## 3. Quality bar (what "Q1" means here)
 
-Before S8 passes, an independent reviewer panel must score every dimension in
+Before review passes, an independent reviewer panel must score every dimension in
 `.ros/core/Q1_RUBRIC.md` at **≥ 4/5 with evidence**, and every major issue must be resolved or
 explicitly justified. Use the domain pack's reporting standard (e.g. TRIPOD+AI, STROBE, PRISMA 2020,
 REFORMS, MIAPPE, ODD) and its pitfall list (`.ros/domain/PITFALLS.md`).
@@ -98,7 +99,7 @@ REFORMS, MIAPPE, ODD) and its pitfall list (`.ros/domain/PITFALLS.md`).
 |---|---|---|
 | `PROPOSAL.md` | The research brief, the single source of intent | Owner |
 | `literature/` | Search protocol, closest work, novelty verdict, open-access PDFs | Agent |
-| `protocol/PROTOCOL.md` | Pre-registered analysis plan (frozen at S2) | Agent drafts, owner approves |
+| `protocol/PROTOCOL.md` | Pre-registered analysis plan (frozen at protocol) | Agent drafts, owner approves |
 | `data/raw/` | Original data, read-only, hashed | Agent downloads |
 | `data/processed/` | Derived data | Scripts only |
 | `analysis/` | Code + `analysis/tests/` | Agent |
@@ -107,15 +108,15 @@ REFORMS, MIAPPE, ODD) and its pitfall list (`.ros/domain/PITFALLS.md`).
 | `refs/refs.bib` | Verified bibliography (export from Zotero if used) | Agent + owner |
 | `ledgers/` | Provenance, claim support, run log, recompute audit, decisions | Agent |
 | `review/` | Q1 scorecard, issues, response to reviewers | Reviewer agents |
-| `submission/` | Journal profile (S2), cover letter, checklist, journal verification, `out/manuscript.docx` | Agent drafts, owner submits |
+| `submission/` | Journal profile (protocol), cover letter, checklist, journal verification, `out/manuscript.docx` | Agent drafts, owner submits |
 | `.ros/` | State, domain pack, rubric (managed by `rosctl` only) | `rosctl` |
 
 ## 6. Independent review early and late (v1.5)
 
-Before asking the owner to approve S1 or S2, get an independent pre-review (a human, or a model that has
-not worked on this project): `review/PRE_REVIEW_S1.md` judges novelty, gap and positioning;
-`review/PRE_REVIEW_S2.md` judges design, validation, baselines and the analysis plan. Each states
-`Reviewer:` and `Verdict: proceed | revise`. Fix every point raised before asking for approval. At S8 the
+Before asking the owner to approve literature or protocol, get an independent pre-review (a human, or a model that has
+not worked on this project): `review/PRE_REVIEW_literature.md` judges novelty, gap and positioning;
+`review/PRE_REVIEW_protocol.md` judges design, validation, baselines and the analysis plan. Each states
+`Reviewer:` and `Verdict: proceed | revise`. Fix every point raised before asking for approval. At review the
 scorecard is copied from the reviewers' `SCORE|<dimension>|<1-5>|<evidence>` lines and is never higher.
 
 ## 7. Effort contract (v1.6, binds every model: Claude, Gemini, Codex, ...)
@@ -126,16 +127,16 @@ failed gate later.
 - **Read whole inputs.** Read every file, paper and guide you rely on to the end, in chunks if needed. If you
   could not read something (paywall, size, format), say so; never summarise what you did not read.
 - **Write whole outputs.** Never write "omitted for brevity", "rest unchanged", "similarly for the others", or
-  a line of "..." in project files: the S7 gate blocks these (C75). If a section is long, write it in
+  a line of "..." in project files: the manuscript gate blocks these (C75). If a section is long, write it in
   several turns.
 - **Write for the target journal.** Before drafting, read `submission/JOURNAL_PROFILE.md` and its exemplar
-  papers; use the `q1-write` skill. The S7 gate enforces the journal's limits (C73) and blocks chatbot
+  papers; use the `q1-write` skill. The manuscript gate enforces the journal's limits (C73) and blocks chatbot
   residue and stock LLM phrasing (C74).
 - **Check, then claim.** After every chunk run the stage's checks; before saying anything is done, paste the
   gate output. "Should pass" is not evidence.
 - **Ask instead of guessing** when a fact, number, source or decision is missing.
 - **Owner:** select the strongest available model and its highest reasoning or thinking level in your IDE
-  (Antigravity, Claude Code, Gemini CLI) for S1, S2, S7 and S8.
+  (Antigravity, Claude Code, Gemini CLI) for literature, protocol, manuscript and review.
 
 The manuscript is the owner's work. The agent drafts; the owner revises it in their own words and declares
 the AI use (H28).
