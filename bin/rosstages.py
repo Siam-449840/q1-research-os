@@ -138,6 +138,7 @@ def stage_literature(root: Path, state: dict) -> Report:
             rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving literature")
     rep.extend(check_gap_grounded(root))
     rep.extend(check_weak_pack(FRAMEWORK_ROOT, root, state))
+    rep.extend(check_gap_hunt(root, "literature"))
     verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():
@@ -292,6 +293,7 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_environment(root))
     rep.extend(check_outputs(root))
     rep.extend(check_test_lock(root, state))
+    rep.extend(check_gap_hunt(root, "analysis"))
     return rep
 
 
@@ -445,12 +447,64 @@ def check_metric_split(root: Path) -> Report:
 def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
+    rep.extend(check_gap_hunt(root, "review"))
     return rep
 
 
 PRE_REVIEW_FOCUS = {"understanding": "whether the owner understands the field's core concepts, methods and debates",
                     "literature": "novelty, gap and positioning against the closest work",
                     "protocol": "design, validation strategy, baselines and analysis plan"}
+
+
+GAP_CATEGORIES = ["confounder", "assumption", "contradiction", "negative result", "edge case", "statistical risk",
+                  "unexplored connection"]
+GAP_LABEL_RE = re.compile(r"\[(VERIFIED|INFERRED|HYPOTHESIS|UNKNOWN)(?::\s*([^\]]*))?\]")
+GAP_ITEM_RE = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+(.+)$", re.M)
+MIN_SEARCHED_WORDS = 15
+
+
+def check_gap_hunt(root: Path, stage: str) -> Report:
+    """review/GAP_HUNT_<stage>.md hunts hidden gaps in seven categories; every item carries evidence or an honest
+    HYPOTHESIS/UNKNOWN label, and an empty category must say how it was searched. [C91, E78, E86]"""
+    rep = Report(f"{stage} gap hunt")
+    rel = f"review/GAP_HUNT_{stage}.md"
+    text = read_text(root / rel)
+    if not text.strip():
+        rep.block(f"{rel} missing: hunt for hidden gaps in all {len(GAP_CATEGORIES)} categories "
+                  f"(template: review/GAP_HUNT_TEMPLATE.md) [C91]")
+        return rep
+    open_items = 0
+    for cat in GAP_CATEGORIES:
+        body = heading_body(text, cat)
+        items = GAP_ITEM_RE.findall(body)
+        if not items:
+            searched = re.search(r"^Searched:\s*(.+)$", body, re.M | re.I)
+            if not re.search(r"\bnone found\b", body, re.I) or not searched \
+                    or len(searched.group(1).split()) < MIN_SEARCHED_WORDS:
+                rep.block(f"{rel}: '{cat}' needs items, or 'None found.' plus 'Searched: <how you looked, "
+                          f">= {MIN_SEARCHED_WORDS} words>' [C91]")
+            continue
+        for item in items:
+            labels = GAP_LABEL_RE.findall(item)
+            if len(labels) != 1:
+                rep.block(f"{rel} ({cat}): label each item with exactly one of [VERIFIED: evidence], [INFERRED: evidence], "
+                          f"[HYPOTHESIS], [UNKNOWN]: '{item[:60]}' [C91]")
+                continue
+            kind, evidence = labels[0]
+            if kind in {"HYPOTHESIS", "UNKNOWN"}:
+                open_items += 1
+                continue
+            tokens = [t.strip() for t in re.split(r"[;,]", evidence) if t.strip()]
+            if not tokens:
+                rep.block(f"{rel} ({cat}): [{kind}] needs evidence (@citekey, DOI in refs.bib, or a project file): "
+                          f"'{item[:60]}' [C91]")
+            for tok in tokens:
+                err = lesson_evidence_error(root, tok.split("#")[0])
+                if err:
+                    rep.block(f"{rel} ({cat}): evidence {err} [C91]")
+    if open_items:
+        rep.warn(f"{rel}: {open_items} HYPOTHESIS/UNKNOWN item(s) remain open; the owner must see them before deciding")
+    return rep
 
 
 def check_pre_review(root: Path, stage: str) -> Report:

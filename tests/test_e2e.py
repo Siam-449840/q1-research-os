@@ -164,6 +164,33 @@ class TestEndToEnd(ProjectCase):
         self.write("literature/NOVELTY_VERDICT.md", "# Novelty verdict\n\nRecommendation: proceed.\n\n" + PROSE * 8
                    + "\n## Contrary evidence\n\n" + PROSE + "\n## Search limitations\n\n" + PROSE)
         self.pre_review("literature")
+        self.gap_hunt("literature")
+
+    def gap_hunt(self, stage, evidence="@work00"):
+        self.write(f"review/GAP_HUNT_{stage}.md", f"""# Gap hunt: {stage}
+
+## Confounders
+- Irrigation access differs between sites and could drive both inputs and yield [HYPOTHESIS]
+
+## Assumptions
+- Plots within a site are exchangeable for the split [INFERRED: {evidence}]
+
+## Contradictions
+- One study reports transfer across sites without loss of skill [VERIFIED: {evidence}]
+
+## Negative results
+None found.
+Searched: scanned all ten closest works and every logged run for null or failed transfer results and found none reported.
+
+## Edge cases
+- Sites with fewer than five plots may give unstable fold errors [UNKNOWN]
+
+## Statistical risks
+- Leave-site-out folds have few test plots, so fold errors are noisy [VERIFIED: {evidence}]
+
+## Unexplored connections
+- Soil-moisture products could explain the site gap [HYPOTHESIS]
+""")
 
     def pre_review(self, stage, verdict="proceed"):
         self.write(f"review/PRE_REVIEW_{stage}.md", f"# Pre-review {stage}\nReviewer: human: domain expert\n"
@@ -202,6 +229,7 @@ class TestEndToEnd(ProjectCase):
         self.write("analysis/tests/test_splits.py", SPLIT_TEST)
         self.run_logged("analysis/model.py", str(rosctl.FRAMEWORK_ROOT / "bin"))
         self.run_logged("-m", "unittest", "discover", "-s", "analysis/tests")
+        self.gap_hunt("analysis", evidence="results/metrics.json")
 
     def s5_recompute(self):
         self.write("analysis/recompute.py", RECOMPUTE)
@@ -271,6 +299,7 @@ class TestEndToEnd(ProjectCase):
                    "".join(f"{d},4,see REVIEW files,reviewer-{d[:3]}\n" for d in rosctl.RUBRIC_DIMENSIONS))
         self.write("review/ISSUES.csv", "issue_id,reviewer,severity,location,issue,action,status,resolution_note\n"
                    "I1,methods,major,Sec 3,no uncertainty,added t-test,resolved,done\n")
+        self.gap_hunt("review")
 
     def s9_submission(self):
         self.write("submission/COVER_LETTER.md", "Dear Editor,\n\n" + PROSE * 8)

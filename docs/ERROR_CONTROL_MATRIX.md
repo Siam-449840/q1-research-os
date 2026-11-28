@@ -36,7 +36,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 24 | Design | Pseudoreplication | C24, H07 | fail-closed gate + human gate | medium |
 | 25 | Design | Blocking and design-structure errors | C24, H07 | fail-closed gate + human gate | medium |
 | 26 | Design | Fabricated or wrong sample size / power | C24, C39, H08, C61, C67 | fail-closed gate + human gate | medium |
-| 27 | Design | Missing controls or confounders | C24, H06 | fail-closed gate + human gate | medium |
+| 27 | Design | Missing controls or confounders | C24, H06, C91 | fail-closed gate + human gate | medium |
 | 28 | Design | Fabricated protocol values | C39, H08 | fail-closed gate + human gate | medium |
 | 29 | Design | Fabricated local facts | C39, H08 | fail-closed gate + human gate | medium |
 | 30 | Design | Assuming equipment/software availability | H04 | mandatory human gate | medium |
@@ -87,7 +87,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28 | fail-closed gate + human gate | low |
 | 76 | Agent | Claiming everything was verified | C57, C88 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
-| 78 | Agent | Not separating assumption from fact | C44, H11, C88 | fail-closed gate + human gate | high |
+| 78 | Agent | Not separating assumption from fact | C44, H11, C88, C91 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83, C90 | fail-closed gate | medium |
 | 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
@@ -95,12 +95,12 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
 | 84 | Reasoning | Answer steered by the prompt | C22, H04 | fail-closed gate + human gate | high |
 | 85 | Reasoning | Anchoring on first sources | C16, C17 | fail-closed gate | medium |
-| 86 | Reasoning | Stopping search once support is found | C17, C20 | fail-closed gate | medium |
+| 86 | Reasoning | Stopping search once support is found | C17, C20, C91 | fail-closed gate | medium |
 | 87 | Reasoning | Inventing a middle ground between contradictions | H14 | mandatory human gate | high |
 | 88 | Reasoning | Citation count taken as correctness | H14 | mandatory human gate | high |
 | 89 | Reasoning | Verification with the same model | C47, H20, C68, C71 | fail-closed gate + human gate | medium |
 | 90 | Synthesis | Keywords decide what is found | C16, H03 | fail-closed gate + human gate | medium |
-| 91 | Synthesis | Amplified publication bias | H14 | mandatory human gate | high |
+| 91 | Synthesis | Amplified publication bias | H14, C91 | mandatory human gate | high |
 | 92 | Synthesis | Winner's curse | H14 | mandatory human gate | high |
 | 93 | Synthesis | Double counting the same data | H14 | mandatory human gate | high |
 | 94 | Synthesis | Averaging heterogeneous studies | H14 | mandatory human gate | high |
@@ -241,6 +241,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C88 | auto | literature | `check_weak_pack` | Domain coverage (deep / weak / none) is shown by init, status and every gate. A registry-only (weak) pack is generated only from its registry row with every gap marked, is never installed over a filled pack, and blocks the literature gate until METHODS, PITFALLS and REPORTING are filled and cite only references in refs.bib |
 | C89 | auto | intake | `cmd_knowledge` | Shared knowledge (domain packs, the registry) changes only through `rosctl knowledge`: a proposal needs a resolving DOI/URL source and changes nothing; accept and rollback are human-only, versioned and logged; rollback restores the exact bytes and refuses if the file changed since; core rules can never be a target |
 | C90 | auto | intake | `cmd_lesson` | `rosctl lesson` keeps a project lesson in ledgers/LESSONS.csv only with checkable evidence: a file inside the project, or a @citekey or DOI in refs.bib |
+| C91 | auto | literature | `check_gap_hunt` | review/GAP_HUNT_<stage>.md at literature, analysis and review covers seven hidden-gap categories (confounders, assumptions, contradictions, negative results, edge cases, statistical risks, unexplored connections); every item carries exactly one label, VERIFIED/INFERRED items cite evidence that exists (a reference in refs.bib or a project file), an empty category states how it was searched, and open HYPOTHESIS/UNKNOWN items are shown to the owner |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

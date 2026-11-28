@@ -10,6 +10,12 @@ evidence) what is new. This stage decides whether the project should continue.
    languages, inclusion/exclusion criteria, screening procedure, and the stopping rule (e.g. "stop when
    two consecutive snowball rounds add < 2 relevant papers"). Use the domain pack's search vocabulary
    (`.ros/domain/DOMAIN.md` → "Search vocabulary").
+   Before asking for approval, write the gap hunt: copy `review/GAP_HUNT_TEMPLATE.md` to `review/GAP_HUNT_literature.md` and hunt for what a hostile
+   reviewer would find: confounders, assumptions, contradictions, negative results, edge cases, statistical risks
+   and unexplored connections. Label every item with exactly one of `[VERIFIED: evidence]`, `[INFERRED: evidence]`,
+   `[HYPOTHESIS]` or `[UNKNOWN]` (evidence = a @citekey or DOI in refs.bib, or a project file such as
+   `results/x.csv#L4`). An empty category needs `None found.` and `Searched: <how>`. Never upgrade a hypothesis to
+   VERIFIED without the evidence; open items are shown to the owner.
    If `rosctl status` says **Domain coverage: weak**, the pack is only a registry skeleton: fill
    `.ros/domain/METHODS.md`, `PITFALLS.md` and `REPORTING.md` from references you verified in this stage
    (cite each as `[@citekey]`), delete every `TODO(literature)` line, and never write from memory. The gate checks it.
