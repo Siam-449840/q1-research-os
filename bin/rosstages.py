@@ -23,6 +23,7 @@ from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <
 from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import _wrap  # noqa: F401
+from rosknow import *  # noqa: F401,F403
 # --------------------------------------------------------------------------- stage checks
 
 def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
@@ -136,6 +137,7 @@ def stage_literature(root: Path, state: dict) -> Report:
         if r.get("overlap_with_us") == "direct":
             rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving literature")
     rep.extend(check_gap_grounded(root))
+    rep.extend(check_weak_pack(FRAMEWORK_ROOT, root, state))
     verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():

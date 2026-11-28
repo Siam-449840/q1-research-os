@@ -10,6 +10,11 @@ evidence) what is new. This stage decides whether the project should continue.
    languages, inclusion/exclusion criteria, screening procedure, and the stopping rule (e.g. "stop when
    two consecutive snowball rounds add < 2 relevant papers"). Use the domain pack's search vocabulary
    (`.ros/domain/DOMAIN.md` → "Search vocabulary").
+   If `rosctl status` says **Domain coverage: weak**, the pack is only a registry skeleton: fill
+   `.ros/domain/METHODS.md`, `PITFALLS.md` and `REPORTING.md` from references you verified in this stage
+   (cite each as `[@citekey]`), delete every `TODO(literature)` line, and never write from memory. The gate checks it.
+   A verified lesson worth keeping goes to `rosctl lesson "<text>" --evidence <file|@citekey>`; a correction to a
+   shared pack goes to `rosctl knowledge propose` (the owner decides; never run `knowledge accept` or `rollback`).
 2. **Search broadly, log everything.** Use the `q1-literature` skill (paper-search CLI/MCP over
    OpenAlex, Crossref, Semantic Scholar, arXiv, PubMed, CORE, DOAJ ...). Every query → one row in
    `ledgers/SEARCH_LOG.csv` (date, source, query, filters, hits, screened, included). Minimum 10

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: v2.0 phase P3 (discipline registry, domain coverage, knowledge updates, lessons)
+
+- C87 `core/DISCIPLINES.csv`: 96 disciplines with reporting guidelines, main databases, typical design risks and
+  a source URL; `bin/check_discipline_urls.py` records each URL's HTTP status and check date (65 of 86 distinct
+  URLs answered 200-399, 21 answered 403 to automated clients). `rosctl domain list` flags unresolved ones.
+- C88 domain coverage (deep / weak / none) shown by init, status and every gate. `rosctl init --domain <id>` and
+  `rosctl domain init <id>` accept any registry id; a tier B id gets a skeleton built from its registry row, and
+  the literature gate blocks until METHODS, PITFALLS and REPORTING are filled and cite only references in refs.bib.
+  A filled pack is never overwritten.
+- C89 `rosctl knowledge propose | list | accept | rollback`: proposals need a resolving DOI/URL and change nothing;
+  accept and rollback are human only, versioned (`knowledge/VERSION`) and logged (`knowledge/CHANGELOG.md`);
+  rollback restores the exact bytes and refuses if the file changed since. Core rules can never be a target.
+- C90 `rosctl lesson`: `ledgers/LESSONS.csv` keeps a lesson only with a project file, @citekey or DOI as evidence.
+- Tests 174 -> 188; P3 mutants 24/24 killed (two survivors in the first run led to two new assertions).
+
 ## Unreleased: v2.0 phase P2 (proposal import, proposal v2, own method and data)
 
 **Breaking:** PROPOSAL.md needs `Method source` and `Data source` in the Metadata and two new sections
