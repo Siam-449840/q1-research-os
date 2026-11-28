@@ -24,11 +24,22 @@ Install uv if missing: `brew install uv` (macOS) or follow https://docs.astral.s
 git clone https://github.com/Siam-449840/q1-research-os.git
 cd q1-research-os
 ./install.sh                 # links `rosctl` into ~/.local/bin
-rosctl doctor                # shows what is installed and how to get what is missing
+rosctl setup                 # preflight + the tool plan (size, cost, login); installs nothing
+rosctl setup --install       # one confirmation, then installs, locks and verifies the missing tools
 ```
 
 If `rosctl` is "not found", add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc`
 and open a new terminal.
+
+`rosctl setup` checks your OS, Python, RAM, free disk, Homebrew and uv, then lists every tool from
+`core/SETUP_TOOLS.csv` with its install command, size (and whether that size was measured or is an estimate),
+cost and login. Tools and services that need an account, an API key or money are listed apart: set those up
+yourself. `--discipline agriculture` adds that discipline's services; `--include-large` adds LibreOffice.
+`--install` asks once, installs only what is missing (uv tools each in their own isolated environment, Homebrew
+packages system-wide, bibvet at the commit in `tools.lock`), carries on past a failed install, writes
+`~/.local/share/q1-research-os/SETUP_LOCK.json` (path, version, sha256, measured size) and verifies every tool.
+Later, `rosctl setup --verify` shows what changed since the lock. Python, git and uv themselves are installed
+by you (links in the plan).
 
 ### Optional components
 

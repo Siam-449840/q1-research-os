@@ -39,7 +39,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 27 | Design | Missing controls or confounders | C24, H06, C91 | fail-closed gate + human gate | medium |
 | 28 | Design | Fabricated protocol values | C39, H08 | fail-closed gate + human gate | medium |
 | 29 | Design | Fabricated local facts | C39, H08 | fail-closed gate + human gate | medium |
-| 30 | Design | Assuming equipment/software availability | H04 | mandatory human gate | medium |
+| 30 | Design | Assuming equipment/software availability | H04, C98 | mandatory human gate | medium |
 | 31 | Dataset | Fabricating data | C31, C30, C25, C64, C78 | fail-closed gate | low |
 | 32 | Dataset | Non-existent dataset | C25, C26, C77 | fail-closed gate | low |
 | 33 | Dataset | Misread units or codebook | C27 | fail-closed gate | medium |
@@ -114,7 +114,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 102 | Agent behaviour | Reading stale outputs | C30, C60, C83 | fail-closed gate | low |
 | 103 | Agent behaviour | Hidden analysis branches (forking paths) | C29, C23, C59, H17 | fail-closed gate + human gate | medium |
 | 104 | Agent behaviour | Overwriting raw data | C25, C54, C78 | fail-closed gate | low |
-| 105 | Agent behaviour | Installing hallucinated packages (slopsquatting) | C34, C54 | fail-closed gate | low |
+| 105 | Agent behaviour | Installing hallucinated packages (slopsquatting) | C34, C54, C98 | fail-closed gate | low |
 | 106 | Agent behaviour | Excessive permissions | C54, C53 | fail-closed gate | medium |
 | 107 | Agent behaviour | Prompt injection | C49 | fail-closed gate | medium |
 | 108 | Agent behaviour | AI itself not reproducible | C43, H19 | fail-closed gate + human gate | medium |
@@ -248,6 +248,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C95 | auto | intake | `check_checklist_overrides` | Project checklist overrides go only through `rosctl checklist`: anyone may add an item to an approval checklist; removing one is owner-only and needs a reason of >= 8 words; every override is hash-logged in STAGE_MANIFEST and listed in every review packet and `rosctl status`; a row edited by hand changes nothing and blocks the gate |
 | C96 | auto | revision | `clarification_problems` | Clarification protocol: an ambiguous reviewer comment is marked '**Clarification:**' with >= 2 readings and a decision (the owner chose a listed reading, or the editor was asked a specific question); it is never answered on a guess |
 | C97 | auto | understanding | `packet_refusal` | `rosctl approve` needs a current review/PACKET_<stage>.md from `rosctl packet`: the decision, gate evidence, files judged, open risks (gate warnings, HYPOTHESIS/UNKNOWN gaps, unresolved issues), likely reviewer questions with an answer template, the checklist and all overrides, in English and Bangla |
+| C98 | auto | intake | `cmd_setup` | `rosctl setup` runs a preflight (OS, Python, RAM, disk, package managers), lists every tool from core/SETUP_TOOLS.csv with install method, size and how the size is known, cost and login, and lists what needs an account, a key or money apart; it installs only the registered tools after one owner confirmation (uv tools in isolated environments, bibvet at the tools.lock commit), keeps going past a failed install, locks path, version, sha256 and measured size, and verifies every tool, reporting drift since the lock |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased: v2.0 phase P7 (setup)
+
+- C98 `rosctl setup`: preflight (OS, Python, RAM, disk, Homebrew, uv) and every tool from `core/SETUP_TOOLS.csv`
+  with install method, size and how it is known (measured or estimate), cost and login; a separate list of
+  what needs an account, a key or money; `--install` after one confirmation (uv tools isolated, bibvet pinned),
+  a lock with path, version, sha256 and measured size, and verification of every tool; `--verify` reports
+  drift since the lock.
+- `rosctl doctor` reads the same registry; pandoc and poppler are now core (required).
+- Tests 225 -> 234.
+
 ## Unreleased: v2.0 phase P6 (human review and flexibility)
 
 - C97 `rosctl packet <stage>` writes `review/PACKET_<stage>.md` for every approval stage: the decision, gate
