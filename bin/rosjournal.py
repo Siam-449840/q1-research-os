@@ -16,7 +16,7 @@ HIGHLIGHTS = "submission/HIGHLIGHTS.md"
 REQUIRED_KEYS = [
     "journal", "guide url", "guide retrieved", "article type", "main text word limit", "abstract word limit",
     "abstract format", "section order", "reference style", "max references", "max display items", "keywords",
-    "highlights", "exemplar papers",
+    "highlights", "exemplar papers", "figure widths (mm)", "minimum font size (pt)",
 ]
 LIMIT_KEYS = ["main text word limit", "abstract word limit", "max references", "max display items"]
 KEY_RE = re.compile(r"^\s*[-*]?\s*\**\s*([A-Za-z][A-Za-z ()+/-]{2,40}?)\s*\**\s*:\s*\**\s*(.*?)\s*$")
@@ -29,6 +29,9 @@ CITE_RE = re.compile(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)")
 FIG_RE = re.compile(r"\bFig(?:ure)?s?\.?\s*(\d+)", re.I)
 TABLE_RE = re.compile(r"\bTables?\s*(\d+)", re.I)
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)")
+CAPTIONED_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)")
+TABLE_CAPTION_RE = re.compile(r"^\s*(?:Table)?:\s*(.+)$")
+TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$")
 KEYWORDS_RE = re.compile(r"^\s*\*{0,2}key ?words\*{0,2}\s*:\s*\*{0,2}\s*(.+)$", re.I | re.M)
 SOURCE_TAG_RE = re.compile(r"\s*\[Source:[^\]]*\]")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
@@ -41,6 +44,8 @@ MIN_EXEMPLARS = 2
 MIN_SECTION_ORDER = 3
 MIN_STYLE_NOTE_WORDS = 60
 THIN_FRACTION = 0.5  # a main text under half the journal's limit usually lacks depth (warning only)
+MIN_FIGURE_CAPTION_WORDS = 8  # a figure legend must say what is shown, the unit and the error bars
+MIN_TABLE_CAPTION_WORDS = 4
 
 
 def words(text: str) -> int:
@@ -76,6 +81,25 @@ def parse_range(value: str) -> Optional[Tuple[int, int]]:
     if not m:
         raise ValueError(value)
     return 1, int(m.group(1))
+
+
+def parse_widths(value: str) -> Optional[List[float]]:
+    """'90; 140; 190 mm' -> [90.0, 140.0, 190.0]; 'none stated' -> None; anything else raises ValueError."""
+    if NONE_RE.match(value):
+        return None
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", value)]
+    if not nums or re.sub(r"[\d.;,\s]|mm\b|and\b", "", value, flags=re.I):
+        raise ValueError(value)
+    return nums
+
+
+def parse_points(value: str) -> Optional[float]:
+    if NONE_RE.match(value):
+        return None
+    m = re.match(r"^\s*(\d+(?:\.\d+)?)\s*(?:pt|points?)?\s*$", value, re.I)
+    if not m:
+        raise ValueError(value)
+    return float(m.group(1))
 
 
 def abstract_labels(value: str) -> List[str]:
@@ -118,6 +142,12 @@ def check_profile(text: str, proposal: str, guide_present: bool) -> Findings:
             parse_range(prof.get(key, "none"))
         except ValueError:
             blockers.append(f"{PROFILE}: '{key}' must be a range like '3-5' or 'not required', not {prof[key]!r} [C72]")
+    for key, parse in (("figure widths (mm)", parse_widths), ("minimum font size (pt)", parse_points)):
+        try:
+            parse(prof.get(key, "none"))
+        except ValueError:
+            blockers.append(f"{PROFILE}: '{key}' must be numbers like '90; 140; 190' (widths) or '7' (font), or "
+                            f"'none stated', not {prof[key]!r} [C72]")
     fmt = prof.get("abstract format", "")
     if fmt and not (re.match(r"^\s*unstructured\b", fmt, re.I) or abstract_labels(fmt)):
         blockers.append(f"{PROFILE}: 'Abstract format' must be 'unstructured' or 'structured: Label; Label; ...' [C72]")
@@ -221,37 +251,110 @@ def _check_lists(prof: Dict[str, str], text: str, highlights: str) -> List[str]:
     return out
 
 
-def check_conformance(profile_text: str, text: str, highlights: str, figure_files: Sequence[str]) -> Findings:
+ComplianceRow = Tuple[str, str, str, List[str]]  # requirement, journal says, manuscript has, problems
+
+
+def compliance_rows(prof: Dict[str, str], text: str, highlights: str) -> List[ComplianceRow]:
+    """One row per journal requirement in the profile, measured on the manuscript. [C73, C94]"""
+    sections = level2_sections(text)
+    rows: List[ComplianceRow] = []
+
+    def limit_row(name: str, key: str, measured: int, fmt: str) -> None:
+        limit = parse_limit(prof.get(key, "none"))
+        bad = [f"{fmt.format(measured)}; the journal allows {limit} [C73]"] if limit is not None and measured > limit else []
+        rows.append((name, prof.get(key, "none stated"), str(measured), bad))
+
+    limit_row("Main text words", "main text word limit", main_text_words(sections), "main text has {} words")
+    abstract = KEYWORDS_RE.sub("", next((b for h, b in sections if "abstract" in h.lower()), ""))
+    rows.append(("Abstract (length, format)", f"{prof.get('abstract word limit', '')}; {prof.get('abstract format', '')}",
+                 f"{words(abstract)} words", _check_abstract(prof, sections)))
+    rows.append(("Section order", prof.get("section order", ""), "; ".join(h for h, _ in sections),
+                 _check_sections(prof, [h for h, _ in sections])))
+    rows.append(("Keywords and highlights", f"{prof.get('keywords', '')}; {prof.get('highlights', '')}", "see problems",
+                 _check_lists(prof, text, highlights)))
+    refs = len(set(CITE_RE.findall(text)))
+    limit_row("References", "max references", refs, "{} cited references")
+    items = len(set(FIG_RE.findall(text))) + len(set(TABLE_RE.findall(text)))
+    limit_row("Display items", "max display items", items, "{} figures + tables")
+    return rows
+
+
+def check_conformance(profile_text: str, text: str, highlights: str) -> Findings:
     """Enforce the profile's formal limits on the manuscript (text: body without references, code stripped). [C73]"""
-    blockers: List[str] = []
-    warnings: List[str] = []
     prof = parse_profile(profile_text)
     try:
-        sections = level2_sections(text)
-        blockers += _check_sections(prof, [h for h, _ in sections])
-        blockers += _check_abstract(prof, sections)
-        blockers += _check_lists(prof, text, highlights)
+        rows = compliance_rows(prof, text, highlights)
         main_limit = parse_limit(prof.get("main text word limit", "none"))
-        ref_limit = parse_limit(prof.get("max references", "none"))
-        item_limit = parse_limit(prof.get("max display items", "none"))
     except ValueError as exc:
         return [f"{PROFILE} has an unreadable value {exc}; fix it (protocol gate) [C72]"], []
-    main = main_text_words(sections)
-    if main_limit is not None and main > main_limit:
-        blockers.append(f"main text has {main} words; the journal allows {main_limit} [C73]")
-    elif main_limit is not None and main < THIN_FRACTION * main_limit:
+    warnings: List[str] = []
+    main = main_text_words(level2_sections(text))
+    if main_limit is not None and THIN_FRACTION * main_limit > main:
         warnings.append(f"main text has {main} words, under half of the journal's {main_limit}: check depth [C73]")
-    refs = len(set(CITE_RE.findall(text)))
-    if ref_limit is not None and refs > ref_limit:
-        blockers.append(f"{refs} cited references; the journal allows {ref_limit} [C73]")
-    items = len(set(FIG_RE.findall(text))) + len(set(TABLE_RE.findall(text)))
-    if item_limit is not None and items > item_limit:
-        blockers.append(f"{items} figures + tables; the journal allows {item_limit} [C73]")
-    embedded = {p.rsplit("/", 1)[-1] for p in IMAGE_RE.findall(text)}
+    return [p for row in rows for p in row[3]], warnings
+
+
+def _table_blocks(lines: List[str]) -> List[Tuple[int, int]]:
+    """(first, last) line index of each pipe table: header, a --- rule, then rows."""
+    out, i = [], 0
+    while i < len(lines) - 1:
+        if lines[i].lstrip().startswith("|") and TABLE_RULE_RE.match(lines[i + 1]):
+            j = i + 2
+            while j < len(lines) and lines[j].lstrip().startswith("|"):
+                j += 1
+            out.append((i, j - 1))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _near_caption(lines: List[str], first: int, last: int) -> Optional[str]:
+    """A pandoc table caption ('Table: ...' or ': ...') directly above or below the table, blank lines allowed."""
+    for step, start in ((-1, first - 1), (1, last + 1)):
+        k = start
+        while 0 <= k < len(lines) and not lines[k].strip():
+            k += step
+        if 0 <= k < len(lines) and TABLE_CAPTION_RE.match(lines[k]) and not lines[k].lstrip().startswith("|"):
+            return TABLE_CAPTION_RE.match(lines[k]).group(1)
+    return None
+
+
+def _equation_problems(text: str) -> List[str]:
+    out: List[str] = []
+    parts = text.split("$$")
+    if len(parts) % 2 == 0:
+        out.append("an unpaired '$$' leaves a display equation open; every equation needs opening and closing '$$' [C93]")
+    for n, eq in enumerate(parts[1::2], 1):
+        body = eq.replace("\\{", "").replace("\\}", "")
+        if body.count("{") != body.count("}"):
+            out.append(f"display equation {n} has unbalanced braces: {eq.strip()[:60]!r} [C93]")
+        if len(re.findall(r"\\left\b", eq)) != len(re.findall(r"\\right\b", eq)):
+            out.append(f"display equation {n} has unmatched \\left/\\right [C93]")
+        if sorted(re.findall(r"\\begin\{(\w+\*?)\}", eq)) != sorted(re.findall(r"\\end\{(\w+\*?)\}", eq)):
+            out.append(f"display equation {n} has unmatched \\begin/\\end [C93]")
+    return out
+
+
+def check_presentation(text: str, figure_files: Sequence[str]) -> Findings:
+    """Every figure embedded with a real caption, every table captioned, every display equation well formed. [C93]"""
+    blockers: List[str] = []
+    captions = {path.rsplit("/", 1)[-1]: cap for cap, path in CAPTIONED_IMAGE_RE.findall(text)}
     for f in figure_files:
-        if f.rsplit("/", 1)[-1] not in embedded:
-            warnings.append(f"{f} is not embedded with ![caption](figures/...); the Word export will not show it [C76]")
-    return blockers, warnings
+        name = f.rsplit("/", 1)[-1]
+        if name not in captions:
+            blockers.append(f"{f} is not embedded with ![caption](figures/{name}); a figure without a caption cannot be "
+                            "submitted, and the Word export would drop it [C93]")
+        elif words(captions[name]) < MIN_FIGURE_CAPTION_WORDS:
+            blockers.append(f"{f}: caption has {words(captions[name])} words (< {MIN_FIGURE_CAPTION_WORDS}); say what is "
+                            "shown, the units and what the error bars are [C93]")
+    lines = text.splitlines()
+    for n, (first, last) in enumerate(_table_blocks(lines), 1):
+        cap = _near_caption(lines, first, last)
+        if cap is None or words(cap) < MIN_TABLE_CAPTION_WORDS:
+            blockers.append(f"table {n} (line {first + 1}) needs a caption line 'Table: <caption>' of >= "
+                            f"{MIN_TABLE_CAPTION_WORDS} words directly above or below it [C93]")
+    return blockers + _equation_problems(text), []
 
 
 def export_markdown(text: str, keep_sources: bool, banner: str = "") -> str:

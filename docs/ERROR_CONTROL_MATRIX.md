@@ -75,13 +75,13 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 63 | Interpretation | Changing position under pressure | C23, H21 | fail-closed gate + human gate | medium |
 | 64 | Manuscript | Claims without citation | C09, C07, H10, C62, C66 | fail-closed gate + human gate | high |
 | 65 | Manuscript | Internal inconsistency (abstract vs results) | C39 | fail-closed gate | medium |
-| 66 | Manuscript | Figure/table/text mismatch | C45, H12 | fail-closed gate + human gate | medium |
+| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94 | fail-closed gate + human gate | medium |
 | 67 | Manuscript | Methods describe work not done | C59, H13, H27, C29 | fail-closed gate + human gate | medium |
 | 68 | Manuscript | Fabricated administrative statements | C44, H22 | fail-closed gate + human gate | medium |
 | 69 | Manuscript | Subtle terminology errors | H15 | mandatory human gate | high |
 | 70 | Manuscript | Bangla-English mistranslation of terms | H15 | mandatory human gate | high |
 | 71 | Manuscript | Close paraphrase / tortured phrases | C14, H24 | fail-closed gate + human gate | medium |
-| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73 | fail-closed gate + human gate | low |
+| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28 | fail-closed gate + human gate | low |
@@ -134,10 +134,10 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 122 | Statistics traps | Fabricated qualitative themes and quotes | C48 | fail-closed gate | low |
 | 123 | Domain | GitHub mining without bot/fork/duplicate filtering | C24, H18 | fail-closed gate + human gate | medium |
 | 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22, C77, C80 | fail-closed gate + human gate | medium |
-| 125 | Domain | Subtle equation errors | H15 | mandatory human gate | high |
-| 126 | Domain | Misleading figures | C45, H12, C79 | fail-closed gate + human gate | medium |
+| 125 | Domain | Subtle equation errors | H15, C93 | mandatory human gate | high |
+| 126 | Domain | Misleading figures | C45, H12, C79, C92, C93 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52 | fail-closed gate | low |
-| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76 | fail-closed gate | low |
+| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
 | 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
@@ -242,6 +242,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C89 | auto | intake | `cmd_knowledge` | Shared knowledge (domain packs, the registry) changes only through `rosctl knowledge`: a proposal needs a resolving DOI/URL source and changes nothing; accept and rollback are human-only, versioned and logged; rollback restores the exact bytes and refuses if the file changed since; core rules can never be a target |
 | C90 | auto | intake | `cmd_lesson` | `rosctl lesson` keeps a project lesson in ledgers/LESSONS.csv only with checkable evidence: a file inside the project, or a @citekey or DOI in refs.bib |
 | C91 | auto | literature | `check_gap_hunt` | review/GAP_HUNT_<stage>.md at literature, analysis and review covers seven hidden-gap categories (confounders, assumptions, contradictions, negative results, edge cases, statistical risks, unexplored connections); every item carries exactly one label, VERIFIED/INFERRED items cite evidence that exists (a reference in refs.bib or a project file), an empty category states how it was searched, and open HYPOTHESIS/UNKNOWN items are shown to the owner |
+| C92 | auto | figures | `check_figure_width` | each figure's printed width is measured from the file (raster pixels/dpi, SVG width units, PDF MediaBox, EPS BoundingBox) and must be one of the journal's figure widths; the generating script must use a colour-blind-safe palette (no jet/rainbow, only Okabe-Ito/Tol colours or viridis-family maps) and set no font below the journal's minimum |
+| C93 | auto | manuscript | `check_presentation` | every figure in the manifest is embedded with a caption of at least 8 words, every embedded image exists, every table has a caption line and every display equation has paired $$, balanced braces, matched \\left/\\right and \\begin/\\end |
+| C94 | auto | submission | `check_render_report` | rosctl render turns the DOCX into a PDF (LibreOffice, or a PDF saved from Word), renders every page and writes submission/RENDER_REPORT.md: a requirement-by-requirement compliance matrix and one row per page; blank pages, ink at the page edge, unresolved references, raw citation keys, source tags, draft banners and placeholders are flagged; the submission gate needs a report of the current manuscript and PDF that lists every page with nothing flagged or failing |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

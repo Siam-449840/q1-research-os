@@ -225,9 +225,94 @@ def check_journal_conformance(root: Path) -> Report:
         rep = Report("journal conformance")
         rep.block(f"{rosjournal.PROFILE} missing (protocol stage) [C72]")
         return rep
-    figures = [r.get("figure_file", "") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")]
     return _wrap("journal conformance", rosjournal.check_conformance(
-        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS), figures))
+        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS)))
+
+
+def check_presentation(root: Path) -> Report:
+    """Captions on every figure and table, embedded images that exist, well-formed display equations. [C93]"""
+    figures = [r.get("figure_file", "") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")]
+    text = manuscript_text(root)
+    rep = _wrap("presentation", rosjournal.check_presentation(text, figures))
+    for path in sorted(set(rosjournal.IMAGE_RE.findall(text))):
+        if not ((root / "manuscript" / path).is_file() or (root / path).is_file()):
+            rep.block(f"embedded image '{path}' does not exist (paths are relative to manuscript/) [C93]")
+    return rep
+
+
+RENDER_REPORT = "submission/RENDER_REPORT.md"
+RENDER_HEAD_RE = re.compile(r"^- (PDF|PDF sha256|Manuscript sha256|Pages): (.+)$", re.M)
+RENDER_PAGE_RE = re.compile(r"^\| (\d+) \| [\d.]+ \| (.*?) \| (OK|FLAG) \|$", re.M)
+RENDER_FAIL_RE = re.compile(r"^\| ([^|]+?) \| [^|]* \| [^|]* \| FAIL: (.*?) \|$", re.M)
+
+
+def presentation_fingerprint(root: Path) -> str:
+    """Hash of everything that changes the rendered pages: the manuscript text and the figure files."""
+    files = manuscript_files(root) + sorted(p for p in (root / "manuscript/figures").glob("*") if p.is_file())
+    return hashlib.sha256("".join(f"{p.relative_to(root)}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
+
+
+def _cell(text: str) -> str:
+    return " ".join(str(text).split()).replace("|", "/")[:160]
+
+
+def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], pdf_text: str) -> Tuple[int, int]:
+    """Compliance matrix (one row per requirement) + one row per page. Returns (failed requirements, flagged pages)."""
+    prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
+    text = manuscript_text(root)
+    try:
+        rows = rosjournal.compliance_rows(prof, text, read_text(root / rosjournal.HIGHLIGHTS))
+    except ValueError as exc:
+        rows = [("Journal profile", rosjournal.PROFILE, "unreadable", [f"unreadable value {exc} [C72]"])]
+    figs = stage_figures(root, {})
+    rows.append(("Figures (dpi, width, fonts, palette)", "journal profile", f"{len(figs.blockers)} problem(s)", figs.blockers))
+    pres = check_presentation(root)
+    rows.append(("Captions, tables, equations", "every item captioned", f"{len(pres.blockers)} problem(s)", pres.blockers))
+    flat = re.sub(r"\s+", " ", pdf_text).lower()
+    missing = [h for h, _ in rosjournal.level2_sections(text) if re.sub(r"\s+", " ", h).lower() not in flat]
+    rows.append(("PDF matches the manuscript", "every ## heading in the PDF", f"{len(missing)} missing",
+                 [f"heading '{h}' is not in the PDF: it was made from another version" for h in missing]))
+    out = ["# Render report", "",
+           f"<!-- Written by `rosctl render`; do not edit. The submission gate checks it against the PDF and the "
+           f"manuscript (C94). Page previews: submission/out/pages/. -->", "",
+           f"- PDF: {pdf.relative_to(root)}", f"- PDF sha256: {sha256_file(pdf)}",
+           f"- Manuscript sha256: {presentation_fingerprint(root)}", f"- Pages: {len(pages)}", f"- Rendered: {now_utc()}",
+           "", "## Compliance matrix", "", "| Requirement | Journal | Manuscript | Status |", "|---|---|---|---|"]
+    out += [f"| {_cell(r)} | {_cell(j)} | {_cell(m)} | {'FAIL: ' + _cell('; '.join(p)) if p else 'PASS'} |"
+            for r, j, m, p in rows]
+    out += ["", "## Pages", "", "| Page | Ink % | Issues | Status |", "|---|---|---|---|"]
+    out += [f"| {pg['page']} | {100 * float(pg['ink']):.1f} | {_cell('; '.join(pg['issues'])) or '-'} | "
+            f"{'FLAG' if pg['issues'] else 'OK'} |" for pg in pages]
+    (root / RENDER_REPORT).write_text("\n".join(out) + "\n", encoding="utf-8")
+    return sum(1 for r in rows if r[3]), sum(1 for pg in pages if pg["issues"])
+
+
+def check_render_report(root: Path) -> Report:
+    """The submitted PDF was rendered from the current manuscript, every page was checked, none is flagged. [C94]"""
+    rep = Report("render")
+    text = read_text(root / RENDER_REPORT)
+    if not text:
+        rep.block(f"{RENDER_REPORT} missing: run `rosctl export-docx` then `rosctl render` and fix every flagged page [C94]")
+        return rep
+    head = dict(RENDER_HEAD_RE.findall(text))
+    pdf = (root / head.get("PDF", "")).resolve()
+    if not head.get("PDF") or not pdf.is_relative_to(root.resolve()) or not pdf.is_file():
+        rep.block(f"{RENDER_REPORT}: rendered PDF '{head.get('PDF', '')}' not found in the project; re-run `rosctl render` [C94]")
+    elif sha256_file(pdf) != head.get("PDF sha256"):
+        rep.block(f"{head['PDF']} changed after it was rendered; re-run `rosctl render` [C94]")
+    if head.get("Manuscript sha256") != presentation_fingerprint(root):
+        rep.block("the manuscript or a figure changed after the render; re-export (`rosctl export-docx`) and re-run "
+                  "`rosctl render` [C94]")
+    pages = RENDER_PAGE_RE.findall(text)
+    count = int(head["Pages"]) if head.get("Pages", "").isdigit() else -1
+    if count < 1 or [int(n) for n, _, _ in pages] != list(range(1, count + 1)):
+        rep.block(f"{RENDER_REPORT} does not list every page 1..{count} exactly once; re-run `rosctl render` [C94]")
+    for n, issues, status in pages:
+        if status == "FLAG":
+            rep.block(f"rendered page {n}: {issues} [C94]")
+    for req, problems in RENDER_FAIL_RE.findall(text):
+        rep.block(f"compliance matrix: {req} fails: {problems} [C94]")
+    return rep
 
 
 def check_style(root: Path) -> Report:
@@ -307,6 +392,7 @@ def stage_figures(root: Path, state: dict) -> Report:
     figs = [p for p in (root / "manuscript/figures").glob("*") if p.suffix.lower() in RASTER_SUFFIXES | {".pdf", ".svg", ".eps"}]
     if not figs:
         rep.block("manuscript/figures/ has no figures")
+    widths, min_pt = _figure_rules(root, rep)
     for p in figs:
         rel = str(p.relative_to(root))
         row = manifest.get(rel)
@@ -319,6 +405,9 @@ def stage_figures(root: Path, state: dict) -> Report:
             rep.block(f"{rel}: colorblind_safe must be 'yes'")
         if p.suffix.lower() in RASTER_SUFFIXES:
             _check_raster_dpi(p, rel, row, rep)
+        _check_figure_script(read_text(root / row.get("script", "")), rel, row.get("script", ""), min_pt, rep)
+        if widths:
+            check_figure_width(p, rel, widths, rep)
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
     return rep
@@ -327,6 +416,48 @@ def stage_figures(root: Path, state: dict) -> Report:
 RASTER_SUFFIXES = {".png", ".tif", ".tiff", ".jpg", ".jpeg"}
 MIN_DPI = 300
 DPI_TOLERANCE = 1.0  # pHYs stores pixels per metre, so 300 dpi reads back as 299.9994
+
+
+FIG_WIDTH_TOLERANCE = 0.05  # a figure is drawn at one of the journal's widths; 5 % allows for rounding and trimming
+
+
+def _figure_rules(root: Path, rep: Report) -> Tuple[Optional[List[float]], Optional[float]]:
+    """Column widths (mm) and minimum font size (pt) from the journal profile; None where it states none. [C92]"""
+    prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
+    try:
+        return (rosjournal.parse_widths(prof.get("figure widths (mm)", "none")),
+                rosjournal.parse_points(prof.get("minimum font size (pt)", "none")))
+    except ValueError as exc:
+        rep.block(f"{rosjournal.PROFILE}: unreadable figure rule {exc}; fix it (protocol gate) [C72]")
+        return None, None
+
+
+def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optional[float], rep: Report) -> None:
+    """The palette and the font sizes are read from the generating script, not taken from the ledger. [C92, E126]"""
+    if not script:
+        return
+    for msg in rosfig.palette_problems(script):
+        rep.block(f"{rel}: {script_rel} {msg} [C92]")
+    small = sorted({s for s in rosfig.font_sizes(script) if min_pt is not None and s < min_pt})
+    if small:
+        rep.block(f"{rel}: {script_rel} sets font size(s) {', '.join(f'{s:g}' for s in small)} pt; the journal's "
+                  f"minimum is {min_pt:g} pt [C92]")
+
+
+def check_figure_width(path: Path, rel: str, widths: List[float], rep: Report) -> None:
+    """Printed width measured from the file must be one of the journal's figure widths. [C92]"""
+    try:
+        width = rosfig.width_mm(path)
+    except (OSError, struct.error, IndexError, ZeroDivisionError, ValueError):
+        width = None
+    if width is None:
+        if path.suffix.lower() not in RASTER_SUFFIXES:  # a raster without dpi is already blocked by C79
+            rep.block(f"{rel}: the file records no physical width; save it at the journal's size (e.g. figsize in "
+                      "inches, or an SVG width in mm) [C92]")
+        return
+    if not any(abs(width - w) <= w * FIG_WIDTH_TOLERANCE for w in widths):
+        rep.block(f"{rel}: printed width is {width:.0f} mm; the journal's figure widths are "
+                  f"{'; '.join(f'{w:g}' for w in widths)} mm. Re-draw it at one of them (figsize=(w_mm/25.4, h)) [C92]")
 
 
 def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) -> None:
@@ -359,6 +490,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_language(root))
     rep.extend(check_style(root))
     rep.extend(check_journal_conformance(root))
+    rep.extend(check_presentation(root))
     rep.extend(check_ai_log(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
@@ -566,6 +698,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     if not guides:
         rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) - "
                   "never rely on remembered guidelines [E72]")
+    rep.extend(check_render_report(root))
     return rep
 
 

@@ -27,6 +27,7 @@ import rosauto  # noqa: E402  (sibling stdlib-only modules)
 import rosfig  # noqa: E402
 import rosjournal  # noqa: E402
 import rosqa  # noqa: E402
+import rosrender  # noqa: E402
 import rosrefs  # noqa: E402
 import rosstats  # noqa: E402
 

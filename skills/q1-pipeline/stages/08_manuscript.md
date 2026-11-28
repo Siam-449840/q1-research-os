@@ -52,7 +52,10 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
    ("associated with", passive Methods, calibrated hedges). Run `rosctl check style` and `rosctl check journal`.
 5. Fill the domain reporting checklist (`.ros/domain/REPORTING.md`) in `submission/REPORTING_CHECKLIST.md`
    (C70; attached as a supplement).
-6. Embed every figure where the text first cites it: `![Fig. 1. <finding>](figures/<file>)`.
+6. Embed every figure where the text first cites it: `![Fig. 1. <self-contained caption>](figures/<file>)`.
+   C93 blocks a figure that is not embedded, a caption under 8 words, an embedded file that does not exist, a
+   pipe table without a `Table: <caption>` line directly above or below it, and a display equation (`$$...$$`)
+   with unpaired `$$`, unbalanced braces, or unmatched `\left`/`\right` or `\begin`/`\end`.
    `rosctl export-docx --draft --with-sources` builds a marked review copy for the supervisor at any time;
    `rosctl export-docx` builds `submission/out/manuscript.docx` once the manuscript gate passes (C76).
 7. `rosctl gate manuscript`.

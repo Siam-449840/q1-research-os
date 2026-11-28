@@ -31,6 +31,8 @@ PROFILE = """# Journal profile
 - Keywords: not required
 - Highlights: not required
 - Exemplar papers: 10.1016/j.fcr.2020.107001; 10.1016/j.fcr.2021.108123
+- Figure widths (mm): 90; 140; 190
+- Minimum font size (pt): 7
 
 ## House style
 
@@ -111,9 +113,9 @@ Public data.
 """
 
 
-def conformance(profile=PROFILE, text=None, highlights="", figures=()):
+def conformance(profile=PROFILE, text=None, highlights=""):
     text = text or MANUSCRIPT.format(abstract="Short abstract with numbers. " * 10, body=CLEAN_SCIENCE)
-    return rosjournal.check_conformance(profile, text, highlights, list(figures))
+    return rosjournal.check_conformance(profile, text, highlights)
 
 
 class TestJournalConformance(unittest.TestCase):
@@ -141,11 +143,9 @@ class TestJournalConformance(unittest.TestCase):
             with self.subTest(expected):
                 self.assertIn(expected, " | ".join(conformance(profile, text, highlights)[0]))
 
-    def test_unembedded_figure_and_thin_text_are_warnings(self):
-        blockers, warnings = conformance(figures=["manuscript/figures/fig2.png", "manuscript/figures/fig1.png"])
+    def test_thin_text_is_a_warning(self):  # an unembedded figure is now a C93 blocker (tests/test_presentation.py)
+        blockers, warnings = conformance()
         self.assertEqual(blockers, [])
-        self.assertIn("fig2.png is not embedded", " ".join(warnings))
-        self.assertNotIn("fig1.png", " ".join(warnings))
         self.assertIn("under half", " ".join(warnings))
 
     def test_statement_sections_do_not_count_as_main_text(self):

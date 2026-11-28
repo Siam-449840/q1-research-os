@@ -146,7 +146,8 @@ class TestFigureResolution(ProjectCase):
                         self.assertAlmostEqual(gdpi, dpi, delta=0.01)
 
     def figure(self, data, declared=""):
-        self.write("analysis/fig1.py", "# draws fig1\n")
+        self.write("analysis/fig1.py", "# draws fig1 with cmap='viridis'\n")
+        self.write("submission/JOURNAL_PROFILE.md", "- Figure widths (mm): none stated\n- Minimum font size (pt): none stated\n")
         (self.proj / "manuscript/figures").mkdir(parents=True, exist_ok=True)
         (self.proj / "manuscript/figures/fig1.png").write_bytes(data)
         self.write("ledgers/FIGURE_MANIFEST.csv", "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"

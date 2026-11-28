@@ -6,9 +6,10 @@ JPEG (SOF, JFIF APP0), TIFF (IFD tags 256/257/282/296). Returns None for what th
 
 from __future__ import annotations
 
+import re
 import struct
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 ImageInfo = Tuple[Optional[int], Optional[int], Optional[float]]  # width px, height px, dpi
 INCH_PER_METRE = 0.0254
@@ -85,3 +86,64 @@ def _tiff(data: bytes) -> ImageInfo:
     xres, unit = tags.get(282), tags.get(296, 2)
     dpi = None if xres is None else xres if unit == 2 else xres * CM_PER_INCH if unit == 3 else None
     return tags.get(256), tags.get(257), dpi
+
+
+# ---------------------------------------------------------------- P5: physical size, palette and fonts [C92]
+MM_PER_INCH = 25.4
+SVG_UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": MM_PER_INCH, "pt": MM_PER_INCH / 72, "pc": MM_PER_INCH / 6,
+               "px": MM_PER_INCH / 96, "": MM_PER_INCH / 96}  # CSS: a unitless SVG length is px at 96 per inch
+SVG_WIDTH_RE = re.compile(rb"<svg\b[^>]*?\swidth\s*=\s*[\"']\s*([\d.]+)\s*([a-z%]*)\s*[\"']", re.I | re.S)
+PDF_BOX_RE = re.compile(rb"/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]")
+EPS_BOX_RE = re.compile(rb"^%%BoundingBox:\s*(-?\d+)\s+(-?\d+)\s+(-?\d+)\s+(-?\d+)", re.M)
+RASTER = {".png", ".tif", ".tiff", ".jpg", ".jpeg"}
+
+
+def width_mm(path: Path) -> Optional[float]:
+    """Printed width measured from the file itself; None when the file does not record a physical size."""
+    suffix = path.suffix.lower()
+    if suffix in RASTER:
+        width, _h, dpi = image_info(path)
+        return width / dpi * MM_PER_INCH if width and dpi else None
+    data = path.read_bytes()
+    if suffix == ".svg":
+        m = SVG_WIDTH_RE.search(data)
+        unit = m.group(2).decode().lower() if m else "%"
+        return float(m.group(1)) * SVG_UNIT_MM[unit] if m and unit in SVG_UNIT_MM else None
+    m = (PDF_BOX_RE if suffix == ".pdf" else EPS_BOX_RE).search(data)
+    return abs(float(m.group(3)) - float(m.group(1))) * MM_PER_INCH / 72 if m else None
+
+
+# Okabe & Ito (2008) and Paul Tol's bright, muted and high-contrast sets: hues that stay apart under common colour-vision
+# deficiencies. Greys (r = g = b) are always allowed.
+SAFE_HEX = {"#000000", "#ffffff", "#e69f00", "#56b4e9", "#009e73", "#f0e442", "#0072b2", "#d55e00", "#cc79a7",
+            "#4477aa", "#ee6677", "#228833", "#ccbb44", "#66ccee", "#aa3377", "#332288", "#88ccee", "#44aa99",
+            "#117733", "#999933", "#ddcc77", "#cc6677", "#882255", "#004488", "#ddaa33", "#bb5566"}
+SAFE_PALETTE_RE = re.compile(r"viridis|cividis|magma|inferno|plasma|okabe|colorblind|colourblind|\btol\b|tol_colors|"
+                             r"batlow|cmcrameri|scico", re.I)
+UNSAFE_MAP_RE = re.compile(r"[\"'](jet|rainbow|hsv|gist_rainbow|nipy_spectral|gist_ncar|prism|RdYlGn|RdGn)(?:_r)?[\"']"
+                           r"|\b(rainbow)\(", re.I)
+HEX_RE = re.compile(r"[\"'](#[0-9a-fA-F]{6})[\"']")
+FONT_RE = re.compile(r"\b(?:fontsize|labelsize|titlesize|base_size)\s*=\s*(\d+(?:\.\d+)?)|"
+                     r"[\"'](?:font\.size|axes\.labelsize|axes\.titlesize|xtick\.labelsize|ytick\.labelsize|"
+                     r"legend\.fontsize)[\"']\]?\s*[:,=]\s*(\d+(?:\.\d+)?)|element_text\([^)]*?\bsize\s*=\s*(\d+(?:\.\d+)?)")
+
+
+def palette_problems(script: str) -> List[str]:
+    """The figure script itself must use a colour-blind-safe palette; a ledger 'yes' is not evidence."""
+    out = []
+    bad_maps = sorted({m.group(1) or m.group(2) for m in UNSAFE_MAP_RE.finditer(script)})
+    if bad_maps:
+        out.append(f"uses colour map(s) {', '.join(bad_maps)}, which are not colour-blind safe; use viridis/cividis or "
+                   "Okabe-Ito colours")
+    colours = {c.lower() for c in HEX_RE.findall(script)}
+    unsafe = sorted(c for c in colours - SAFE_HEX if not c[1:3] == c[3:5] == c[5:7])
+    if unsafe:
+        out.append(f"colour(s) {', '.join(unsafe)} are not in the Okabe-Ito or Tol colour-blind-safe sets")
+    if not colours and not SAFE_PALETTE_RE.search(script):
+        out.append("names no colour-blind-safe palette (viridis, cividis, Okabe-Ito or Tol colours)")
+    return out
+
+
+def font_sizes(script: str) -> List[float]:
+    """Explicit font sizes (pt) set in a matplotlib or ggplot2 script."""
+    return [float(next(g for g in m.groups() if g)) for m in FONT_RE.finditer(script)]
