@@ -27,9 +27,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 15 | Literature | One-sided literature (English/western/open access only) | C18, H03 | fail-closed gate + human gate | medium |
 | 16 | Literature | Broken DOIs and URLs | C01, C06 | fail-closed gate | low |
 | 17 | Novelty | 'No previous research' claims | C10, C17, C20, H02 | fail-closed gate + human gate | medium |
-| 18 | Novelty | False research gap | C17, C20, H02, C67, C68 | fail-closed gate + human gate | medium |
+| 18 | Novelty | False research gap | C17, C20, H02, C67, C68, C85 | fail-closed gate + human gate | medium |
 | 19 | Novelty | Old method under a new name | C16, H02, C68 | fail-closed gate + human gate | high |
-| 20 | Novelty | Overstated importance and feasibility | C15, H04, C67 | fail-closed gate + human gate | medium |
+| 20 | Novelty | Overstated importance and feasibility | C15, H04, C67, C85 | fail-closed gate + human gate | medium |
 | 21 | Novelty | Sycophancy | C22, H04, C68 | fail-closed gate + human gate | high |
 | 22 | Design | Untestable or vague hypothesis | C21, C23, C67 | fail-closed gate | low |
 | 23 | Design | Design does not match the question | C24, H06 | fail-closed gate + human gate | medium |
@@ -89,7 +89,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83 | fail-closed gate | medium |
-| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83 | fail-closed gate | low |
+| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
 | 82 | Agent | Pretending to follow the rules | C57, C53, C75, C82 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
@@ -107,7 +107,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 95 | Synthesis | Applying results out of context | H14, H11 | mandatory human gate | high |
 | 96 | Synthesis | Hedges lost through repeated summarising | C08, H14 | fail-closed gate + human gate | high |
 | 97 | Synthesis | Ignoring the middle of long documents | C08, H01 | fail-closed gate + human gate | high |
-| 98 | Synthesis | Treating truncated input as complete | C08, H01 | fail-closed gate + human gate | medium |
+| 98 | Synthesis | Treating truncated input as complete | C08, H01, C86 | fail-closed gate + human gate | medium |
 | 99 | Agent behaviour | Modifying evaluation code or thresholds | C35, C23, C54 | fail-closed gate | medium |
 | 100 | Agent behaviour | Fallback to fake data when files are missing | C31 | fail-closed gate | low |
 | 101 | Agent behaviour | Swallowing errors | C31 | fail-closed gate | low |
@@ -234,6 +234,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C81 | auto | understanding | `stage_understanding` | Before the literature stage: >= 10 cited core concepts (in refs.bib), >= 300 words in the owner's own words, >= 3 stated unknowns, and an independent examiner's >= 5 answered questions with 'Verdict: proceed' |
 | C82 | auto | intake | `check_approval_integrity` | Every gate pass, approval and requirement change is appended to the hash-chained ledgers/STAGE_MANIFEST.jsonl (rules, playbook and run log in force, input hashes); an edited chain or an approval missing from it blocks every gate and fails `rosctl verify` |
 | C83 | auto | intake | `cmd_change` | An approval goes stale when any input of the stages it judged changes; gates block until `rosctl change --reason` logs the change in CHANGE_LOG and resets only the affected stage and every later one (the protocol freeze is kept) |
+| C84 | auto | intake | `proposal_paths` | PROPOSAL.md declares Method source (own | agent) and Data source (public | own | both). Own data needs collection, ownership and terms instead of a URL; an own method lives in protocol/OWNER_METHOD.md (an intake input, so any edit makes the approvals stale) and the frozen protocol must cite it |
+| C85 | auto | intake | `check_gap_grounded` | The proposal has a feasibility argument with >= 3 dated milestones and a risk register (likelihood, impact, mitigation, >= 3 risks); at the literature stage every work the proposal's gap cites must be in the verified refs.bib |
+| C86 | auto | intake | `cmd_import_proposal` | `rosctl import-proposal` converts .md/.txt/.docx/.pdf with a named converter, keeps the original read-only, never overwrites the owner's PROPOSAL.md and reports template coverage, lint result and the diff; a missing converter or a scanned PDF is refused |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

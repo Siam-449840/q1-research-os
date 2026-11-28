@@ -6,7 +6,10 @@ Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 o
 ## Steps
 
 1. Read `PROPOSAL.md` completely, then `.ros/domain/DOMAIN.md`.
-2. Run `rosctl lint-proposal`. Record the score.
+2. If the owner gave a Word, PDF or text proposal, run `rosctl import-proposal <file>` first and read
+   `proposal/IMPORT_REPORT.md`. Restructure the imported text into the template using only the owner's words; list
+   every missing section as a question for the owner. Then run `rosctl lint-proposal`. Record the score.
+   If Method source is own, read `protocol/OWNER_METHOD.md` and implement it as written later; never edit it.
 3. Beyond the linter, judge the proposal as a demanding PI would. For each item, write a finding:
    - Is the contribution one clear sentence a Q1 editor would care about? Is it more than "apply method
      M to region R"? If it is only that, propose 2–3 sharper framings (new question, transfer test,

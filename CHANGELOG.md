@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased: v2.0 phase P2 (proposal import, proposal v2, own method and data)
+
+**Breaking:** PROPOSAL.md needs `Method source` and `Data source` in the Metadata and two new sections
+(13 Feasibility and Timeline, 14 Risk Register). Projects in progress get intake blockers until they add them, and
+the literature gate now requires every work the proposal's gap cites to be in the verified refs.bib.
+
+- C86 `rosctl import-proposal FILE` (.md, .txt, .docx via pandoc, .pdf via pdftotext): the original is kept
+  read-only in `proposal/source/`; PROPOSAL.md is replaced only if it is still the blank template, otherwise the
+  import goes to `proposal/PROPOSAL.imported.md`; `proposal/IMPORT_REPORT.md` lists converter, template coverage,
+  lint result and the diff. Missing converters and scanned or damaged PDFs are refused.
+- C85 proposal v2: feasibility with >= 3 dated milestones, a risk register (likelihood, impact, mitigation,
+  >= 3 risks), and the gap grounded in verified references at the literature stage.
+- C84 four method/data paths. Own data needs collection, ownership and terms instead of a URL. An own method
+  lives in `protocol/OWNER_METHOD.md`, a registered intake input: any edit makes the approvals stale, and the
+  frozen protocol must cite it.
+- CI installs poppler and fails if the import tests are skipped.
+- Tests 163 -> 174; P2 mutants 21/21 killed (two survivors in the first run led to two new assertions).
+
 ## Unreleased: v2.0 phase P1b (change impact, stage manifest, verify, blocked/resume)
 
 **Breaking:** approvals recorded before this version have no manifest entry, so the gates ask the owner to

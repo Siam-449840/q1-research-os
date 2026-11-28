@@ -15,6 +15,12 @@ HOW TO USE THIS FILE
 - **Discipline / subfield:** <e.g. Agriculture / Remote sensing of crop yield>
 - **Domain pack:** <agriculture | software-engineering | _template | your-pack>
 - **Research type:** <computational / secondary-data / modelling / meta-analysis / ...>
+- **Method source:** <agent | own>
+- **Data source:** <public | own | both>
+  <!-- Method source own = you already have a method: write it in protocol/OWNER_METHOD.md (>= 150 words). The agent
+  implements it as written and may not change it; an edit makes your approvals stale until you approve again.
+  Data source own = data you collected or hold under restriction: no URL needed, but say how it is collected, who owns
+  it and the terms of use; the data stage uses `rosctl add-data`. both = your data plus public datasets. -->
 - **Target journals (ranked):**
   1. <Journal A>: <why it fits: 1 line>
   2. <Journal B>: <why it fits>
@@ -135,3 +141,25 @@ tools you must or must not use, institutional access (library, Turnitin). -->
 - <e.g. any download > 2 GB>
 - <e.g. adding a new dataset or changing the primary outcome>
 - <e.g. choosing the final target journal>
+
+## 13. Feasibility and Timeline
+
+<!-- Why this is doable with your time, skills, data access and compute. Then >= 3 milestones, each with a week,
+month or date, e.g. "- Week 3: literature approved". -->
+
+<feasibility argument>
+
+- <Week N>: <milestone>
+- <Week N>: <milestone>
+- <Week N>: <milestone>
+
+## 14. Risk Register
+
+<!-- What could stop or bias the study (data access, ethics delay, method fails, compute, supervisor time).
+Likelihood and impact: low / medium / high. -->
+
+| Risk | Likelihood | Impact | Mitigation | Trigger to act |
+|---|---|---|---|---|
+| <risk 1> | <low/medium/high> | <low/medium/high> | <mitigation> | <trigger> |
+| <risk 2> | <...> | <...> | <...> | <...> |
+| <risk 3> | <...> | <...> | <...> | <...> |

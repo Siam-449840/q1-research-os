@@ -179,6 +179,39 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_import_proposal(args: argparse.Namespace) -> int:
+    """Bring an existing proposal (md/txt/docx/pdf) into the project without overwriting the owner's work. [C86]"""
+    root = find_root(Path.cwd())
+    src = Path(args.file).expanduser().resolve()
+    if not src.is_file():
+        print(f"error: {args.file} is not a file")
+        return 2
+    text, tool = convert_proposal(src)
+    sha = sha256_file(src)
+    kept = root / "proposal/source" / f"{sha[:12]}_{src.name}"
+    if not kept.exists():
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, kept)
+        kept.chmod(0o444)
+    current = read_text(root / "PROPOSAL.md")
+    template = read_text(FRAMEWORK_ROOT / "templates/project/PROPOSAL.md")
+    untouched = not current.strip() or current == template
+    target = "PROPOSAL.md" if untouched else "proposal/PROPOSAL.imported.md"
+    (root / target).parent.mkdir(parents=True, exist_ok=True)
+    (root / target).write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    rep = lint_proposal(root / target)
+    lines = import_report(src, sha, tool, target, text, "" if untouched else current)
+    lines += ["", f"## Lint: score {proposal_score(rep)}/100, {len(rep.blockers)} blocker(s)", ""]
+    lines += [f"- {b}" for b in rep.blockers]
+    (root / "proposal/IMPORT_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Imported {src.name} with {tool} -> {target} (original kept read-only at {kept.relative_to(root)}).")
+    print(f"Lint: score {proposal_score(rep)}/100, {len(rep.blockers)} blocker(s). Report: proposal/IMPORT_REPORT.md")
+    if not untouched:
+        print("PROPOSAL.md already had your text, so it was left unchanged; merge from proposal/PROPOSAL.imported.md.")
+    print("Next: ask the agent to restructure it into the template with the q1-proposal skill; it must not invent content.")
+    return 0
+
+
 def cmd_lint_proposal(args: argparse.Namespace) -> int:
     rep = lint_proposal(Path(args.file))
     rep.print()
@@ -940,6 +973,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--extra-skills", default=os.environ.get("ROS_EXTRA_SKILLS", ""),
                    help="folder of extra skills to install (default: $ROS_EXTRA_SKILLS; set by install.sh --with-extras)")
     s.set_defaults(fn=cmd_init)
+    s = sub.add_parser("import-proposal", help="bring in your proposal (.md .txt .docx .pdf); never overwrites your text")
+    s.add_argument("file")
+    s.set_defaults(fn=cmd_import_proposal)
     s = sub.add_parser("lint-proposal", help="check PROPOSAL.md is agent-ready")
     s.add_argument("file", nargs="?", default="PROPOSAL.md")
     s.set_defaults(fn=cmd_lint_proposal)
