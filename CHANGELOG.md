@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: v2.0 phase P8 (documentation)
+
+- `docs/WORKFLOW.md`: a copy-paste prompt, the expected files, the gate result and the owner's part for each of
+  the 12 stages; how to start Claude Code, Codex and Antigravity; the project folder, the proposal format, where
+  a dataset goes, writing the proposal when you already have the data, handling review, and what to do on failure.
+- `docs/GUIDE_BN.md`: a Bangla guide from install to submission.
+- README: quick links; `rosctl render`, `rosctl check execution` and `rosctl knowledge list` were missing from
+  the command reference and are now documented.
+- `tests/test_docs.py`: every command, subcommand and check is documented; the docs name no command that does not
+  exist; every stage has a prompt, expected output and the right gate; every promised file is one its stage
+  playbook produces; the Bangla guide covers every stage and approval.
+- Tests 235 -> 241.
+
 ## Unreleased: v2.0 phase P7 (setup)
 
 - C98 `rosctl setup`: preflight (OS, Python, RAM, disk, Homebrew, uv) and every tool from `core/SETUP_TOOLS.csv`

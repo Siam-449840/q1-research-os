@@ -20,6 +20,8 @@ you can approve the big decisions.**
 
 ## Contents
 
+> **Quick paths.** Copy-paste prompts for every stage: [docs/WORKFLOW.md](docs/WORKFLOW.md) · বাংলা গাইড: [docs/GUIDE_BN.md](docs/GUIDE_BN.md)
+
 **Part A — Understand it**
 1. [What it is, in one picture](#1-what-it-is-in-one-picture)
 2. [Who it is for, and what you still have to do](#2-who-it-is-for-and-what-you-still-have-to-do)
@@ -235,6 +237,7 @@ Full guide with weak-to-strong examples: [docs/PROPOSAL_GUIDE.md](docs/PROPOSAL_
 | **Submission** | cover letter, `rosctl export-docx` (Word file in the journal's citation style), checklist, archive | verify journal, similarity check, confirm you revised the text yourself, **approve submission**, **submit** | checklist ticked, guide for authors downloaded, journal verified by you |
 | **Revision** | response to reviewers, new analyses | decide disagreements, submit | every comment answered, every claimed change really in the manuscript |
 
+Copy-paste prompt and expected output for each stage: [docs/WORKFLOW.md](docs/WORKFLOW.md).
 Agent-facing details for each stage: [`skills/q1-pipeline/stages/`](skills/q1-pipeline/stages/).
 What to check before each approval: [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
 
@@ -306,6 +309,7 @@ review with another (which is exactly what review needs).
 | `rosctl run -- <command>` | runs your analysis and logs it (time, commit, exit code, outputs) | — (a failed run blocks the gate) |
 | `rosctl hash <paths>` | prints file hashes for manual provenance | — |
 | `rosctl export-docx [--draft] [--with-sources]` | builds `submission/out/manuscript.docx` with pandoc: journal citation style (CSL), figures, your Word template if `submission/reference.docx` exists; `--draft` marks a review copy, `--with-sources` keeps evidence tags for a supervisor | the manuscript gate fails (unless `--draft`); pandoc is missing |
+| `rosctl render [--pdf PDF]` | converts `submission/out/manuscript.docx` to PDF with LibreOffice (or takes a PDF you saved from Word), renders every page to an image with poppler and writes `submission/RENDER_REPORT.md`: a compliance matrix and a check of every page | poppler or LibreOffice is missing (BLOCKED); no Word file yet |
 | `rosctl packet <stage>` | writes `review/PACKET_<stage>.md` for the owner before an approval: decision, evidence, open risks, likely reviewer questions with an answer template, checklist and overrides (English and Bangla) | the stage needs no approval (exit 2); exits 1 while the gate fails, but still writes the packet |
 | `rosctl checklist list\|add [<stage>] [--text "..."]` | shows the approval checklists and overrides; adds a project item | the item is under 6 words or the stage needs no approval; the overrides file was edited by hand |
 
@@ -314,13 +318,13 @@ review with another (which is exactly what review needs).
 | Command | What it does |
 |---|---|
 | `rosctl domain list` / `rosctl domain init <discipline>` | the 96-discipline registry; install a pack into a project still on the blank template (tier A = deep pack, otherwise a weak skeleton the literature gate makes you fill from verified references) |
-| `rosctl knowledge propose --target T --text X --source DOI` | propose a change to a domain pack or the registry (source must resolve; nothing changes yet). **Human only:** `rosctl knowledge accept K0001` / `rollback K0001` |
+| `rosctl knowledge propose --target T --text X --source DOI` | propose a change to a domain pack or the registry (source must resolve; nothing changes yet); `rosctl knowledge list` shows proposals and their status. **Human only:** `rosctl knowledge accept K0001` / `rollback K0001` |
 | `rosctl lesson "<text>" --evidence <file, @citekey or DOI>` | keep a verified lesson in `ledgers/LESSONS.csv` |
 | `rosctl import-proposal FILE` | bring in your proposal (.docx, .pdf, .md, .txt): original kept read-only, report of found and missing sections; never overwrites your PROPOSAL.md |
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
 | `rosctl verify-deps` | check every declared package exists and is not brand new (anti-"slopsquatting") |
-| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style` |
+| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution` |
 
 **Human only (refused inside AI sessions)**
 
@@ -399,7 +403,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 235 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 241 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -534,8 +538,8 @@ q1-research-os/
 ├── knowledge/    proposals, version and changelog for pack/registry updates (`rosctl knowledge`)
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
-├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        235 tests (incl. red-team and mutation-checked)
+├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
+├── tests/        241 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 
