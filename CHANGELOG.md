@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased: v2.0 phase P1b (change impact, stage manifest, verify, blocked/resume)
+
+**Breaking:** approvals recorded before this version have no manifest entry, so the gates ask the owner to
+re-run `rosctl approve` for each of them once.
+
+- `core/STAGES.csv` gains an `inputs` column: the files each stage's result rests on.
+- C82 `ledgers/STAGE_MANIFEST.jsonl`: every pass, approval and `rosctl change` appends a hash-chained entry with
+  the rules, playbook and run log in force and the input hashes. An edited, removed or reordered entry, or an
+  approval with no entry, blocks every gate. `rosctl verify` reports the chain and every approval. The forged-
+  approval red-team test now passes; forging both files consistently remains a documented expected failure.
+- C83 requirement change: an approval goes stale when an input of the stages it judged changes (added, edited
+  or removed); a pass goes stale when a file it rested on is edited or removed. Gates block until
+  `rosctl change --reason` resets only the first affected stage and every later one and logs
+  `ledgers/CHANGE_LOG.csv`. A new journal profile resets manuscript onward and the review and submission
+  approvals; literature, protocol and data work stay. The protocol freeze is never lifted.
+- A failed gate saves `blocked` (stage, blockers, time) in the state; `rosctl status` shows it with the resume
+  command. A pending approval is not a block.
+- Fix: `.DS_Store`, `Thumbs.db` and `desktop.ini` in `results/` were blocked as hand-written outputs.
+- Tests 150 -> 163; P1b mutants 21/21 killed (one survivor in the first run, an unreadable manifest line,
+  led to a new assertion).
+
 ## Unreleased: v2.0 phase P1a (stage registry, understanding, modes)
 
 **Breaking:** stages have names instead of numbers. v1 projects run `rosctl migrate` once (state backed up to

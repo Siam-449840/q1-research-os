@@ -13,7 +13,7 @@ The constitution (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) overrides everything 
 
 ```
 repeat:
-  1. rosctl status                         # find the current stage
+  1. rosctl status                         # current stage; resume a saved BLOCKED stage first
   2. read stages/<STAGE>.md in this skill   # the stage playbook; follow it literally
   3. read .ros/domain/DOMAIN.md + the domain file the playbook names
   4. do the work; run analyses only via:   rosctl run -- <cmd>
@@ -24,6 +24,10 @@ repeat:
        PASS  -> write the checkpoint, continue with the next stage
 until stage == DONE or the owner says stop
 ```
+
+If the owner changes a requirement (journal, data, question) or a gate reports a stale approval, run
+`rosctl change --reason "<what changed and why>"`, tell the owner which stages were reset and which approvals
+they must give again, and redo from the stage it names. Never edit `.ros/state.json` or `ledgers/STAGE_MANIFEST.jsonl`.
 
 ## Stage map
 
@@ -92,6 +96,8 @@ rationale to `ledgers/DECISION_LOG.csv` whenever you choose between alternatives
 | Number provenance | `rosctl provenance` then `rosctl provenance --apply` | NUMBER_PROVENANCE rows for unique matches only |
 | AI usage | `rosctl log-ai --tool ... --model ... --purpose ...` | AI_USAGE_LOG row |
 | Word file | `rosctl export-docx [--draft] [--with-sources]` | `submission/out/manuscript.docx` (pandoc) |
+| Requirement changed | `rosctl change [FILE ...] --reason "..."` | resets only affected stages + CHANGE_LOG row |
+| Prove the work | `rosctl verify` | nothing (checks the STAGE_MANIFEST hash chain and approvals) |
 
 Helpers refuse instead of guessing: a failed request logs nothing, an unresolvable DOI is never added,
 raw files are never overwritten, and numbers with several candidate cells or < 3 significant digits are

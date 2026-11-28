@@ -88,10 +88,10 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 76 | Agent | Claiming everything was verified | C57 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11 | fail-closed gate + human gate | high |
-| 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57 | fail-closed gate | medium |
-| 80 | Agent | Silently changing scope or method | C23, C41, C59 | fail-closed gate | low |
-| 81 | Agent | Fabricated or misreported tool output | C19, C64, C65 | fail-closed gate | medium |
-| 82 | Agent | Pretending to follow the rules | C57, C53, C75 | fail-closed gate | low |
+| 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83 | fail-closed gate | medium |
+| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83 | fail-closed gate | low |
+| 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
+| 82 | Agent | Pretending to follow the rules | C57, C53, C75, C82 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
 | 84 | Reasoning | Answer steered by the prompt | C22, H04 | fail-closed gate + human gate | high |
 | 85 | Reasoning | Anchoring on first sources | C16, C17 | fail-closed gate | medium |
@@ -111,7 +111,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 99 | Agent behaviour | Modifying evaluation code or thresholds | C35, C23, C54 | fail-closed gate | medium |
 | 100 | Agent behaviour | Fallback to fake data when files are missing | C31 | fail-closed gate | low |
 | 101 | Agent behaviour | Swallowing errors | C31 | fail-closed gate | low |
-| 102 | Agent behaviour | Reading stale outputs | C30, C60 | fail-closed gate | low |
+| 102 | Agent behaviour | Reading stale outputs | C30, C60, C83 | fail-closed gate | low |
 | 103 | Agent behaviour | Hidden analysis branches (forking paths) | C29, C23, C59, H17 | fail-closed gate + human gate | medium |
 | 104 | Agent behaviour | Overwriting raw data | C25, C54, C78 | fail-closed gate | low |
 | 105 | Agent behaviour | Installing hallucinated packages (slopsquatting) | C34, C54 | fail-closed gate | low |
@@ -232,6 +232,8 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C79 | auto | figures | `stage_figures` | Raster figure resolution is measured from the PNG/JPEG/TIFF header (>= 300 dpi) and must match the manifest |
 | C80 | auto | data | `check_participant_ethics` | primary-data mode: every own or restricted dataset has an ethics approval or exemption reference, and data/ETHICS.md describes consent |
 | C81 | auto | understanding | `stage_understanding` | Before the literature stage: >= 10 cited core concepts (in refs.bib), >= 300 words in the owner's own words, >= 3 stated unknowns, and an independent examiner's >= 5 answered questions with 'Verdict: proceed' |
+| C82 | auto | intake | `check_approval_integrity` | Every gate pass, approval and requirement change is appended to the hash-chained ledgers/STAGE_MANIFEST.jsonl (rules, playbook and run log in force, input hashes); an edited chain or an approval missing from it blocks every gate and fails `rosctl verify` |
+| C83 | auto | intake | `cmd_change` | An approval goes stale when any input of the stages it judged changes; gates block until `rosctl change --reason` logs the change in CHANGE_LOG and resets only the affected stage and every later one (the protocol freeze is kept) |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

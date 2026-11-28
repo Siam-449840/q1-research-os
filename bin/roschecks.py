@@ -498,7 +498,7 @@ def tracked_outputs(root: Path) -> Dict[str, str]:
     out: Dict[str, str] = {}
     for d in OUTPUT_DIRS:
         for p in (root / d).rglob("*") if (root / d).is_dir() else []:
-            if p.is_file() and p.name != ".gitkeep":
+            if p.is_file() and p.name != ".gitkeep" and p.name not in OS_METADATA_FILES:
                 out[str(p.relative_to(root))] = sha256_file(p)
     for rel in OUTPUT_FILES:  # the template ships a header-only copy; only rows need a producing run
         if len([ln for ln in read_text(root / rel).splitlines() if ln.strip()]) > 1:

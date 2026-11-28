@@ -281,11 +281,13 @@ review with another (which is exactly what review needs).
 | Command | What it does |
 |---|---|
 | `rosctl init <dir> --domain D [--mode quantitative,primary-data]` | create a project (never overwrites existing files); `primary-data` = you collect data from people or animals (ethics approval and consent enforced) |
-| `rosctl status` | which stage you are in and which approvals are pending |
+| `rosctl status` | which stage you are in, pending approvals, STALE stages whose inputs changed, and the saved BLOCKED reason with how to resume |
 | `rosctl next` | current blockers grouped by the exact command that fixes them |
 | `rosctl gate [STAGE]` | run all checks up to that stage; record a pass or clear stale passes |
 | `rosctl doctor` | check installed tools |
 | `rosctl migrate` | convert a project made with v1.x (stages S0–S10) to the named v2 stages; backs up the state |
+| `rosctl change [FILE ...] --reason "..."` | a requirement changed (new journal, new data, narrower question): finds what changed, resets only the affected stage and every later one, logs it in `ledgers/CHANGE_LOG.csv`, says where to redo from. The protocol freeze is kept |
+| `rosctl verify` | proof the OS was used: checks the hash chain of `ledgers/STAGE_MANIFEST.jsonl` and that every approval matches it |
 
 **Helpers that write records correctly (use these instead of editing CSV files)**
 
@@ -340,13 +342,14 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 81 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 83 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
 |---|---|
 | Invented or wrong references | every reference resolved at doi.org; title, year and first author must match; retracted papers blocked |
 | Citing a paper for something it does not say | the quote must be found in the saved source text; reviewers and your spot-check confirm meaning |
+| An approval kept after its evidence changed | every approval stores the hashes of what you judged in a hash-chained manifest; any change blocks the gates until `rosctl change` resets the affected stages and you approve again |
 | Numbers nobody computed | every number in the paper must be a correct rounding of one exact cell of a results file produced by a logged run |
 | Results changed after the fact | outputs are fingerprinted per run; stale or hand-edited files block; tests are locked after analysis |
 | Data leakage | split manifests must show no group (site, year, country) in both training and test |
@@ -381,7 +384,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 150 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 163 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -497,7 +500,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        150 tests (incl. red-team and mutation-checked)
+├── tests/        163 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

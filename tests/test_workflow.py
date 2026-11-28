@@ -143,6 +143,7 @@ class TestMigration(ProjectCase):
         self.assertIn("rosctl migrate", str(ctx.exception))
         code, out = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code, 0, out)
+        self.assertIn("Approvals from v1 (literature) have no STAGE_MANIFEST entry", out)
         new = json.loads(st.read_text())
         self.assertEqual(sorted(new["passed"]), ["intake", "literature"])
         self.assertEqual(sorted(new["approvals"]), ["literature"])

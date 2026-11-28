@@ -117,16 +117,30 @@ class TestRedTeam(TestEndToEnd):
         self.write("review/PRE_REVIEW_protocol.md", "Reviewer: claude-opus-5-5\nVerdict: proceed\n\n" + "word " * 200)
         self.assert_blocked("already worked on this project")
 
-    @unittest.expectedFailure
-    def test_known_limit_forged_approval_in_state_file(self):
-        """Local trust boundary: anything running as the owner's user can write .ros/state.json. The approval guard,
-        Claude deny rules and git history make forgery visible, not impossible. Kept as an expected failure so the
-        limit stays documented and a future fix shows up as an unexpected success."""
+    def test_forged_approval_in_state_file_is_blocked(self):
+        """An approval written into .ros/state.json without `rosctl approve` has no STAGE_MANIFEST entry. [C82]"""
         self.s8_review()
         st = self.proj / ".ros/state.json"
         s = json.loads(st.read_text())
         s["approvals"]["review"] = {"at": "x", "by": "x", "checklist": rosctl.human_controls(self.proj, "review"),
-                                "spot_checks": ["a", "b", "c"]}
+                                "spot_checks": ["a", "b", "c"], "manifest": "0" * 64}
+        st.write_text(json.dumps(s))
+        self.assert_blocked("review approval is not recorded in ledgers/STAGE_MANIFEST.jsonl", stage="review")
+        self.assertEqual(quiet(rosctl.main, ["verify"])[0], 1)
+
+    @unittest.expectedFailure
+    def test_known_limit_forged_approval_with_rebuilt_manifest_entry(self):
+        """Local trust boundary: the chain has no secret, so a process running as the owner that rewrites BOTH files
+        consistently is not caught by rosctl alone; git history and the approval guard make it visible, not impossible.
+        Kept as an expected failure so the limit stays documented and a future fix shows up as an unexpected success."""
+        self.s8_review()
+        h = rosctl.append_manifest(self.proj, "approve", "review",
+                                   inputs=rosctl.fingerprint(self.proj, rosctl.approval_window("review")),
+                                   checklist=rosctl.human_controls(self.proj, "review"), spot_checks=[])
+        st = self.proj / ".ros/state.json"
+        s = json.loads(st.read_text())
+        s["approvals"]["review"] = {"at": "x", "by": "x", "checklist": rosctl.human_controls(self.proj, "review"),
+                                "spot_checks": [], "manifest": h}
         st.write_text(json.dumps(s))
         self.assert_blocked("approval", stage="review")
 
