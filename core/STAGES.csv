@@ -1,5 +1,5 @@
 id,position,label,approval,gate,playbook,legacy_id,inputs
-intake,0,Proposal intake and lint,no,stage_intake,00_intake.md,S0,PROPOSAL.md
+intake,0,Proposal intake and lint,no,stage_intake,00_intake.md,S0,PROPOSAL.md;protocol/OWNER_METHOD.md
 understanding,1,Understanding of the field (examiner-checked),yes,stage_understanding,01_understanding.md,,understanding/UNDERSTANDING.md;review/PRE_REVIEW_understanding.md
 literature,2,"Literature, positioning and novelty",yes,stage_literature,02_literature.md,S1,literature/SEARCH_PROTOCOL.md;literature/CLOSEST_WORK.csv;literature/NOVELTY_VERDICT.md;review/PRE_REVIEW_literature.md
 protocol,3,Protocol and pre-registration freeze,yes,stage_protocol,03_protocol.md,S2,protocol/PROTOCOL.md;review/PRE_REVIEW_protocol.md

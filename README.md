@@ -309,6 +309,7 @@ review with another (which is exactly what review needs).
 
 | Command | What it does |
 |---|---|
+| `rosctl import-proposal FILE` | bring in your proposal (.docx, .pdf, .md, .txt): original kept read-only, report of found and missing sections; never overwrites your PROPOSAL.md |
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
 | `rosctl verify-deps` | check every declared package exists and is not brand new (anti-"slopsquatting") |
@@ -342,7 +343,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 83 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 86 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -384,7 +385,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 163 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 174 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -500,7 +501,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        163 tests (incl. red-team and mutation-checked)
+├── tests/        174 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

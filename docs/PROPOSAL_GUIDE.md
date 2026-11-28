@@ -38,7 +38,7 @@ Check it: `rosctl lint-proposal` · Get coaching: ask the agent to use the `q1-p
 
 | Section | What excellent looks like | Common mistakes |
 |---|---|---|
-| 0 Metadata | Domain pack set; 2–3 ranked journals with a one-line fit reason; the primary target journal with its guide-for-authors URL (the paper is written for it); limits; communication language; realistic time budget | No journals ("decide later") → the agent cannot match scope or format |
+| 0 Metadata | Method source (agent or own) and Data source (public, own or both) declared; domain pack set; 2–3 ranked journals with a one-line fit reason; the primary target journal with its guide-for-authors URL (the paper is written for it); limits; communication language; realistic time budget | No journals ("decide later") → the agent cannot match scope or format |
 | 1 Contribution | ≤ 60 words; names the question, evidence and why it matters | "We apply X to Y" (method-on-region) |
 | 2 Problem & significance | Who is affected, what decision depends on it, magnitude (to be verified in literature) | Generic "food security is important" |
 | 3 Knowledge & gap | Known / contested / missing; gap typed and stated as a checkable claim; closest works you know | "No one has studied this" without a search |
@@ -51,6 +51,25 @@ Check it: `rosctl lint-proposal` · Get coaching: ask the agent to use the `q1-p
 | 10 Definition of done | Objective: gates passed, word limits, one-command reproduction | "When the paper is good" |
 | 11 Constraints | Budget, paid APIs (yes/no), hardware, max download, institutional access | Missing, so the agent guesses |
 | 12 Owner decisions | Concrete list of what always needs your approval | Missing, so the agent either asks too much or too little |
+| 13 Feasibility & timeline | Why it is doable with your time, skills, data access and compute; >= 3 milestones with a week, month or date | A timeline with no dates, or one that ignores data digitising and approvals |
+| 14 Risk register | Table with likelihood, impact, mitigation and a trigger to act; >= 3 real risks (data access, ethics delay, method failure) | "No major risks" |
+
+### Your own method or your own data (four paths)
+
+| Method source | Data source | What you provide | What the gates enforce |
+|---|---|---|---|
+| agent | public | the question and data URLs | the standard path |
+| agent | own | how the data is (was) collected, ownership, terms of use; no URL needed | data stage: `rosctl add-data` and `data/COLLECTION_PROTOCOL.md` (C77) |
+| own | public | `protocol/OWNER_METHOD.md` (>= 150 words), cited in the Methods section | the agent may not change it: an edit makes your approvals stale; the frozen protocol must cite it (C84) |
+| own | both | both of the above, plus public URLs | all of the above |
+
+### Already have a proposal in Word or PDF?
+
+`rosctl import-proposal my_proposal.docx` (or `.pdf`, `.md`, `.txt`) converts it, keeps the original read-only in
+`proposal/source/`, and writes `proposal/IMPORT_REPORT.md` with the sections found and missing and the lint result.
+It replaces PROPOSAL.md only if it is still the blank template; otherwise it writes `proposal/PROPOSAL.imported.md`
+and leaves your text alone. A PDF loses its headings, so ask the agent (q1-proposal skill) to restructure the text into
+the template; it must not add content you did not write. Scanned PDFs have no text and are refused.
 
 ## 3. Weak → strong examples
 

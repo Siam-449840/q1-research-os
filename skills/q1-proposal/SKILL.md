@@ -27,7 +27,9 @@ Then fill `PROPOSAL.md` section by section from the answers, marking anything yo
 
 ## Mode B: critique (existing draft)
 
-1. Run `rosctl lint-proposal`; fix structural blockers first.
+1. If the draft is a Word/PDF file, run `rosctl import-proposal <file>` and work from `proposal/IMPORT_REPORT.md`.
+   Run `rosctl lint-proposal`; fix structural blockers first. Ask for the Method source, Data source, dated
+   milestones and risks instead of inventing them.
 2. Score the draft against these questions and give one concrete improvement for each weakness:
    - **Contribution:** is it more than "method M on region R"? Offer sharper framings, for example
      a transferability test, a mechanism, a decision-relevant metric, an uncertainty or bias analysis,

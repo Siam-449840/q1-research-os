@@ -92,6 +92,8 @@ PROPOSAL_SECTIONS = [
     ("definition of done", "Definition of Done", 20),
     ("constraints", "Constraints", 15),
     ("owner", "Decisions Reserved for the Owner", 10),
+    ("timeline", "Feasibility and Timeline", 30),
+    ("risk register", "Risk Register", 20),
 ]
 PROTOCOL_SECTIONS = [
     "research questions", "hypotheses", "data", "variables", "primary analysis",

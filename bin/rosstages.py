@@ -40,6 +40,23 @@ def stage_intake(root: Path, state: dict) -> Report:
     rep = lint_proposal(root / "PROPOSAL.md")
     rep.extend(_wrap("neutral questions", rosqa.check_neutral_questions(read_text(root / "PROPOSAL.md"))))
     rep.extend(check_claude_settings(root))
+    if proposal_paths(read_text(root / "PROPOSAL.md"))[0] == "own":
+        require_file(root, OWNER_METHOD, rep, MIN_OWNER_METHOD_WORDS)  # an intake input: edits make approvals stale [C84]
+    return rep
+
+
+def check_gap_grounded(root: Path) -> Report:
+    """The proposal's gap must rest on works the literature stage verified, not on memory. [C85, E17]"""
+    rep = Report("proposal gap")
+    gap = find_section(split_sections(read_text(root / "PROPOSAL.md")), "gap") or ""
+    bib = parse_bib(root / "refs/refs.bib")
+    dois = {rosrefs.norm_doi(rosrefs.bib_fields(body).get("doi", "")) for body in bib.values()}
+    for doi in sorted({d.rstrip(".").lower() for d in re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", gap)}):
+        if doi not in dois:
+            rep.block(f"the proposal's gap cites {doi}, which is not in refs/refs.bib: verify it (`rosctl add-ref {doi}`) or, "
+                      f"if it does not hold up, revise the gap and run `rosctl change PROPOSAL.md --reason ...` [C85]")
+    for key in sorted(set(CITE_RE.findall(gap)) - set(bib)):
+        rep.block(f"the proposal's gap cites @{key}, which is not in refs/refs.bib [C85]")
     return rep
 
 
@@ -118,6 +135,7 @@ def stage_literature(root: Path, state: dict) -> Report:
             rep.block(f"CLOSEST_WORK '{r.get('citekey')}' not in refs/refs.bib")
         if r.get("overlap_with_us") == "direct":
             rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving literature")
+    rep.extend(check_gap_grounded(root))
     verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():
@@ -171,6 +189,8 @@ def stage_protocol(root: Path, state: dict) -> Report:
                   "multiplicity) so its execution can be checked [E67,E80]")
     if frozen and frozen != protocol_hash(root):
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
+    if proposal_paths(read_text(root / "PROPOSAL.md"))[0] == "own" and OWNER_METHOD not in core:
+        rep.block(f"Method source is own: the frozen protocol must implement and cite {OWNER_METHOD} [C84]")
     rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
     return rep

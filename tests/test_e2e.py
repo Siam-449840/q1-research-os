@@ -101,6 +101,15 @@ open("manuscript/figures/fig1_cv_gap.svg", "w").write(svg)
 '''
 
 
+# The example proposal's gap cites these works; the literature stage must have verified them (C85).
+GAP_DOIS = ['10.1016/j.agrformet.2021.108555', '10.1016/j.ecolmodel.2019.06.002', '10.1038/s41467-020-18321-y', '10.3390/w15122278', '10.5194/gmd-15-3519-2022']
+
+
+def doi_of(key):
+    i = int(key[4:])
+    return GAP_DOIS[i] if i < len(GAP_DOIS) else f"10.5555/{key}"
+
+
 class TestEndToEnd(ProjectCase):
     def gate(self, stage):
         code, out = quiet(rosctl.main, ["gate", stage])
@@ -125,7 +134,7 @@ class TestEndToEnd(ProjectCase):
     # ---------------------------------------------------------------- stages
     def s_understanding(self):
         keys = [f"work{i:02d}" for i in range(10)]
-        self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{10.5555/{k}}},\n year={{2020}}\n}}\n" for k in keys))
+        self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{{doi_of(k)}}},\n year={{2020}}\n}}\n" for k in keys))
         self.write("understanding/UNDERSTANDING.md", "# Understanding\n\n## Core concepts\n\n"
                    + "".join(f"- Concept {i}: definition and why it matters for validation [@{k}]\n" for i, k in enumerate(keys))
                    + "\n## In my own words\n\n" + PROSE * 12
@@ -143,12 +152,12 @@ class TestEndToEnd(ProjectCase):
             f"2026-11-14,{src},q{i},2015-2026,{purposes[i]},{30 + i},{10 + i},2,literature/search_raw/q{i}.json,\n"
             for i, src in enumerate(["openalex", "crossref", "semantic"] * 4)))
         keys = [f"work{i:02d}" for i in range(10)]
-        self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{10.5555/{k}}},\n year={{2020}}\n}}\n" for k in keys))
+        self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{{doi_of(k)}}},\n year={{2020}}\n}}\n" for k in keys))
         self.write("literature/CLOSEST_WORK.csv",
                    "citekey,title,year,doi_or_url,what_they_did,data,method,key_result,limitation,overlap_with_us,evidence_location\n"
-                   + "".join(f"{k},Title of {k},2020,10.5555/{k},x,d,m,r,l,{'partial' if i in (0, 2, 3) else 'none'},p. 2\n"
+                   + "".join(f"{k},Title of {k},2020,{doi_of(k)},x,d,m,r,l,{'partial' if i in (0, 2, 3) else 'none'},p. 2\n"
                            for i, k in enumerate(keys)))
-        registry = {f"doi.org/10.5555/{k}": (200, json.dumps({"title": f"Title of {k}", "issued": {"date-parts": [[2020]]}})) for k in keys}
+        registry = {f"doi.org/{doi_of(k)}": (200, json.dumps({"title": f"Title of {k}", "issued": {"date-parts": [[2020]]}})) for k in keys}
         registry["openalex"] = (200, '{"is_retracted": false}')
         rows = rosctl.rosrefs.verify_bib(rosctl.parse_bib(self.proj / "refs/refs.bib"), fetch=fake_fetch(registry), pause_s=0)
         rosctl.rosrefs.write_ledger(self.proj, rows)

@@ -9,6 +9,8 @@
 - **Discipline / subfield:** Agriculture / Remote sensing and crop yield estimation (A3, with A1 and A2)
 - **Domain pack:** agriculture
 - **Research type:** computational, secondary data (satellite, reanalysis, official statistics)
+- **Method source:** agent
+- **Data source:** public
 - **Target journals (ranked):**
   1. Field Crops Research: publishes yield-estimation and transferability studies with agronomic interpretation
   2. Computers and Electronics in Agriculture: strong fit for ML validation methodology in agriculture
@@ -142,3 +144,25 @@ library access for paywalled papers (owner fetches them).
 - Replacing the agro-ecological zone map with another zoning.
 - Any download larger than 5 GB, and any paid service.
 - The final target journal and the author list.
+
+## 13. Feasibility and Timeline
+
+All datasets except the zone boundaries (D6) are open and were opened before writing; BBS tables need manual
+digitising, budgeted at two weeks with double entry. The models run on a 16 GB laptop; satellite aggregation uses the
+free Earth Engine research tier. The owner has 15 hours per week for ten weeks.
+
+- Week 1: understanding approved by the owner after the examiner's questions
+- Week 3: literature search, closest works and novelty verdict approved
+- Week 4: protocol frozen with the journal profile
+- Week 6: data digitised, hashed and provenance complete
+- Week 8: analysis, re-computation and figures pass their gates
+- Week 10: manuscript reviewed and the Word file ready for submission
+
+## 14. Risk Register
+
+| Risk | Likelihood | Impact | Mitigation | Trigger to act |
+|---|---|---|---|---|
+| No openly licensed agro-ecological zone map (D6) | medium | high | use physiographic divisions, recorded as a deviation | D6 not found by week 4 |
+| BBS district series revised or boundaries changed | high | medium | record revisions; sensitivity analysis excluding changed districts | conflicting values in two yearbooks |
+| Leave-zone-out folds too small for stable estimates | medium | medium | zone-block bootstrap; report intervals, not only point estimates | fewer than 20 district-years in a fold |
+| Monsoon cloud contamination biases NDVI composites | medium | low | quality-flag filtering; EVI as robustness check | more than 30 % flagged pixels in a season |

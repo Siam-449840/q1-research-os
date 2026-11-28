@@ -39,7 +39,9 @@ def lint_proposal(path: Path) -> Report:
     _lint_contribution(sections, rep)
     _lint_gap(sections, rep)
     _lint_hypotheses(sections, rep)
+    _lint_paths(sections, rep)
     _lint_data(sections, rep)
+    _lint_plan(sections, rep)
     _lint_methods(sections, rep)
     _lint_soft(sections, text, rep)
     return rep
@@ -92,12 +94,59 @@ def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
         rep.block("each hypothesis needs a 'Smallest effect size of interest' line with a justification [C67]")
 
 
+METHOD_SOURCES = {"own": "you bring the method; the agent implements protocol/OWNER_METHOD.md as written",
+                  "agent": "the agent designs the method with you from the literature"}
+DATA_SOURCES = {"public": "published or downloadable datasets", "own": "data you collected or hold under restriction",
+                "both": "your own data plus public datasets"}
+OWNER_METHOD = "protocol/OWNER_METHOD.md"
+MIN_OWNER_METHOD_WORDS = 150
+MIN_MILESTONES = 3
+MIN_RISKS = 3
+MILESTONE_RE = re.compile(r"^\s*(?:[-*]|\d+\.|\|).*?(?:\bweeks?\s*\d|\bmonths?\s*\d|\b\d{4}-\d{2}\b)", re.I | re.M)
+
+
+def proposal_paths(text: str) -> Tuple[str, str]:
+    """(method source, data source) declared in the Metadata; '' when missing."""
+    meta = find_section(split_sections(text), "metadata") or ""
+    found = [re.search(rf"{label}:\**\s*([a-z]+)", meta, re.I) for label in ("method source", "data source")]
+    return tuple(m.group(1).lower() if m else "" for m in found)  # type: ignore[return-value]
+
+
+def _lint_paths(sections: Dict[str, str], rep: Report) -> None:
+    """Four honest paths: own method and/or own data, declared up front so the gates can hold the agent to them. [C84]"""
+    method, data = proposal_paths("## metadata\n" + (find_section(sections, "metadata") or ""))
+    if method not in METHOD_SOURCES:
+        rep.block(f"Metadata must say 'Method source: {' | '.join(METHOD_SOURCES)}' (own = you supply {OWNER_METHOD}) [C84]")
+    if data not in DATA_SOURCES:
+        rep.block(f"Metadata must say 'Data source: {' | '.join(DATA_SOURCES)}' [C84]")
+    if method == "own" and OWNER_METHOD not in (find_section(sections, "methods") or ""):
+        rep.block(f"Method source is own: the Methods section must point to {OWNER_METHOD}, which the agent may not change [C84]")
+
+
+def _lint_plan(sections: Dict[str, str], rep: Report) -> None:
+    """A Q1 proposal is also a feasible plan: dated milestones and a risk register. [C85]"""
+    timeline = find_section(sections, "timeline") or ""
+    if len(MILESTONE_RE.findall(timeline)) < MIN_MILESTONES:
+        rep.block(f"Feasibility and Timeline needs >= {MIN_MILESTONES} milestones, each with a week, month or date [C85]")
+    risks = find_section(sections, "risk register") or ""
+    rows = [r for r in re.findall(r"^\|(.+)\|\s*$", risks, re.M) if not re.fullmatch(r"[\s|:-]+", r)]
+    header = rows[0].lower() if rows else ""
+    if not all(k in header for k in ("likelihood", "impact", "mitigation")):
+        rep.block("Risk Register needs a table with likelihood, impact and mitigation columns [C85]")
+    elif len(rows) - 1 < MIN_RISKS:
+        rep.block(f"Risk Register lists {len(rows) - 1} risks (need >= {MIN_RISKS}) [C85]")
+
+
 def _lint_data(sections: Dict[str, str], rep: Report) -> None:
     body = find_section(sections, "data") or ""
-    if not re.search(r"https?://", body):
+    _, source = proposal_paths("## metadata\n" + (find_section(sections, "metadata") or ""))
+    if source != "own" and not re.search(r"https?://", body):
         rep.block("Data section needs at least one dataset URL")
-    if not re.search(r"licen[cs]e", body, re.I):
-        rep.block("Data section must state each dataset's license")
+    if source in {"own", "both"} and not re.search(r"\bcollect(?:ed|ing|s)?\b|COLLECTION_PROTOCOL", body, re.I):
+        rep.block("own data: say how and when it is (or was) collected; the data stage then needs "
+                  "data/COLLECTION_PROTOCOL.md [C77,C84]")
+    if not re.search(r"licen[cs]e|terms of use|ownership", body, re.I):
+        rep.block("Data section must state each dataset's license (own data: ownership and terms of use)")
     if not re.search(r"access", body, re.I):
         rep.block("state access status for each dataset (downloaded / API / request needed) [C67]")
 
@@ -143,3 +192,52 @@ def proposal_score(rep: Report) -> int:
     return max(0, 100 - 15 * len(rep.blockers) - 3 * len(rep.warnings))
 
 
+
+
+# --------------------------------------------------------------------------- proposal import (v2 P2)
+
+IMPORT_TOOLS = {".md": "", ".markdown": "", ".txt": "", ".docx": "pandoc", ".pdf": "pdftotext"}
+INSTALL_HINT = {"pandoc": "brew install pandoc | sudo apt-get install pandoc",
+                "pdftotext": "brew install poppler | sudo apt-get install poppler-utils"}
+TOOL_TIMEOUT_S = 120
+
+
+def convert_proposal(src: Path) -> Tuple[str, str]:
+    """Markdown/plain text of a proposal file and the converter (with version) that produced it. Refuses, never guesses."""
+    suffix = src.suffix.lower()
+    if suffix not in IMPORT_TOOLS:
+        raise SystemExit(f"error: cannot import {suffix or 'files without an extension'}; use one of "
+                         f"{', '.join(sorted(IMPORT_TOOLS))} (save Google Docs or Pages files as .docx)")
+    tool = IMPORT_TOOLS[suffix]
+    if not tool:
+        return src.read_text(encoding="utf-8"), "copied as text"
+    if not shutil.which(tool):
+        raise SystemExit(f"error: {tool} is needed to read {suffix} files and is not installed: {INSTALL_HINT[tool]}")
+    cmd = [tool, "-t", "gfm", "--wrap=none", str(src)] if tool == "pandoc" else [tool, "-layout", "-enc", "UTF-8", str(src), "-"]
+    run = subprocess.run(cmd, capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+    if run.returncode != 0 or not run.stdout.strip():
+        raise SystemExit(f"error: {tool} could not read {src.name} (exit {run.returncode}): {run.stderr.strip()[:300] or 'no text'}"
+                         + (". A scanned PDF has no text layer: export the original document instead." if tool == "pdftotext" else ""))
+    ver = subprocess.run([tool, "-v" if tool == "pdftotext" else "--version"], capture_output=True, text=True, timeout=30)
+    first = ((ver.stdout or ver.stderr).strip().splitlines() or [tool])[0]
+    return run.stdout, first
+
+
+def import_report(src: Path, sha: str, tool: str, target: str, text: str, previous: str) -> List[str]:
+    """Lines of proposal/IMPORT_REPORT.md: provenance, template coverage, lint result and the change against the old file."""
+    import difflib
+    sections = split_sections(text)
+    found = [label for key, label, _ in PROPOSAL_SECTIONS if find_section(sections, key) is not None]
+    missing = [label for key, label, _ in PROPOSAL_SECTIONS if find_section(sections, key) is None]
+    lines = [f"# Proposal import report ({now_utc()})", "", f"- Source: `{src.name}` (sha256 `{sha}`)",
+             f"- Converter: {tool}", f"- Written to: `{target}`", "",
+             f"## Template coverage: {len(found)}/{len(PROPOSAL_SECTIONS)} sections", ""]
+    lines += [f"- found: {label}" for label in found] + [f"- MISSING: {label}" for label in missing]
+    if previous:
+        diff = list(difflib.unified_diff(previous.splitlines(), text.splitlines(), lineterm="", n=0))
+        added = sum(1 for d in diff if d.startswith("+") and not d.startswith("+++"))
+        removed = sum(1 for d in diff if d.startswith("-") and not d.startswith("---"))
+        lines += ["", f"## Against the existing PROPOSAL.md: +{added} / -{removed} lines", "",
+                  "PROPOSAL.md was NOT changed. Merge what you want, then run `rosctl lint-proposal` "
+                  "(and `rosctl change PROPOSAL.md --reason ...` if a stage had passed)."]
+    return lines
