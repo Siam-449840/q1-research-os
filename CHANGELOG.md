@@ -8,7 +8,7 @@
   a lock with path, version, sha256 and measured size, and verification of every tool; `--verify` reports
   drift since the lock.
 - `rosctl doctor` reads the same registry; pandoc and poppler are now core (required).
-- Tests 225 -> 234.
+- Tests 225 -> 235.
 
 ## Unreleased: v2.0 phase P6 (human review and flexibility)
 

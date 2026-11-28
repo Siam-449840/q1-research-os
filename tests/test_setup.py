@@ -71,8 +71,9 @@ class SetupCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def setup(self, machine, *argv, tty=False):
+        # pin the platform so RAM comes from the fake sysctl on every OS (CI runs Linux)
         with mock.patch.object(rossetup, "find_tool", machine.which), mock.patch.object(rossetup, "run_cmd", machine.run), \
-                mock.patch("sys.stdin.isatty", return_value=tty):
+                mock.patch("sys.stdin.isatty", return_value=tty), mock.patch.object(rossetup.sys, "platform", "darwin"):
             return quiet(rosctl.main, ["setup", *argv])
 
 
@@ -120,6 +121,14 @@ class TestPlan(SetupCase):
         self.assertIn("copernicus-cds: api-key", out)
         self.assertNotIn("github-token", out)
         self.assertIn("700 MB   (estimate (INFERRED)", out)
+
+    def test_ram_is_read_from_proc_meminfo_on_linux(self):
+        meminfo = self.root / "meminfo"
+        meminfo.write_text("MemFree:  100 kB\nMemTotal:       16384000 kB\n")
+        with mock.patch.object(rossetup.sys, "platform", "linux"), mock.patch.object(rossetup, "MEMINFO", meminfo):
+            self.assertEqual(rossetup.ram_bytes(), 16384000 * 1024)
+        with mock.patch.object(rossetup.sys, "platform", "linux"), mock.patch.object(rossetup, "MEMINFO", self.root / "none"):
+            self.assertIsNone(rossetup.ram_bytes())
 
     def test_missing_core_tool_fails_the_plan(self):
         code, out = self.setup(FakeMachine(self.root, ["python3", "git", "uv", "pdftoppm", "brew"]))

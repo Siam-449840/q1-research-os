@@ -58,13 +58,15 @@ def select_tools(rows: List[Dict[str, str]], discipline: str = "", include_large
     return [r for r in rows if wanted(r)]
 
 
+MEMINFO = Path("/proc/meminfo")
+
+
 def ram_bytes(run: Runner = run_cmd) -> Optional[int]:
     if sys.platform == "darwin":
         code, out = run(["sysctl", "-n", "hw.memsize"], 10)
         return int(out) if code == 0 and out.isdigit() else None
-    meminfo = Path("/proc/meminfo")
-    if meminfo.is_file():
-        for line in meminfo.read_text().splitlines():
+    if MEMINFO.is_file():
+        for line in MEMINFO.read_text().splitlines():
             if line.startswith("MemTotal:"):
                 return int(line.split()[1]) * 1024
     return None
