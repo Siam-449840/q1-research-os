@@ -54,3 +54,21 @@ Do NOT give them PROPOSAL.md, chat history or the author's opinions.
 Optional: K-Dense `peer-review` (scripts `generate_review_scaffold.py`,
 `audit_statistics_reproducibility.py`, `audit_citations.py`), `scholar-evaluation`, claude-scholar
 `paper-self-review`.
+
+## Score lines (required, C71)
+
+Every reviewer ends the report with one line per rubric dimension they assess:
+`SCORE|<dimension id from Q1_RUBRIC.md>|<1-5>|<evidence with file:line>`. The scorecard is copied from these
+lines (never raised). The editor scores all 15 dimensions.
+
+## Pre-reviews before S1 and S2 (required, C68)
+
+Same independence rules as S8 (a human, or a model not listed in `AI_USAGE_LOG`). Output starts with
+`Reviewer: <id>` and `Verdict: proceed | revise`, then at least 150 words and a list of issues.
+
+- **S1 novelty pre-review** (`review/PRE_REVIEW_S1.md`): give PROPOSAL.md, CLOSEST_WORK.csv,
+  NOVELTY_VERDICT.md. Ask: is the gap real and checkable, is any closest work a direct overlap, what key
+  work is missing (describe it; never invent references), would an editor see a contribution?
+- **S2 design pre-review** (`review/PRE_REVIEW_S2.md`): give PROPOSAL.md and protocol/PROTOCOL.md. Ask: does
+  the design answer the question, does validation match the dependence structure, are baselines strong
+  and tuned with equal effort, which confounders are unaddressed, do decision rules allow failure?

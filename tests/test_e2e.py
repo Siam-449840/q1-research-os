@@ -133,13 +133,19 @@ class TestEndToEnd(ProjectCase):
         self.write("refs/refs.bib", "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{10.5555/{k}}},\n year={{2020}}\n}}\n" for k in keys))
         self.write("literature/CLOSEST_WORK.csv",
                    "citekey,title,year,doi_or_url,what_they_did,data,method,key_result,limitation,overlap_with_us,evidence_location\n"
-                   + "".join(f"{k},Title of {k},2020,10.5555/{k},x,d,m,r,l,{'partial' if i < 3 else 'none'},p. 2\n" for i, k in enumerate(keys)))
+                   + "".join(f"{k},Title of {k},2020,10.5555/{k},x,d,m,r,l,{'partial' if i in (0, 2, 3) else 'none'},p. 2\n"
+                           for i, k in enumerate(keys)))
         registry = {f"doi.org/10.5555/{k}": (200, json.dumps({"title": f"Title of {k}", "issued": {"date-parts": [[2020]]}})) for k in keys}
         registry["openalex"] = (200, '{"is_retracted": false}')
         rows = rosctl.rosrefs.verify_bib(rosctl.parse_bib(self.proj / "refs/refs.bib"), fetch=fake_fetch(registry), pause_s=0)
         rosctl.rosrefs.write_ledger(self.proj, rows)
         self.write("literature/NOVELTY_VERDICT.md", "# Novelty verdict\n\nRecommendation: proceed.\n\n" + PROSE * 8
                    + "\n## Contrary evidence\n\n" + PROSE + "\n## Search limitations\n\n" + PROSE)
+        self.pre_review("S1")
+
+    def pre_review(self, stage, verdict="proceed"):
+        self.write(f"review/PRE_REVIEW_{stage}.md", f"# Pre-review {stage}\nReviewer: human: domain expert\n"
+                                                     f"Verdict: {verdict}\n\n" + PROSE * 8)
 
     def s2_protocol(self):
         sections = ["Research Questions", "Hypotheses", "Data", "Variables", "Primary Analysis", "Validation Strategy",
@@ -150,6 +156,7 @@ class TestEndToEnd(ProjectCase):
                                                     "Normality of the fold differences is checked first. Pre-registered analyses: A1 leave-site-out OLS RMSE; "
                                                     "A2 random five-fold comparison arm.\n\n")
         self.write("protocol/PROTOCOL.md", body + "## 11. Deviations\n\nNone yet.\n")
+        self.pre_review("S2")
 
     def s3_data(self):
         import random
@@ -224,6 +231,9 @@ class TestEndToEnd(ProjectCase):
         self.write("literature/text/work00.txt", "ACCESS: full-text\nWe found that random splits were optimistic for clustered plots.")
         self.write("literature/text/work01.txt", "ACCESS: abstract-only\nA spatial gap observed across regions.")
         rosctl.record_outputs(self.proj, ["rosctl", "fetch-text", "work00", "work01"], before)
+        self.write("submission/REPORTING_CHECKLIST.md", "# Reporting checklist\n\nGuideline: REFORMS (2024)\n\n"
+                   "| Item | Requirement | Where in the manuscript |\n|---|---|---|\n"
+                   + "".join(f"| {i} | requirement {i} of the guideline | Section 2 Methods |\n" for i in range(1, 9)))
         self.write("ledgers/AI_USAGE_LOG.csv", "timestamp_utc,tool,model,model_version,purpose,prompt_ref,output_ref,notes\n"
                    "2026-11-14T00:00:00Z,Claude Code,claude-opus-5-5,2026-11,drafting manuscript,prompts/p1.md,manuscript/manuscript.md,\n")
         return vals
@@ -231,7 +241,8 @@ class TestEndToEnd(ProjectCase):
     def s8_review(self):
         for role in rosctl.REVIEW_ROLES:
             who = "human: owner" if role == "editor" else "gemini-3-pro"
-            self.write(f"review/REVIEW_{role}_v1.md", f"# {role} review\nReviewer: {who}\n\n" + PROSE * 8)
+            scores = "".join(f"SCORE|{d}|4|evidence in the text\n" for d in rosctl.RUBRIC_DIMENSIONS) if role == "editor" else ""
+            self.write(f"review/REVIEW_{role}_v1.md", f"# {role} review\nReviewer: {who}\n\n" + PROSE * 8 + "\n" + scores)
         self.write("review/Q1_SCORECARD.csv", "dimension,score,evidence,reviewer\n" +
                    "".join(f"{d},4,see REVIEW files,reviewer-{d[:3]}\n" for d in rosctl.RUBRIC_DIMENSIONS))
         self.write("review/ISSUES.csv", "issue_id,reviewer,severity,location,issue,action,status,resolution_note\n"

@@ -89,6 +89,33 @@ class TestRedTeam(TestEndToEnd):
         self.s9_submission()
         self.assert_blocked("manuscript/_appendix.md was never checked", stage="S9")
 
+    def test_abstract_only_reading_of_overlapping_work_is_blocked(self):
+        rows = (self.proj / "literature/CLOSEST_WORK.csv").read_text().replace(",none,p. 2\nwork02", ",partial,p. 2\nwork02")
+        (self.proj / "literature/CLOSEST_WORK.csv").write_text(rows)  # work01 now overlaps; it was read as abstract only
+        self.assert_blocked("'work01' overlaps with this study (partial) but was read as abstract-only")
+
+    def test_reporting_checklist_without_locations_is_blocked(self):
+        f = self.proj / "submission/REPORTING_CHECKLIST.md"
+        f.write_text(f.read_text().replace("| 8 | requirement 8 of the guideline | Section 2 Methods |", "| 8 | requirement 8 | n/a |"))
+        self.assert_blocked("does not say where the manuscript reports it")
+
+    def test_scorecard_above_reviewer_score_is_blocked(self):
+        self.s8_review()
+        card = self.proj / "review/Q1_SCORECARD.csv"
+        card.write_text(card.read_text().replace("novelty,4,", "novelty,5,"))
+        self.assert_blocked("scorecard 'novelty' = 5 exceeds the lowest reviewer score 4", stage="S8")
+
+    def test_missing_novelty_pre_review_blocks_s1(self):
+        (self.proj / "review/PRE_REVIEW_S1.md").unlink()
+        self.assert_blocked("review/PRE_REVIEW_S1.md missing", stage="S1")
+
+    def test_pre_review_must_be_independent_and_positive(self):
+        self.write("ledgers/AI_USAGE_LOG.csv", (self.proj / "ledgers/AI_USAGE_LOG.csv").read_text())
+        self.pre_review("S2", verdict="revise")
+        self.assert_blocked("PRE_REVIEW_S2.md needs 'Verdict: proceed'")
+        self.write("review/PRE_REVIEW_S2.md", "Reviewer: claude-opus-5-5\nVerdict: proceed\n\n" + "word " * 200)
+        self.assert_blocked("already worked on this project")
+
     @unittest.expectedFailure
     def test_known_limit_forged_approval_in_state_file(self):
         """Local trust boundary: anything running as the owner's user can write .ros/state.json. The approval guard,

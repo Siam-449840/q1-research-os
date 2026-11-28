@@ -32,3 +32,14 @@ Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 o
 - Accepting a "new region, same method" contribution without challenge.
 - Silently changing the research question.
 - Starting S1 with datasets that have never been opened.
+
+## v1.5 proposal requirements (enforced by `rosctl lint-proposal`, C67)
+
+The S0 gate now blocks a proposal unless it has: >= 5 prior works cited by DOI or `[@citekey]` in
+"State of Knowledge and Gap"; a gap type (evidence, method, data/coverage, contradiction, transferability);
+for every hypothesis a rival explanation, discriminating prediction, decision rule and smallest effect size
+of interest; access status for every dataset; an uncertainty method (bootstrap, CI, posterior...); a
+multiplicity method (Holm, FDR...) or "single confirmatory test"; a sample-size, power or precision
+justification; a null-result plan ("If hypotheses fail"); >= 3 threats each with a mitigation; >= 3 planned
+figures. Labels alone do not count: write the method. Never invent references to reach five: if the owner
+has fewer, search first (`rosctl search`) and add only works you can verify.

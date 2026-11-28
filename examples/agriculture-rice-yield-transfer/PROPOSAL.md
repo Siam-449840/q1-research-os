@@ -47,7 +47,13 @@ generalise across space and time; studies in other regions report sharp accuracy
 or temporal hold-out, but evidence for South Asian smallholder rice systems is limited. Missing: a
 systematic comparison of random, leave-year-out and leave-zone-out validation for the same models and
 data in Bangladesh, and a test of whether environmental dissimilarity (for example an area-of-
-applicability style dissimilarity index) predicts where transfer fails. Gap types: evidence gap and
+applicability style dissimilarity index) predicts where transfer fails. Closest works known so far
+(to be verified and expanded in S1): spatial validation exposing over-optimistic mapping models
+(doi:10.1038/s41467-020-18321-y); machine-learning yield forecasting with small data
+(doi:10.1016/j.agrformet.2021.108555); nested leave-two-out selection of crop yield models
+(doi:10.5194/gmd-15-3519-2022); spatial cross-validation for tuning and assessment
+(doi:10.1016/j.ecolmodel.2019.06.002); spatial versus random cross-validation in an environmental
+prediction task (doi:10.3390/w15122278). Gap types: evidence gap and
 transferability gap. Checkable gap statement for S1: "No study has compared random, leave-year-out
 and leave-zone-out validation of satellite-and-weather rice yield models across Bangladesh's
 agro-ecological zones and tested dissimilarity as a predictor of transfer error."

@@ -81,3 +81,10 @@ After each drafting chunk run `rosctl provenance`: it lists every unprovenanced 
 results cells. `rosctl provenance --apply` writes rows only for unique matches with >= 3 significant digits
 whose producing script is known from the output manifest; decide the `CHOOSE` items yourself and treat
 `MISSING` items as errors in the text. Log AI assistance with `rosctl log-ai`.
+
+## v1.5 requirements (enforced)
+
+- Complete `submission/REPORTING_CHECKLIST.md` (C70): name the guideline from `.ros/domain/REPORTING.md`
+  and give one row per item with the section, figure or table that answers it (>= 8 rows, no empty or n/a
+  locations).
+- Overlapping closest works must be cited from full text (C69); see S1.

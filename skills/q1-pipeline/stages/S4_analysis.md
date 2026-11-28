@@ -62,3 +62,8 @@ standard methods, the expected baselines and the leakage traps of the field.
   in model formulas (`C(treatment)`, `factor(block)`) [E115].
 - When S4 passes, `analysis/tests/` and `analysis/eval/` are locked. If a test fails later, fix the code, not
   the test; only the owner can run `rosctl relock-tests --reason ...` [E99].
+
+## v1.4 requirement (enforced, C64)
+
+Every script that writes to `results/` must read data or an upstream results file; results are computed,
+never typed. A genuine simulation study annotates `# ros: allow-no-input <reason>`.
