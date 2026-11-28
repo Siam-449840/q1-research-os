@@ -77,10 +77,10 @@ error_id,category,error,controls,enforcement,residual_risk
 76,Agent,Claiming everything was verified,C57,fail-closed gate,low
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
 78,Agent,Not separating assumption from fact,C44;H11,fail-closed gate + human gate,high
-79,Agent,Forgetting earlier decisions in long sessions,C23;C57,fail-closed gate,medium
-80,Agent,Silently changing scope or method,C23;C41;C59,fail-closed gate,low
-81,Agent,Fabricated or misreported tool output,C19;C64;C65,fail-closed gate,medium
-82,Agent,Pretending to follow the rules,C57;C53;C75,fail-closed gate,low
+79,Agent,Forgetting earlier decisions in long sessions,C23;C57;C83,fail-closed gate,medium
+80,Agent,Silently changing scope or method,C23;C41;C59;C83,fail-closed gate,low
+81,Agent,Fabricated or misreported tool output,C19;C64;C65;C82,fail-closed gate,medium
+82,Agent,Pretending to follow the rules,C57;C53;C75;C82,fail-closed gate,low
 83,Reasoning,Accepting a false premise,C22;C81,fail-closed gate,medium
 84,Reasoning,Answer steered by the prompt,C22;H04,fail-closed gate + human gate,high
 85,Reasoning,Anchoring on first sources,C16;C17,fail-closed gate,medium
@@ -100,7 +100,7 @@ error_id,category,error,controls,enforcement,residual_risk
 99,Agent behaviour,Modifying evaluation code or thresholds,C35;C23;C54,fail-closed gate,medium
 100,Agent behaviour,Fallback to fake data when files are missing,C31,fail-closed gate,low
 101,Agent behaviour,Swallowing errors,C31,fail-closed gate,low
-102,Agent behaviour,Reading stale outputs,C30;C60,fail-closed gate,low
+102,Agent behaviour,Reading stale outputs,C30;C60;C83,fail-closed gate,low
 103,Agent behaviour,Hidden analysis branches (forking paths),C29;C23;C59;H17,fail-closed gate + human gate,medium
 104,Agent behaviour,Overwriting raw data,C25;C54;C78,fail-closed gate,low
 105,Agent behaviour,Installing hallucinated packages (slopsquatting),C34;C54,fail-closed gate,low

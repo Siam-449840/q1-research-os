@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import fnmatch
 import getpass
 import hashlib
 import json
@@ -506,9 +507,148 @@ def stage_revision(root: Path, state: dict) -> Report:
 STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] = {r["id"]: globals()[r["gate"]] for r in STAGE_ROWS}
 
 
+# --------------------------------------------------------------------------- change impact and stage manifest (v2 P1b)
+
+MANIFEST = "ledgers/STAGE_MANIFEST.jsonl"
+CHANGE_LOG = "ledgers/CHANGE_LOG.csv"
+CHANGE_HEADER = ["timestamp_utc", "by", "reason", "changed", "passes_reset", "approvals_reset", "manifest"]
+STAGE_INPUTS = {r["id"]: [p for p in r.get("inputs", "").split(";") if p] for r in STAGE_ROWS}
+SKIPPED_INPUT_NAMES = OS_METADATA_FILES | {".gitkeep"}
+RULE_FILES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".ros/core/CONTROLS.csv", ".ros/core/STAGES.csv"]
+
+
+def stages_reading(rel: str) -> List[str]:
+    """Stages whose registered inputs include `rel`. Patterns are fnmatch globs, so `*` also crosses folders."""
+    return [st for st in STAGES if any(fnmatch.fnmatchcase(rel, p) for p in STAGE_INPUTS[st])]
+
+
+def stage_input_files(root: Path, stage: str) -> List[str]:
+    out = set()
+    for pattern in STAGE_INPUTS[stage]:
+        literal = re.split(r"[*?\[]", pattern)[0]
+        if literal == pattern:
+            if (root / pattern).is_file():
+                out.add(pattern)
+            continue
+        base = root / literal.rsplit("/", 1)[0] if "/" in literal else root
+        for p in base.rglob("*") if base.is_dir() else []:
+            rel = p.relative_to(root).as_posix()
+            if (p.is_file() and p.name not in SKIPPED_INPUT_NAMES and "__pycache__" not in p.parts
+                    and fnmatch.fnmatchcase(rel, pattern)):
+                out.add(rel)
+    return sorted(out)
+
+
+def approval_window(stage: str) -> List[str]:
+    """Stages an approval of `stage` newly judges: everything after the previous approval stage, up to `stage`."""
+    idx = STAGES.index(stage)
+    prev = max((i for i, s in enumerate(STAGES[:idx]) if s in APPROVAL_STAGES), default=-1)
+    return STAGES[prev + 1: idx + 1]
+
+
+def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] = None) -> Dict[str, str]:
+    """sha256 of every registered input file of `stages`; the protocol counts only its frozen part above '## Deviations'."""
+    cache = {} if cache is None else cache
+    fp = {}
+    for st in stages:
+        for rel in stage_input_files(root, st):
+            if rel not in cache:
+                cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else sha256_file(root / rel)
+            fp[rel] = cache[rel]
+    return fp
+
+
+def changed_inputs(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
+    return sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+
+
+def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
+    """Files a pass rested on that were edited or removed; later stages add files (recompute, figure scripts) by design."""
+    return changed_inputs(old, {k: v for k, v in new.items() if k in old})
+
+
+def manifest_entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
+    """Entries of the hash-chained STAGE_MANIFEST and every chain problem found (bad JSON, gap, edited entry)."""
+    entries, problems, prev = [], [], ""
+    path = root / MANIFEST
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    for n, line in enumerate(lines, 1):
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            problems.append(f"{MANIFEST} line {n} is not valid JSON")
+            break
+        if entry.get("seq") != n or entry.get("prev") != prev or entry.get("hash") != manifest_entry_hash(entry):
+            problems.append(f"{MANIFEST} line {n} breaks the hash chain (entry edited, removed or reordered)")
+            break
+        entries.append(entry)
+        prev = entry["hash"]
+    return entries, problems
+
+
+def _playbook_hash(root: Path, stage: str) -> str:
+    name = next(r["playbook"] for r in STAGE_ROWS if r["id"] == stage)
+    for base in (root / ".claude/skills", FRAMEWORK_ROOT / "skills"):
+        if (base / "q1-pipeline/stages" / name).is_file():
+            return sha256_file(base / "q1-pipeline/stages" / name)
+    return ""
+
+
+def append_manifest(root: Path, event: str, stage: str, **fields) -> str:
+    """Append one hash-chained entry (rules and playbook in force, run log, inputs) and return its hash. [C82]"""
+    entries, problems = read_manifest(root)
+    if problems:
+        raise SystemExit(f"error: {problems[0]}. Nothing was recorded; restore the file from git before continuing.")
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "event": event, "stage": stage, "by": getpass.getuser(),
+             "commit": git_commit(root), "playbook": _playbook_hash(root, stage),
+             "rules": {rel: sha256_file(root / rel) for rel in RULE_FILES if (root / rel).is_file()},
+             "run_log": sha256_file(root / "ledgers/RUN_LOG.csv") if (root / "ledgers/RUN_LOG.csv").is_file() else "",
+             **fields, "prev": entries[-1]["hash"] if entries else ""}
+    entry["hash"] = manifest_entry_hash(entry)
+    path = root / MANIFEST
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    return entry["hash"]
+
+
+def approval_entry(entries: List[dict], stage: str, approval: dict) -> Optional[dict]:
+    return next((e for e in entries if e.get("event") == "approve" and e.get("stage") == stage
+                 and e.get("hash") == approval.get("manifest")), None)
+
+
+def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[dict],
+                             cache: Dict[str, str]) -> Report:
+    """Each approval up to `upto` must be in the manifest, and what it judged must be unchanged. [C82, C83]"""
+    rep = Report("approval integrity")
+    for st in STAGES[: STAGES.index(upto) + 1]:
+        approval = state.get("approvals", {}).get(st)
+        if approval is None:
+            continue
+        entry = approval_entry(entries, st, approval)
+        if entry is None:
+            rep.block(f"{st} approval is not recorded in {MANIFEST} (edited by hand, or recorded before v2.0): the owner "
+                      f"re-runs `rosctl approve {st}`")
+            continue
+        changed = changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))
+        if changed:
+            shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+            rep.block(f"{st} approval is stale: {len(changed)} input(s) changed since the owner approved ({shown}). Run "
+                      f"`rosctl change --reason \"<why>\"`, redo the affected stages, then the owner re-approves")
+    return rep
+
+
 def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
     """Cumulative: a stage's gate re-checks every earlier stage so later edits cannot break earlier guarantees."""
     total = Report(f"gate {upto}")
+    entries, problems = read_manifest(root)
+    for p in problems:
+        total.block(f"{p}; restore it from git (`rosctl verify` shows the details)")
     for st in STAGES[: STAGES.index(upto) + 1]:
         total.extend(STAGE_CHECKS[st](root, state))
         if st in APPROVAL_STAGES and st != upto and st not in state.get("approvals", {}):
@@ -518,6 +658,7 @@ def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
             if missing:
                 total.block(f"{st} approval predates the current human checklist (missing {missing}); owner must re-run "
                             f"`rosctl approve {st}`")
+    total.extend(check_approval_integrity(root, state, upto, entries, {}))
     return total
 
 

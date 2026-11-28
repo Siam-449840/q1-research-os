@@ -42,7 +42,9 @@ untraceable or overclaimed.
    redistribution of restricted PDFs. Respect dataset licenses and record them.
 10. **Human gates are human.** Only the owner may run `rosctl approve <stage>`. Never fake a terminal
     (no `script`, `expect`, `pty`, piping input), never edit `.ros/state.json` by hand, never write
-    approval text on the owner's behalf. When a gate needs approval: stop and ask.
+    approval text on the owner's behalf. When a gate needs approval: stop and ask. Never edit
+    `ledgers/STAGE_MANIFEST.jsonl`; when a requirement or input changes after a pass or approval, run
+    `rosctl change --reason "..."` and redo the stages it names. Evidence of work is `rosctl verify`, not your summary.
 11. **Never act externally.** Never submit, email, post issues, contact authors, or upload anything.
     Draft it; the owner sends it.
 12. **No overclaiming.** "We found / in our sample / under these assumptions". Never claim "first"

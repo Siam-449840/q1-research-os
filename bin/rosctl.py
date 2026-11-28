@@ -121,6 +121,19 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+MIN_CHANGE_REASON_WORDS = 3
+MAX_SAVED_BLOCKERS = 10
+
+
+def project_path(root: Path, path: str) -> str:
+    """A user-typed path as a project-relative posix path; paths outside the project are refused."""
+    full = (Path.cwd() / path).resolve()
+    try:
+        return full.relative_to(root.resolve()).as_posix()
+    except ValueError:
+        raise SystemExit(f"error: {path} is outside the project {root}")
+
+
 PRE_REVIEW_RENAMES = {"PRE_REVIEW_S1.md": "PRE_REVIEW_literature.md", "PRE_REVIEW_S2.md": "PRE_REVIEW_protocol.md"}
 
 
@@ -158,6 +171,9 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     save_state(root, new)
     print(f"Migrated to v2 (backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
     print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
+    if new.get("approvals"):
+        print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
+              "`rosctl approve` for each once.")
     print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
     print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
     return 0
@@ -175,14 +191,107 @@ def cmd_status(args: argparse.Namespace) -> int:
     state = load_state(root)
     print(f"Project: {root}  domain={state.get('domain')}  modes={','.join(project_modes(state))}  "
           f"framework={state.get('framework_version')}")
+    stale = stale_stages(root, state)
     for pos, st in enumerate(STAGES):
-        mark = "PASS" if st in state.get("passed", {}) else "...."
+        mark = ("STALE" if st in stale else "PASS ") if st in state.get("passed", {}) else "....."
         appr = ""
         if st in APPROVAL_STAGES:
             appr = "  [approved]" if st in state.get("approvals", {}) else "  [needs owner approval]"
+            appr = "  [approval stale]" if st in stale and st in state.get("approvals", {}) else appr
         print(f"  {mark}  {pos:>2}. {st:<13} {STAGE_NAMES[st]}{appr}")
     print(f"Current stage: {current_stage(state)}")
+    blocked = state.get("blocked")
+    if blocked:
+        print(f"BLOCKED at {blocked['stage']} since {blocked['at']} ({blocked['count']} blocker(s)):")
+        for b in blocked["blockers"]:
+            print(f"  - {b}")
+        print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` groups them by command).")
+    if stale:
+        print(f"Inputs changed since pass/approval: {', '.join(stale)}. Run `rosctl change --reason \"<why>\"`.")
     return 0
+
+
+def stale_stages(root: Path, state: dict) -> List[str]:
+    """Passed or approved stages whose recorded input fingerprint no longer matches the files."""
+    entries, _ = read_manifest(root)
+    cache: Dict[str, str] = {}
+    out = []
+    for st in STAGES:
+        passed = state.get("passed", {}).get(st, {})
+        entry = approval_entry(entries, st, state.get("approvals", {}).get(st, {}))
+        if ("inputs" in passed and pass_changes(passed["inputs"], fingerprint(root, [st], cache))) or (
+                entry and changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))):
+            out.append(st)
+    return out
+
+
+def cmd_change(args: argparse.Namespace) -> int:
+    """Requirement change: find what changed, reset only the affected stages and every later one, log why. [C83]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    reason = args.reason.strip()
+    if len(reason.split()) < MIN_CHANGE_REASON_WORDS:
+        print(f"error: --reason needs at least {MIN_CHANGE_REASON_WORDS} words saying what changed and why")
+        return 2
+    entries, problems = read_manifest(root)
+    if problems:
+        print(f"error: {problems[0]}. Restore it from git first.")
+        return 1
+    cache: Dict[str, str] = {}
+    changed = {project_path(root, p) for p in args.paths}
+    for st, rec in state.get("passed", {}).items():
+        changed.update(pass_changes(rec["inputs"], fingerprint(root, [st], cache)) if "inputs" in rec else [])
+    for st, appr in state.get("approvals", {}).items():
+        entry = approval_entry(entries, st, appr)
+        changed.update(changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))
+                       if entry else [])
+    affected = sorted({st for rel in changed for st in stages_reading(rel)}, key=STAGES.index)
+    if not affected:
+        print("No registered stage input changed" + (f" ({', '.join(sorted(changed))} is read by no stage)" if changed
+                                                       else "") + "; nothing to reset.")
+        return 0
+    later = STAGES[STAGES.index(affected[0]):]
+    passes = [s for s in later if s in state.get("passed", {})]
+    approvals = [s for s in later if s in state.get("approvals", {})]
+    for s in passes:
+        state["passed"].pop(s)
+    for s in approvals:
+        state["approvals"].pop(s)  # the protocol freeze (protocol_hash) stays: core edits still go under Deviations
+    files = sorted(changed)
+    h = append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
+                        approvals_reset=approvals)
+    rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
+        now_utc(), getpass.getuser(), reason, ";".join(files), ";".join(passes), ";".join(approvals), h])))
+    save_state(root, state)
+    print(f"Changed: {', '.join(files)}")
+    print(f"Directly affected stages: {', '.join(affected)}")
+    print(f"Reset passes: {', '.join(passes) or 'none'};  reset approvals: {', '.join(approvals) or 'none'}")
+    if "protocol" in approvals:
+        print("The protocol stays frozen: record any consequence for the analysis under '## Deviations'.")
+    print(f"Redo from: {affected[0]}  ->  `rosctl gate {affected[0]}`. Logged in {CHANGE_LOG}.")
+    return 0
+
+
+def cmd_verify(args: argparse.Namespace) -> int:
+    """Evidence that the OS was used: the manifest chain is intact and every approval matches it. [C82]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    entries, problems = read_manifest(root)
+    rep = Report("verify")
+    for p in problems:
+        rep.block(p)
+    upto = next((s for s in reversed(STAGES) if s in state.get("approvals", {})), STAGES[0])
+    rep.extend(check_approval_integrity(root, state, upto, entries, {}))
+    for st in state.get("passed", {}):
+        if state["passed"][st].get("manifest") and state["passed"][st]["manifest"] not in {e["hash"] for e in entries}:
+            rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")
+    stale = [s for s in stale_stages(root, state) if s in state.get("passed", {}) and s not in state.get("approvals", {})]
+    for st in stale:
+        rep.warn(f"{st} pass is stale: its inputs changed since it passed")
+    print(f"{MANIFEST}: {len(entries)} entries, chain {'BROKEN' if problems else 'intact'}; "
+          f"head {entries[-1]['hash'][:16] if entries else '-'}")
+    rep.print()
+    return 0 if rep.ok else 1
 
 
 def cmd_gate(args: argparse.Namespace) -> int:
@@ -197,7 +306,11 @@ def cmd_gate(args: argparse.Namespace) -> int:
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
     rep.print()
     if rep.ok:
-        state.setdefault("passed", {})[stage] = {"at": now_utc(), "commit": git_commit(root)}
+        inputs = fingerprint(root, [stage])
+        state.setdefault("passed", {})[stage] = {"at": now_utc(), "commit": git_commit(root), "inputs": inputs,
+                                                 "manifest": append_manifest(root, "pass", stage, inputs=inputs)}
+        if state.get("blocked", {}).get("stage") == stage:
+            state.pop("blocked")
         if stage == "analysis" and not state.get("tests_lock"):
             state["tests_lock"] = test_files(root)
             print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
@@ -206,6 +319,9 @@ def cmd_gate(args: argparse.Namespace) -> int:
         return 0
     for later in STAGES[STAGES.index(stage):]:  # a regression invalidates every later pass too
         state.get("passed", {}).pop(later, None)
+    if not any("waiting for owner" in b for b in rep.blockers):  # a pending approval is not a block
+        state["blocked"] = {"stage": stage, "at": now_utc(), "blockers": rep.blockers[:MAX_SAVED_BLOCKERS],
+                            "count": len(rep.blockers)}
     save_state(root, state)
     return 1
 
@@ -292,10 +408,11 @@ def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
 
 def record_approval(root: Path, state: dict, stage: str, note: str,
                     checklist: Optional[List[str]] = None, spots: Optional[List[str]] = None) -> None:
-    state.setdefault("approvals", {})[stage] = {
-        "at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
-        "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or [],
-    }
+    record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
+              "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
+    record["manifest"] = append_manifest(root, "approve", stage, inputs=fingerprint(root, approval_window(stage)),
+                                         checklist=record["checklist"], spot_checks=record["spot_checks"])
+    state.setdefault("approvals", {})[stage] = record
     if stage == "protocol":
         state["protocol_hash"] = protocol_hash(root)
         state["protocol_frozen_at"] = now_utc()
@@ -900,6 +1017,12 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("ack-injection", help="HUMAN ONLY: acknowledge an inspected source flagged for prompt injection")
     s.add_argument("file")
     s.set_defaults(fn=cmd_ack_injection)
+    s = sub.add_parser("change", help="requirement change: reset only the affected stages and log why (CHANGE_LOG)")
+    s.add_argument("paths", nargs="*", help="changed files (optional; changes since pass/approval are found anyway)")
+    s.add_argument("--reason", required=True, help="what changed and why (>= 3 words)")
+    s.set_defaults(fn=cmd_change)
+    sub.add_parser("verify", help="check the STAGE_MANIFEST hash chain and that every approval matches it").set_defaults(
+        fn=cmd_verify)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
     sub.add_parser("migrate", help="convert a v1 project (S0-S10) to the v2 named stages; backs up the state").set_defaults(
         fn=cmd_migrate)
