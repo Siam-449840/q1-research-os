@@ -1,0 +1,492 @@
+"""Stage gates S0-S10, cumulative gate runner and human-control loading. Split from rosctl.py in v2 P0 without behaviour change."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import struct
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+from roschecks import _wrap  # noqa: F401
+# --------------------------------------------------------------------------- stage checks
+
+def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
+    text = read_text(root / rel)
+    if not text:
+        rep.block(f"{rel} missing")
+    elif words(text) < min_words:
+        rep.block(f"{rel} has {words(text)} words (< {min_words})")
+    for ph in placeholders(text):
+        rep.block(f"{rel}: placeholder {ph!r}")
+    return text
+
+
+def stage_s0(root: Path, state: dict) -> Report:
+    rep = lint_proposal(root / "PROPOSAL.md")
+    rep.extend(_wrap("neutral questions", rosqa.check_neutral_questions(read_text(root / "PROPOSAL.md"))))
+    rep.extend(check_claude_settings(root))
+    return rep
+
+
+def check_claude_settings(root: Path) -> Report:
+    """Claude Code enforces these in-tool; removing them re-opens raw-data edits and self-approval. [E99,E104,E106]"""
+    rep = Report("agent permissions")
+    path = root / ".claude/settings.json"
+    try:
+        deny = set(json.loads(read_text(path)).get("permissions", {}).get("deny", []))
+    except ValueError:
+        deny = set()
+    missing = [r for r in CLAUDE_REQUIRED_DENY if r not in deny]
+    if missing:
+        rep.block(f".claude/settings.json is missing deny rules {missing} (restore from the framework template) [E104,E106]")
+    return rep
+
+
+def stage_s1(root: Path, state: dict) -> Report:
+    rep = Report("S1 literature")
+    require_file(root, "literature/SEARCH_PROTOCOL.md", rep, 80)
+    log = read_csv(root / "ledgers/SEARCH_LOG.csv")
+    sources = {r.get("source", "").lower() for r in log if r.get("source")}
+    if len(log) < MIN_SEARCH_ROWS or len(sources) < MIN_SEARCH_SOURCES:
+        rep.block(f"SEARCH_LOG needs >= {MIN_SEARCH_ROWS} queries over >= {MIN_SEARCH_SOURCES} sources (has {len(log)}/{len(sources)})")
+    closest = read_csv(root / "literature/CLOSEST_WORK.csv")
+    if len(closest) < MIN_CLOSEST_WORK:
+        rep.block(f"CLOSEST_WORK.csv needs >= {MIN_CLOSEST_WORK} rows (has {len(closest)})")
+    bib = parse_bib(root / "refs/refs.bib")
+    for r in closest:
+        if r.get("overlap_with_us") not in {"none", "partial", "direct"}:
+            rep.block(f"CLOSEST_WORK '{r.get('citekey')}': overlap_with_us must be none|partial|direct")
+        if r.get("citekey") not in bib:
+            rep.block(f"CLOSEST_WORK '{r.get('citekey')}' not in refs/refs.bib")
+        if r.get("overlap_with_us") == "direct":
+            rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving S1")
+    verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
+    for need in ("contrary evidence", "search limitation"):
+        if not heading_body(verdict, need).strip():
+            rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
+    _check_search_log(root, log, rep)
+    rep.extend(check_bib(root))
+    rep.extend(check_injection(root, state))
+    rep.extend(check_pre_review(root, "S1"))
+    return rep
+
+
+def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> None:
+    purposes = " ".join(r.get("purpose", "").lower() for r in log)
+    if "counter" not in purposes:
+        rep.block("SEARCH_LOG needs >= 1 query with purpose 'counter-evidence' (search against your own hypothesis) [E86]")
+    grey_ok = re.search(r"grey|gray|regional|thesis|institutional", purposes)
+    if not grey_ok and words(heading_body(read_text(root / "literature/SEARCH_PROTOCOL.md"), "grey")) < 40:
+        rep.block("search grey/regional literature (purpose 'grey' or 'regional') or justify its omission under a "
+                  "'Grey literature' heading in SEARCH_PROTOCOL.md [E15]")
+    for i, r in enumerate(log, 2):
+        raw = root / r.get("raw_output", "")
+        if not r.get("raw_output") or not raw.is_file() or raw.stat().st_size == 0:
+            rep.block(f"SEARCH_LOG row {i}: raw_output file missing - keep the tool's raw output as evidence [E81]")
+            continue
+        if raw.suffix == ".json":
+            try:
+                total = json.loads(read_text(raw)).get("total")
+            except (ValueError, AttributeError):
+                total = None
+            if total is not None and str(total) != r.get("hits", "").strip():
+                rep.block(f"SEARCH_LOG row {i}: hits {r.get('hits')} != total {total} in {r['raw_output']} [E81]")
+
+
+def stage_s2(root: Path, state: dict) -> Report:
+    rep = Report("S2 protocol")
+    text = require_file(root, "protocol/PROTOCOL.md", rep, 300)
+    low_heads = " | ".join(h.lower() for h in re.findall(r"^##\s+(.+)$", text, re.M))
+    for sec in PROTOCOL_SECTIONS:
+        if sec not in low_heads:
+            rep.block(f"PROTOCOL.md missing '## ...{sec}...' section")
+    core = protocol_core(root)
+    hyps = set(re.findall(r"\bH\d+\b", core))
+    if not hyps:
+        rep.block("PROTOCOL.md defines no hypotheses H1..")
+    if core.lower().count("decision rule") < len(hyps):
+        rep.block("every hypothesis needs an explicit 'Decision rule'")
+    rep.extend(_wrap("method requirements", rosqa.check_protocol_requirements(core)))
+    frozen = state.get("protocol_hash")
+    if not frozen and not re.search(r"\bA\d+\b", core):
+        rep.block("label every pre-registered analysis A1, A2, ... (primary, baselines, robustness, diagnostics, "
+                  "multiplicity) so its execution can be checked [E67,E80]")
+    if frozen and frozen != protocol_hash(root):
+        rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
+    rep.extend(check_pre_review(root, "S2"))
+    rep.extend(check_journal_profile(root))
+    return rep
+
+
+def check_journal_profile(root: Path) -> Report:
+    """Journal requirements are fixed from the official guide before the manuscript is written. [C72]"""
+    rep = Report("journal profile")
+    text = require_file(root, rosjournal.PROFILE, rep, 80)
+    guides = [g for g in (root / "submission").glob(GUIDE_GLOB) if g.stat().st_size > 1000]
+    if not text:
+        return rep
+    rep.extend(_wrap("journal profile", rosjournal.check_profile(text, read_text(root / "PROPOSAL.md"), bool(guides))))
+    readable = [g for g in guides if g.suffix.lower() in (".txt", ".html", ".htm", ".md")]
+    if readable:
+        guide_text = re.sub(r"<[^>]+>", " ", "\n".join(read_text(g) for g in readable))
+        for msg in rosjournal.limits_missing_from_guide(text, guide_text):
+            rep.block(msg)
+    elif guides:
+        rep.warn("the guide for authors is a PDF, so profile limits cannot be cross-checked; also save it as "
+                 "submission/GUIDE_FOR_AUTHORS.txt or .html [C72]")
+    return rep
+
+
+def check_journal_conformance(root: Path) -> Report:
+    """The manuscript meets the target journal's formal limits (sections, words, abstract, keywords, ...). [C73]"""
+    profile = read_text(root / rosjournal.PROFILE)
+    if not profile:
+        rep = Report("journal conformance")
+        rep.block(f"{rosjournal.PROFILE} missing (S2) [C72]")
+        return rep
+    figures = [r.get("figure_file", "") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")]
+    return _wrap("journal conformance", rosjournal.check_conformance(
+        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS), figures))
+
+
+def check_style(root: Path) -> Report:
+    """No chatbot residue, truncated sections or stock LLM phrasing in the manuscript. [C74, C75]"""
+    return _wrap("style", rosqa.check_style("manuscript", "\n".join(strip_code(read_text(p)) for p in manuscript_files(root))))
+
+
+def stage_s3(root: Path, state: dict) -> Report:
+    rep = Report("S3 data")
+    require_file(root, "data/DATA_CARD.md", rep, 120)
+    rows = read_csv(root / "ledgers/DATA_PROVENANCE.csv")
+    if not rows:
+        rep.block("ledgers/DATA_PROVENANCE.csv has no rows")
+    protocol_words = words(read_text(root / "data/COLLECTION_PROTOCOL.md"))
+    for r in rows:
+        did = r.get("dataset_id", "?")
+        path = root / r.get("path", "")
+        for msg in rosauto.provenance_problems(r, protocol_words):
+            rep.block(msg)
+        if not r.get("path", "").startswith("data/raw/") or not path.exists():
+            rep.block(f"{did}: path '{r.get('path')}' must exist under data/raw/")
+        elif r.get("sha256") != rosauto.dataset_hash(path, sha256_file):
+            rep.block(f"{did}: sha256 mismatch - raw data was modified (raw data is read-only); a folder's hash covers "
+                      f"every file in it [C78,E104]")
+    rep.extend(check_schema(root))
+    rep.extend(check_cleaning_log(root))
+    return rep
+
+
+def stage_s4(root: Path, state: dict) -> Report:
+    rep = Report("S4 analysis")
+    frozen_at = state.get("protocol_frozen_at", "")
+    runs = [r for r in read_csv(root / "ledgers/RUN_LOG.csv") if r.get("timestamp_utc", "") >= frozen_at]
+    if not any(r.get("exit_code") == "0" for r in runs):
+        rep.block("no successful `rosctl run` after the protocol freeze")
+    if not any(r.get("exit_code") == "0" and re.search(r"pytest|unittest|testthat", r.get("command", "")) for r in runs):
+        rep.block("no passing test run logged (rosctl run -- python -m pytest analysis/tests)")
+    if not list((root / "analysis/tests").glob("test_*")):
+        rep.block("analysis/tests/ has no test_* files")
+    results = [p for p in (root / "results").rglob("*") if p.is_file() and p.name != ".gitkeep"]
+    if not results:
+        rep.block("results/ is empty")
+    last = runs[-1] if runs else None
+    if last and last.get("exit_code") != "0":
+        rep.block(f"last logged run FAILED: {last.get('command')} - fix the root cause, never fake output")
+    rep.extend(check_splits(root))
+    rep.extend(check_code(root))
+    rep.extend(check_environment(root))
+    rep.extend(check_outputs(root))
+    rep.extend(check_test_lock(root, state))
+    return rep
+
+
+def stage_s5(root: Path, state: dict) -> Report:
+    return check_recompute(root)
+
+
+def stage_s6(root: Path, state: dict) -> Report:
+    rep = Report("S6 figures")
+    manifest = {r.get("figure_file", ""): r for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")}
+    figs = [p for p in (root / "manuscript/figures").glob("*") if p.suffix.lower() in RASTER_SUFFIXES | {".pdf", ".svg", ".eps"}]
+    if not figs:
+        rep.block("manuscript/figures/ has no figures")
+    for p in figs:
+        rel = str(p.relative_to(root))
+        row = manifest.get(rel)
+        if row is None:
+            rep.block(f"{rel} not in ledgers/FIGURE_MANIFEST.csv")
+            continue
+        if not (root / row.get("script", "")).is_file():
+            rep.block(f"{rel}: generating script '{row.get('script')}' not found")
+        if row.get("colorblind_safe", "").lower() != "yes":
+            rep.block(f"{rel}: colorblind_safe must be 'yes'")
+        if p.suffix.lower() in RASTER_SUFFIXES:
+            _check_raster_dpi(p, rel, row, rep)
+        if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
+            rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
+    return rep
+
+
+RASTER_SUFFIXES = {".png", ".tif", ".tiff", ".jpg", ".jpeg"}
+MIN_DPI = 300
+DPI_TOLERANCE = 1.0  # pHYs stores pixels per metre, so 300 dpi reads back as 299.9994
+
+
+def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) -> None:
+    """Resolution is measured from the file header; the manifest's dpi must agree with it. [C79, E126]"""
+    try:
+        width, _h, dpi = rosfig.image_info(path)
+    except (OSError, struct.error, IndexError, ZeroDivisionError):
+        width, dpi = None, None
+    if width is None:  # no pixel size means the header could not be parsed (truncated or not an image)
+        rep.block(f"{rel}: image header unreadable; re-save the figure from its script [C79]")
+        return
+    if dpi is None:
+        rep.block(f"{rel}: the file records no resolution; save it with dpi (e.g. savefig(..., dpi=600)) [C79]")
+        return
+    if dpi + DPI_TOLERANCE < MIN_DPI:
+        rep.block(f"{rel}: measured {dpi:.0f} dpi (< {MIN_DPI}); re-render at higher resolution [C79]")
+    declared = to_float(row.get("dpi", ""))
+    if declared is not None and abs(declared - dpi) > DPI_TOLERANCE:
+        rep.block(f"{rel}: manifest says {declared:g} dpi but the file has {dpi:.0f} [C79]")
+
+
+def stage_s7(root: Path, state: dict) -> Report:
+    rep = check_manuscript_structure(root)
+    rep.title = "S7 manuscript"
+    rep.extend(check_numbers(root))
+    rep.extend(check_metric_split(root))
+    rep.extend(check_execution(root, state))
+    rep.extend(check_citations(root))
+    rep.extend(check_stats(root))
+    rep.extend(check_language(root))
+    rep.extend(check_style(root))
+    rep.extend(check_journal_conformance(root))
+    rep.extend(check_ai_log(root))
+    rep.extend(check_participant_quotes(root))
+    rep.extend(check_reporting_checklist(root))
+    return rep
+
+
+GUIDELINE_RE = re.compile(r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|"
+                          r"Empirical Standards|ISO 1404[04]", re.I)
+MIN_CHECKLIST_ITEMS = 8
+
+
+def check_reporting_checklist(root: Path) -> Report:
+    """The domain reporting guideline is completed item by item, each pointing to where the paper answers it. [C70]"""
+    rep = Report("reporting checklist")
+    rel = "submission/REPORTING_CHECKLIST.md"
+    text = require_file(root, rel, rep, 40)
+    if not text:
+        return rep
+    if not GUIDELINE_RE.search(text):
+        rep.block(f"{rel} must name the reporting guideline it follows (see .ros/domain/REPORTING.md) [C70]")
+    rows = [ln for ln in text.splitlines() if ln.strip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|\s*$", ln)]
+    items = rows[1:]  # first table row is the header
+    if len(items) < MIN_CHECKLIST_ITEMS:
+        rep.block(f"{rel} has {len(items)} items (need >= {MIN_CHECKLIST_ITEMS}): one row per guideline item [C70]")
+    for ln in items:
+        where = ln.strip().strip("|").split("|")[-1].strip()
+        if not where or where.lower() in {"-", "n/a", "na", "todo", "tbd"}:
+            rep.block(f"{rel}: item '{ln.strip()[:60]}' does not say where the manuscript reports it [C70]")
+    return rep
+
+
+NO_DEVIATION_RE = re.compile(r"\bno deviations?\b|\bwithout (any )?deviations?\b|\bdid not deviate\b", re.I)
+
+
+def check_execution(root: Path, state: dict) -> Report:
+    """Every pre-registered analysis A# was executed (result produced by a logged run) or recorded as a deviation. [E67,E80,E60,E103]"""
+    rep = Report("protocol execution")
+    ids = sorted(set(re.findall(r"\bA\d+\b", protocol_core(root))), key=lambda x: int(x[1:]))
+    rows = {r.get("analysis_id", "").strip(): r for r in read_csv(root / "ledgers/PROTOCOL_EXECUTION.csv")}
+    if not ids:
+        if state.get("protocol_hash") and not rows:
+            rep.block("frozen protocol has no A# labels: list every pre-registered analysis in ledgers/PROTOCOL_EXECUTION.csv "
+                      "(analysis_id, description, status, results_file, locator, notes) [E67]")
+        ids = sorted(rows)
+    manifest = output_manifest(root)
+    deviations = read_text(root / "protocol/PROTOCOL.md")[len(protocol_core(root)):]
+    any_deviation = False
+    for aid in ids:
+        row = rows.get(aid)
+        if row is None:
+            rep.block(f"pre-registered analysis {aid} has no row in ledgers/PROTOCOL_EXECUTION.csv (was it run?) [E67,E80]")
+            continue
+        status = row.get("status", "").strip().lower()
+        if status == "done":
+            f = row.get("results_file", "")
+            if f not in manifest or manifest[f]["sha"] != (sha256_file(root / f) if (root / f).is_file() else ""):
+                rep.block(f"{aid} marked done but '{f}' is not the output of a logged run [E67]")
+            elif row.get("locator") and resolve_locator(root / f, row["locator"]) is None:
+                rep.block(f"{aid}: locator {row['locator']!r} does not resolve in {f} [E67]")
+        elif status == "deviation":
+            any_deviation = True
+            if aid not in deviations:
+                rep.block(f"{aid} marked deviation but not explained under '## Deviations' in PROTOCOL.md [E80]")
+        else:
+            rep.block(f"{aid}: status must be 'done' or 'deviation' [E67]")
+    text = manuscript_text(root)
+    if any_deviation and NO_DEVIATION_RE.search(text):
+        rep.block("manuscript claims there were no deviations, but the execution ledger records some [E67]")
+    return rep
+
+
+def check_metric_split(root: Path) -> Report:
+    """A performance number may not be traced only to training-set results. [E47]"""
+    rep = Report("metric split")
+    prov = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
+    for line in manuscript_text(root).splitlines():
+        if not METRIC_RE.search(line):
+            continue
+        for tok in NUMBER_RE.findall(line):
+            rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
+            if rows and all(TRAIN_RE.search(" ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])) for r in rows):
+                rep.block(f"performance value {tok} comes from training data ('{line.strip()[:60]}'); report held-out results [E47]")
+    return rep
+
+
+def stage_s8(root: Path, state: dict) -> Report:
+    rep = check_review(root)
+    rep.extend(check_reviewer_diversity(root))
+    return rep
+
+
+PRE_REVIEW_FOCUS = {"S1": "novelty, gap and positioning against the closest work",
+                    "S2": "design, validation strategy, baselines and analysis plan"}
+
+
+def check_pre_review(root: Path, stage: str) -> Report:
+    """Independent review before the owner approves S1 (novelty) and S2 (design), when changes are still cheap.
+    The pilot's weakest points (positioning, baselines) were only found at S8. [C68, E17, E89]"""
+    rep = Report(f"{stage} pre-review")
+    rel = f"review/PRE_REVIEW_{stage}.md"
+    text = read_text(root / rel)
+    if words(text) < MIN_REVIEW_WORDS:
+        rep.block(f"{rel} missing or < {MIN_REVIEW_WORDS} words: an independent reviewer (human or a different model) must "
+                  f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
+        return rep
+    who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
+    used = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
+    if not who:
+        rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
+    elif who.group(1).strip().lower() in used:
+        rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
+                  f"or another model [C68, E89]")
+    elif not used:
+        rep.warn("AI_USAGE_LOG is empty: log the working models (`rosctl log-ai`) so reviewer independence is checkable")
+    verdict = re.search(r"^Verdict:\s*(\w+)", text, re.M | re.I)
+    if not verdict or verdict.group(1).lower() != "proceed":
+        rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
+                  f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")
+    return rep
+
+
+def check_reviewer_diversity(root: Path) -> Report:
+    """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
+    rep = Report("reviewer diversity")
+    drafting = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
+                if re.search(r"draft|writ", r.get("purpose", ""), re.I)}
+    reviewers = []
+    for p in sorted((root / "review").glob("REVIEW_*.md")):
+        m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)
+        if not m:
+            rep.block(f"{p.relative_to(root)} must state 'Reviewer: <model id or human name>' [E89]")
+        else:
+            reviewers.append(m.group(1).strip().lower())
+    if reviewers and all(r in drafting for r in reviewers):
+        rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
+    return rep
+
+
+def stage_s9(root: Path, state: dict) -> Report:
+    rep = Report("S9 submission")
+    for f in sorted((root / "manuscript").glob("_*.md")):
+        rep.block(f"manuscript/{f.name} was never checked (leading underscore): merge it into a checked file or remove it "
+                  f"before submission [E39,E1]")
+    require_file(root, "submission/COVER_LETTER.md", rep, 150)
+    checklist = require_file(root, "submission/SUBMISSION_CHECKLIST.md", rep, 20)
+    if re.search(r"^\s*[-*]\s*\[ \]", checklist, re.M):
+        rep.block("SUBMISSION_CHECKLIST.md has unchecked '- [ ]' items")
+    journals = read_csv(root / "submission/JOURNAL_CHECK.csv")
+    if not any(r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date") for r in journals):
+        rep.block("JOURNAL_CHECK.csv needs a row with quartile_source, checked_date and owner_verified=yes")
+    guides = [g for g in (root / "submission").glob(GUIDE_GLOB) if g.stat().st_size > 1000]
+    if not guides:
+        rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) - "
+                  "never rely on remembered guidelines [E72]")
+    return rep
+
+
+def stage_s10(root: Path, state: dict) -> Report:
+    rep = Report("S10 rebuttal")
+    text = require_file(root, "review/RESPONSE_TO_REVIEWERS.md", rep, 50)
+    comments = len(re.findall(r"^\*\*Comment", text, re.M))
+    responses = len(re.findall(r"^\*\*Response", text, re.M))
+    if comments == 0 or responses < comments:
+        rep.block(f"every '**Comment' needs a '**Response' ({responses}/{comments})")
+    rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
+    return rep
+
+
+STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] = {
+    "S0": stage_s0, "S1": stage_s1, "S2": stage_s2, "S3": stage_s3, "S4": stage_s4,
+    "S5": stage_s5, "S6": stage_s6, "S7": stage_s7, "S8": stage_s8, "S9": stage_s9, "S10": stage_s10,
+}
+
+
+def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
+    """Cumulative: gate N re-checks S0..N so later edits cannot break earlier guarantees."""
+    total = Report(f"gate {upto}")
+    for st in STAGES[: STAGES.index(upto) + 1]:
+        total.extend(STAGE_CHECKS[st](root, state))
+        if st in APPROVAL_STAGES and st != upto and st not in state.get("approvals", {}):
+            total.block(f"{st} needs owner approval: owner runs `rosctl approve {st}` in a real terminal")
+        elif st in state.get("approvals", {}):
+            missing = [c for c in human_controls(root, st) if c not in state["approvals"][st].get("checklist", [])]
+            if missing:
+                total.block(f"{st} approval predates the current human checklist (missing {missing}); owner must re-run "
+                            f"`rosctl approve {st}`")
+    return total
+
+
+def load_controls(root: Path) -> List[Dict[str, str]]:
+    for base in (root / ".ros/core", FRAMEWORK_ROOT / "core"):
+        rows = read_csv(base / "CONTROLS.csv")
+        if rows:
+            return rows
+    return []
+
+
+def human_controls(root: Path, stage: str) -> List[str]:
+    return [r["control_id"] for r in load_controls(root) if r.get("kind") == "human" and r.get("stage") == stage]
+
+
+def spot_check_sample(root: Path, k: int = 3) -> List[str]:
+    """Random sample of number and claim provenance rows the owner must check by hand. [E133]"""
+    import random
+    rng = random.SystemRandom()
+    nums = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
+    claims = read_csv(root / "ledgers/CLAIM_SUPPORT.csv")
+    picks = [f"number {r.get('value')} at {r.get('manuscript_location')} <- {r.get('results_file')} [{r.get('locator')}]"
+             for r in rng.sample(nums, min(k, len(nums)))]
+    picks += [f"claim '{r.get('claim_text', '')[:60]}' <- @{r.get('citekey')} {r.get('evidence_location')}: "
+              f"\"{r.get('evidence_quote', '')[:80]}\"" for r in rng.sample(claims, min(k, len(claims)))]
+    return picks
+
+

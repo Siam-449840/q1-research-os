@@ -480,8 +480,10 @@ sources). Never upload confidential data or manuscripts to AI services your inst
 
 ```
 q1-research-os/
-├── bin/          rosctl.py (gates, commands) · rosqa.py (content checks) · rosrefs.py (references, packages)
-│                 rosstats.py (p-value engine) · rosauto.py (helpers) · gen_matrix_doc.py
+├── bin/          rosctl.py (commands, CLI) · rosstages.py (stage gates) · roschecks.py (number, citation, review checks)
+│                 rosproposal.py (proposal lint) · rosbase.py (constants, utilities) · rosqa.py (content checks)
+│                 rosrefs.py (references, packages) · rosstats.py (p-values) · rosauto.py (helpers)
+│                 rosjournal.py (journal profile, export) · rosfig.py (figure headers) · gen_matrix_doc.py
 ├── core/         CONSTITUTION.md · Q1_RUBRIC.md · CONTROLS.csv · ERROR_CONTROLS.csv
 ├── skills/       q1-pipeline (+ stages S0…S10) · q1-proposal · q1-literature · q1-verify · q1-review · q1-write
 ├── domains/      agriculture · software-engineering · _template

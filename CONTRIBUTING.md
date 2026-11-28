@@ -7,7 +7,8 @@ Thank you for helping make AI-assisted research more rigorous.
 1. **Domain packs** (`domains/<field>/`, copied from `_template`): real, checkable dataset URLs;
    standard methods and expected baselines; reviewer-known pitfalls with controls; reporting
    guidelines; venue map **without** quartile claims.
-2. **New or sharper gate checks** in `bin/rosctl.py`, each with a behavioural test in
+2. **New or sharper gate checks** in `bin/rosstages.py` (stage gates) or `bin/roschecks.py` (checks), with the
+   CLI in `bin/rosctl.py`; each with a behavioural test in
    `tests/test_rosctl.py` named `test_<behaviour>_<why it matters>`.
 3. **Worked examples** in `examples/<name>/PROPOSAL.md` that pass `rosctl lint-proposal` and contain no
    unverified citations or statistics.
