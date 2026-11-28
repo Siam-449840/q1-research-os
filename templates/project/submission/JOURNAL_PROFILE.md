@@ -20,6 +20,8 @@ Journal must be the "Primary target journal" in PROPOSAL.md. -->
 - Keywords: <range, e.g. 1-7, or not required>
 - Highlights: <e.g. 3-5, max 85 characters each, or not required>
 - Exemplar papers: <2+ DOIs of recent research articles in this journal on a related topic; separated by ;>
+- Figure widths (mm): <the guide's figure widths separated by ;, e.g. 90; 140; 190, or none stated>
+- Minimum font size (pt): <smallest lettering the guide allows in figures, e.g. 7, or none stated>
 
 ## House style
 

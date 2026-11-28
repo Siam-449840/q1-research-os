@@ -95,7 +95,7 @@ FIGURE = '''
 import json
 m = json.load(open("results/metrics.json"))
 h1, h2 = 200 * m["random_cv_rmse"], 200 * m["group_cv_rmse"]
-svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="320"><rect x="60" y="{300-h1}" width="60" '
+svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="90mm" height="96mm" viewBox="0 0 300 320"><rect x="60" y="{300-h1}" width="60" '
        f'height="{h1}" fill="#0072B2"/><rect x="180" y="{300-h2}" width="60" height="{h2}" fill="#E69F00"/></svg>')
 open("manuscript/figures/fig1_cv_gap.svg", "w").write(svg)
 '''
@@ -255,6 +255,9 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`.
             ## 3. Results
             Leave-site-out RMSE was {vals['group_cv_rmse']} versus {vals['random_cv_rmse']}, t(4) = {vals['t']}, p = {vals['p']}.
+
+            ![Figure 1. Root mean square error of the toy yield model under random and leave-site-out validation.](figures/fig1_cv_gap.svg)
+
             We evaluated H1 with the pre-registered paired test.
             ## 4. Discussion
             The gap is consistent with prior reports [@work01].
@@ -307,6 +310,13 @@ Searched: scanned all ten closest works and every logged run for null or failed 
                    "- [x] owner verified quartile on SCImago and recorded the source\n- [x] all statements present\n")
         self.write("submission/JOURNAL_CHECK.csv", "journal,publisher,issn,quartile,quartile_source,checked_date,scope_fit,apc_or_route,ai_policy_url,owner_verified\n"
                    "Journal X,Pub,0000-0000,Q1,SJR 2025,2026-11-14,yes,subscription,https://example.org,yes\n")
+        # stands in for `rosctl render` (needs LibreOffice or a Word PDF, and poppler; tested in test_presentation)
+        self.write("submission/out/manuscript.pdf", "%PDF-1.4 stand-in for the rendered manuscript\n")
+        failed, flagged = rosctl.write_render_report(
+            self.proj, self.proj / "submission/out/manuscript.pdf",
+            [{"page": 1, "ink": 0.05, "issues": []}, {"page": 2, "ink": 0.04, "issues": []}],
+            (self.proj / "manuscript/manuscript.md").read_text())
+        self.assertEqual((failed, flagged), (0, 0), (self.proj / rosctl.RENDER_REPORT).read_text())
 
     # ---------------------------------------------------------------- the test
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):

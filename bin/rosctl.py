@@ -970,6 +970,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         ("bibvet", False, "uv tool install git+https://github.com/dipta007/bibvet"),
         ("zotero-mcp", False, "uv tool install zotero-mcp-server"),
         ("pandoc", False, "brew install pandoc  (or https://pandoc.org/installing.html); needed by export-docx"),
+        ("pdftoppm", False, "brew install poppler; needed by render (page images and page text)"),
+        ("soffice", False, "brew install --cask libreoffice (~700 MB); optional: without it, save the DOCX as PDF "
+                           "in Word and use `rosctl render --pdf`"),
     ]
     for name, required, hint in tools:
         found = shutil.which(name)
@@ -977,6 +980,51 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"  {name:<20} {tag:<20} {found or hint}")
         ok = ok and (bool(found) or not required)
     return 0 if ok else 1
+
+
+def cmd_render(args: argparse.Namespace) -> int:
+    """DOCX -> PDF -> page images; a compliance matrix and a check of every page in submission/RENDER_REPORT.md. [C94]"""
+    root = find_root(Path.cwd())
+    missing = rosrender.missing_tools()
+    if missing:
+        print(f"BLOCKED: {', '.join(missing)} not found. Install poppler: brew install poppler "
+              "(Debian/Ubuntu: apt install poppler-utils)")
+        return 2
+    out_dir = root / "submission/out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if args.pdf:
+        pdf = Path(args.pdf).expanduser().resolve()
+        if not pdf.is_file():
+            print(f"no such PDF: {args.pdf}")
+            return 1
+        if not pdf.is_relative_to(root.resolve()):  # keep the rendered file inside the project so the gate can re-hash it
+            pdf = Path(shutil.copy2(pdf, out_dir / "manuscript_from_word.pdf"))
+    else:
+        docx = out_dir / "manuscript.docx"
+        if not docx.is_file():
+            print("no submission/out/manuscript.docx: run `rosctl export-docx` first")
+            return 1
+        office = rosrender.soffice()
+        if not office:
+            print(f"BLOCKED: {rosrender.INSTALL_HINT}")
+            return 2
+        try:
+            pdf = rosrender.docx_to_pdf(office, docx, out_dir)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
+            print(f"BLOCKED: {exc}")
+            return 1
+    try:
+        pages, text = rosrender.analyse(pdf, out_dir / "pages")
+    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        print(f"render failed: {exc}")
+        return 1
+    failed, flagged = write_render_report(root, pdf, pages, text)
+    print(f"wrote {RENDER_REPORT}: {len(pages)} page(s) checked, {flagged} flagged; {failed} requirement(s) failing; "
+          f"previews in submission/out/pages/")
+    for pg in pages:
+        if pg["issues"]:
+            print(f"  page {pg['page']}: {'; '.join(pg['issues'])}")
+    return 0 if not failed and not flagged else 1
 
 
 def _csl_file(root: Path) -> Optional[Path]:
@@ -1162,6 +1210,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
     s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
     s.set_defaults(fn=cmd_export_docx)
+    s = sub.add_parser("render", help="DOCX -> PDF -> page images; check every page and the journal requirements")
+    s.add_argument("--pdf", help="a PDF saved from Word (use when LibreOffice is not installed)")
+    s.set_defaults(fn=cmd_render)
     return p
 
 

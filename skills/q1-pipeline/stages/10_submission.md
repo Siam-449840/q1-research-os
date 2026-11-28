@@ -11,6 +11,15 @@
    already enforced structure and limits. Build the Word file with `rosctl export-docx` (journal CSL style;
    the journal's Word template as `submission/reference.docx` if it offers one). Graphical abstract and
    LaTeX templates: K-Dense `venue-templates` if installed.
+   **Render and look at every page (C94).** `rosctl render` turns `submission/out/manuscript.docx` into a PDF
+   with LibreOffice. If LibreOffice is not installed it stops with BLOCKED: ask the owner to install it
+   (`brew install --cask libreoffice`, about 700 MB) or to open the DOCX in Word, save it as PDF and run
+   `rosctl render --pdf <file>`. It writes `submission/RENDER_REPORT.md` (a compliance matrix, one row per
+   journal requirement, plus one row per page) and page previews in `submission/out/pages/`. Blank pages, ink at
+   the page edge, `??`, broken Word references, raw `@citekeys`, `[Source:` tags, the DRAFT banner and
+   placeholders flag a page. Fix the cause, re-export, re-render. The submission gate needs a report for the
+   current manuscript and PDF that lists every page, with nothing flagged or failing. Look at the previews
+   yourself too: the automatic checks cannot judge layout quality.
 3. **Cover letter** (`submission/COVER_LETTER.md`): the problem, the contribution in 2–3 sentences, why
    this journal (cite 1–2 recent papers from it), confirmation of originality and no concurrent
    submission, data/code availability, AI-use declaration, suggested reviewers (only cited authors,

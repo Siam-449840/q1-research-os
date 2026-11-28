@@ -64,7 +64,8 @@ The manuscript is written for the primary target journal named in PROPOSAL.md (C
    accepted, but then limits cannot be cross-checked). If the site blocks automated download, ask the owner
    to save the page.
 2. Fill `submission/JOURNAL_PROFILE.md` from that guide (C72): word limits, abstract format, section order,
-   reference style and CSL name, reference and display-item limits, keywords, highlights, >= 2 exemplar
+   reference style and CSL name, reference and display-item limits, keywords, highlights, figure widths in mm
+   and the minimum figure font size in pt (the figures gate measures every figure against them), >= 2 exemplar
    papers (recent articles in the journal, by DOI) and a house-style summary. Every numeric limit must appear
    in the saved guide text, so a remembered limit fails the gate.
 3. Read the exemplar papers in full and record their structure and tone in the profile.

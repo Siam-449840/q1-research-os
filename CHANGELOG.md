@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased: v2.0 phase P5 (presentation)
+
+**Breaking:** the journal profile needs `Figure widths (mm)` and `Minimum font size (pt)`; figures, captions and
+a page-by-page render report are now enforced.
+
+- C92 figures: printed width measured from the file (raster, SVG, PDF, EPS) must be one of the journal's widths
+  (5 % tolerance); the generating script must use a colour-blind-safe palette and no font below the minimum.
+- C93 manuscript: every figure embedded with a caption of >= 8 words, embedded files exist, every table
+  captioned, display equations well formed. An unembedded figure was a warning; it is now a blocker.
+- C94 submission: `rosctl render` (LibreOffice, or `--pdf` with a PDF saved from Word) renders every page with
+  poppler and writes `submission/RENDER_REPORT.md`: a requirement-by-requirement compliance matrix and one row
+  per page. The gate blocks a missing, stale, incomplete or flagged report. `rosctl doctor` lists poppler and
+  LibreOffice.
+- Tests 194 -> 212; P5 mutants 35/35 killed.
+
 ## Unreleased: v2.0 phase P4 (hidden gap hunter)
 
 **Breaking:** the literature, analysis and review gates now require `review/GAP_HUNT_<stage>.md`.

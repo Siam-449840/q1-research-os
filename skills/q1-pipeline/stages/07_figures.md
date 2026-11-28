@@ -6,9 +6,15 @@ script from `results/`.
 ## Standards
 
 - One script per figure (`analysis/07_fig_<name>.py`) reading only from `results/`.
-- Vector (`.pdf`/`.svg`) for line art; raster ≥ 300 dpi (≥ 600 for line-heavy raster). Check the
-  journal's size (single column ≈ 85–90 mm, double ≈ 170–180 mm) and font (≥ 7 pt at print size).
-- Colour-blind-safe palettes (Okabe–Ito, viridis/cividis); never encode meaning by red/green alone.
+- Vector (`.pdf`/`.svg`) for line art; raster ≥ 300 dpi (≥ 600 for line-heavy raster).
+- **Draw at print size (C92).** Set the figure width to one of the `Figure widths (mm)` in the journal profile
+  (matplotlib: `figsize=(w_mm / 25.4, h)`; SVG: `width="90mm"`), so fonts are their real size. The gate measures
+  the width from the file (raster pixels / dpi, SVG width, PDF MediaBox, EPS BoundingBox) and blocks a figure that
+  is not within 5 % of a journal width, or whose size the file does not record.
+- **Fonts (C92):** no `fontsize=`, `font.size`, `labelsize` or ggplot `size =` below the profile's minimum.
+- **Colour (C92):** the script must use a colour-blind-safe palette: Okabe–Ito or Tol hex colours, or
+  viridis/cividis/magma/inferno/plasma. Greys are fine. `jet`, `rainbow`, `hsv` and `RdYlGn` block. Never
+  encode meaning by red/green alone. `colorblind_safe=yes` in the manifest is no longer enough on its own.
 - Show uncertainty (CIs, intervals, distributions), not just point estimates. Show raw data when n is small.
 - Axis labels with units; no chart junk; consistent styling across figures; panel letters (a, b, c).
 - Maps: projection stated, scale bar, north arrow if needed, legend with units, data source in caption.
@@ -21,7 +27,9 @@ script from `results/`.
 2. Write and run each script via `rosctl run -- ...`; save into `manuscript/figures/`.
 3. Add a row per figure to `ledgers/FIGURE_MANIFEST.csv` (`figure_file, script, data_inputs, message,
    colorblind_safe, dpi`).
-4. Draft a self-contained caption for each (what, where, when, n, what the error bars mean).
+4. Draft a self-contained caption for each (what, where, when, n, what the error bars mean). The manuscript
+   gate needs every figure embedded as `![<caption of >= 8 words>](figures/<file>)` and every table with a
+   `Table: <caption>` line (C93).
 5. Optional: K-Dense `scientific-visualization` / `matplotlib` / `seaborn` skills for styling.
 6. `rosctl gate figures`.
 
