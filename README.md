@@ -162,7 +162,7 @@ More detail: [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md).
 **Step 1 — Create the project** (one folder per paper):
 
 ```bash
-rosctl init ~/research/my-paper --domain agriculture     # or software-engineering, or _template
+rosctl init ~/research/my-paper --domain agriculture     # or any id from `rosctl domain list` (96 disciplines)
 cd ~/research/my-paper
 ```
 
@@ -309,6 +309,9 @@ review with another (which is exactly what review needs).
 
 | Command | What it does |
 |---|---|
+| `rosctl domain list` / `rosctl domain init <discipline>` | the 96-discipline registry; install a pack into a project still on the blank template (tier A = deep pack, otherwise a weak skeleton the literature gate makes you fill from verified references) |
+| `rosctl knowledge propose --target T --text X --source DOI` | propose a change to a domain pack or the registry (source must resolve; nothing changes yet). **Human only:** `rosctl knowledge accept K0001` / `rollback K0001` |
+| `rosctl lesson "<text>" --evidence <file, @citekey or DOI>` | keep a verified lesson in `ledgers/LESSONS.csv` |
 | `rosctl import-proposal FILE` | bring in your proposal (.docx, .pdf, .md, .txt): original kept read-only, report of found and missing sections; never overwrites your PROPOSAL.md |
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
@@ -343,7 +346,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 86 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 90 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -385,7 +388,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 174 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 188 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -445,9 +448,26 @@ Each pack has six files copied into `.ros/domain/`: `DOMAIN.md` (subfields, what
 vocabulary), `DATASETS.md`, `METHODS.md` (expected baselines), `PITFALLS.md`, `REPORTING.md` (reporting
 guidelines such as TRIPOD+AI, STROBE, PRISMA 2020), `JOURNALS.md` (no quartile claims: verify yourself).
 
-Included: **agriculture** (13 subfields from agronomy to agricultural economics and AI) and
-**software-engineering**. To add yours: copy `domains/_template/` to `domains/<your-field>/`, fill the six
-files with real, checkable information, and open a pull request.
+Coverage has three tiers, and every `rosctl status` and `rosctl gate` prints the project's tier:
+
+| Tier | What you get | Disciplines |
+|---|---|---|
+| A: deep pack | hand-checked methods, datasets, pitfalls, reporting, journals | **agriculture** (13 subfields), **software-engineering** |
+| B: registry | one row in `core/DISCIPLINES.csv`: reporting guidelines, main databases, typical design risks, a source URL | 96 disciplines (`rosctl domain list`) |
+| weak (project time) | `rosctl init --domain <id>` or `rosctl domain init <id>` builds a skeleton from the registry row; the literature gate blocks until METHODS, PITFALLS and REPORTING are filled and cite only references in `refs.bib` | every tier B discipline |
+
+Honest limits of the registry: guideline and database names are pointers written by the maintainers
+(INFERRED), not hand-checked per discipline. Only the source URLs were machine-checked
+(`python3 bin/check_discipline_urls.py` records the HTTP status and date per row; on 2026-11-28, 65 of 86
+distinct URLs answered 200–399 and 21 answered 403, which means the server is up but refuses automated
+clients). Confirm everything at the literature stage.
+
+Improving shared knowledge: `rosctl knowledge propose` records a proposal (target: a tier A pack file or the
+registry; core rules can never be targeted) only if its DOI/URL source resolves. The owner reviews it and runs
+`rosctl knowledge accept K0001` (human only), which applies it, bumps `knowledge/VERSION` and logs it in
+`knowledge/CHANGELOG.md`; `rosctl knowledge rollback K0001` restores the exact earlier bytes. Commit the result
+with git. To add a new deep pack: copy `domains/_template/` to `domains/<your-field>/`, fill the six files with
+real, checkable information, set its registry tier to A, and open a pull request.
 
 ## 18. Troubleshooting
 
@@ -475,8 +495,9 @@ re-computation, figures and drafting, and the helpers wrote the records. The rem
 research question, reading key papers, four approvals, arranging independent review and submitting.
 "Hours saved" against a manual baseline has not been measured yet.
 
-**Can I use it for my discipline?** Yes, the pipeline is discipline-agnostic. Use `--domain _template` and
-fill your own pack for the best guidance.
+**Can I use it for my discipline?** Yes, the pipeline is discipline-agnostic. Pick your discipline from
+`rosctl domain list`; if it has no deep pack, the project gets a weak skeleton and the literature gate makes the
+agent fill it from verified references.
 
 **Does it work offline?** The gates work offline. Searching, adding references, downloading and verifying
 need internet.
@@ -497,11 +518,12 @@ q1-research-os/
 │                 rosjournal.py (journal profile, export) · rosfig.py (figure headers) · gen_matrix_doc.py
 ├── core/         CONSTITUTION.md · Q1_RUBRIC.md · CONTROLS.csv · ERROR_CONTROLS.csv
 ├── skills/       q1-pipeline (+ stages intake…revision) · q1-proposal · q1-literature · q1-verify · q1-review · q1-write
-├── domains/      agriculture · software-engineering · _template
+├── domains/      agriculture · software-engineering · _template (deep packs; 96 disciplines in core/DISCIPLINES.csv)
+├── knowledge/    proposals, version and changelog for pack/registry updates (`rosctl knowledge`)
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        174 tests (incl. red-team and mutation-checked)
+├── tests/        188 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

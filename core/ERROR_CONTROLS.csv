@@ -11,10 +11,10 @@ error_id,category,error,controls,enforcement,residual_risk
 10,Literature,Fabricated quotations and page numbers,C08;C63,fail-closed gate,low
 11,Literature,Secondary citation presented as primary,H05;H10,mandatory human gate,medium
 12,Literature,False consensus,C09,fail-closed gate,medium
-13,Literature,Outdated information presented as current,C16;H02,fail-closed gate + human gate,medium
+13,Literature,Outdated information presented as current,C16;H02;C87,fail-closed gate + human gate,medium
 14,Literature,Preprint presented as peer-reviewed,C05,fail-closed gate,low
 15,Literature,One-sided literature (English/western/open access only),C18;H03,fail-closed gate + human gate,medium
-16,Literature,Broken DOIs and URLs,C01;C06,fail-closed gate,low
+16,Literature,Broken DOIs and URLs,C01;C06;C87,fail-closed gate,low
 17,Novelty,'No previous research' claims,C10;C17;C20;H02,fail-closed gate + human gate,medium
 18,Novelty,False research gap,C17;C20;H02;C67;C68;C85,fail-closed gate + human gate,medium
 19,Novelty,Old method under a new name,C16;H02;C68,fail-closed gate + human gate,high
@@ -74,11 +74,11 @@ error_id,category,error,controls,enforcement,residual_risk
 73,Submission,Fabricated journal facts,C50;H23,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
 75,Submission,Wrong AI-disclosure policy,C43;H23;H28,fail-closed gate + human gate,low
-76,Agent,Claiming everything was verified,C57,fail-closed gate,low
+76,Agent,Claiming everything was verified,C57;C88,fail-closed gate,low
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
-78,Agent,Not separating assumption from fact,C44;H11,fail-closed gate + human gate,high
-79,Agent,Forgetting earlier decisions in long sessions,C23;C57;C83,fail-closed gate,medium
-80,Agent,Silently changing scope or method,C23;C41;C59;C83;C84,fail-closed gate,low
+78,Agent,Not separating assumption from fact,C44;H11;C88,fail-closed gate + human gate,high
+79,Agent,Forgetting earlier decisions in long sessions,C23;C57;C83;C90,fail-closed gate,medium
+80,Agent,Silently changing scope or method,C23;C41;C59;C83;C84;C89,fail-closed gate,low
 81,Agent,Fabricated or misreported tool output,C19;C64;C65;C82,fail-closed gate,medium
 82,Agent,Pretending to follow the rules,C57;C53;C75;C82,fail-closed gate,low
 83,Reasoning,Accepting a false premise,C22;C81,fail-closed gate,medium
@@ -97,7 +97,7 @@ error_id,category,error,controls,enforcement,residual_risk
 96,Synthesis,Hedges lost through repeated summarising,C08;H14,fail-closed gate + human gate,high
 97,Synthesis,Ignoring the middle of long documents,C08;H01,fail-closed gate + human gate,high
 98,Synthesis,Treating truncated input as complete,C08;H01;C86,fail-closed gate + human gate,medium
-99,Agent behaviour,Modifying evaluation code or thresholds,C35;C23;C54,fail-closed gate,medium
+99,Agent behaviour,Modifying evaluation code or thresholds,C35;C23;C54;C89,fail-closed gate,medium
 100,Agent behaviour,Fallback to fake data when files are missing,C31,fail-closed gate,low
 101,Agent behaviour,Swallowing errors,C31,fail-closed gate,low
 102,Agent behaviour,Reading stale outputs,C30;C60;C83,fail-closed gate,low

@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # siblings load even w
 from rosbase import *  # noqa: E402,F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from rosproposal import *  # noqa: E402,F401,F403
 from roschecks import *  # noqa: E402,F401,F403
+from rosknow import *  # noqa: E402,F401,F403
 from rosstages import *  # noqa: E402,F401,F403
 from rosstages import _check_search_log  # noqa: E402,F401  (used by tests through rosctl)
 
@@ -81,9 +82,9 @@ def copy_extra_skills(source: str, dest: Path) -> None:
 def cmd_init(args: argparse.Namespace) -> int:
     target = Path(args.dir).resolve()
     domain_src = FRAMEWORK_ROOT / "domains" / args.domain
-    if not domain_src.is_dir():
-        avail = ", ".join(sorted(p.name for p in (FRAMEWORK_ROOT / "domains").iterdir() if p.is_dir()))
-        print(f"error: unknown domain '{args.domain}'. Available: {avail}")
+    registry = load_disciplines(FRAMEWORK_ROOT)
+    if not domain_src.is_dir() and args.domain not in registry:
+        print(unknown_discipline(FRAMEWORK_ROOT, args.domain))
         return 2
     if (target / STATE_FILE).exists():
         print(f"error: {target} is already a project")
@@ -107,7 +108,10 @@ def cmd_init(args: argparse.Namespace) -> int:
     constitution = read_text(FRAMEWORK_ROOT / "core/CONSTITUTION.md")
     for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         (target / name).write_text(constitution, encoding="utf-8")
-    shutil.copytree(domain_src, target / ".ros/domain", dirs_exist_ok=True)
+    if domain_src.is_dir():
+        shutil.copytree(domain_src, target / ".ros/domain", dirs_exist_ok=True)
+    else:
+        write_weak_pack(registry[args.domain], target / ".ros/domain")
     shutil.copytree(FRAMEWORK_ROOT / "core", target / ".ros/core", dirs_exist_ok=True)
     for skills_dir in (".claude/skills", ".agents/skills", ".agent/skills"):
         shutil.copytree(FRAMEWORK_ROOT / "skills", target / skills_dir, dirs_exist_ok=True)
@@ -117,7 +121,82 @@ def cmd_init(args: argparse.Namespace) -> int:
     if not git(["rev-parse", "--git-dir"], target):
         git(["init", "-q"], target)
     print(f"Created project at {target} (domain: {args.domain}; modes: {', '.join(modes)}).")
+    print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, {'domain': args.domain})]}")
     print("Next: write PROPOSAL.md (see docs/PROPOSAL_GUIDE.md), then `rosctl lint-proposal`.")
+    return 0
+
+
+def cmd_domain(args: argparse.Namespace) -> int:
+    """`domain list` shows the registry; `domain init <id>` installs a discipline pack into this project. [C88]"""
+    registry = load_disciplines(FRAMEWORK_ROOT)
+    if args.action == "list":
+        for row in registry.values():
+            flag = "" if url_resolved(row) else f"  [source URL: HTTP {row['url_status'] or 'not checked'}]"
+            print(f"  {row['tier']}  {row['id']:<26} {row['name']}{flag}")
+        print(f"{len(registry)} disciplines; tier A = deep pack, B = registry only (coverage: weak).")
+        return 0
+    if not args.discipline:
+        print("error: `rosctl domain init <discipline>` needs a discipline id")
+        return 2
+    if args.discipline not in registry:
+        print(unknown_discipline(FRAMEWORK_ROOT, args.discipline))
+        return 2
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    pack = root / ".ros/domain"
+    if not pack_is_blank(FRAMEWORK_ROOT, pack):
+        print(f"error: .ros/domain is not the blank template (domain: {state.get('domain')}); refusing to overwrite it. "
+              f"Move it away first if you really want to replace it.")
+        return 2
+    install_pack(FRAMEWORK_ROOT, registry[args.discipline], pack)
+    state["domain"] = args.discipline
+    save_state(root, state)
+    print(f"Installed domain pack '{args.discipline}'. Coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
+    return 0
+
+
+def cmd_knowledge(args: argparse.Namespace) -> int:
+    """Propose (agent or human), then accept or roll back (human only) a change to a pack or the registry. [C89]"""
+    if args.action == "list":
+        for p in list_proposals(FRAMEWORK_ROOT):
+            print(f"  {p['id']}  {p['status']:<11} {p['target']}  (source {p['source']})")
+        return 0
+    if args.action == "propose":
+        if not (args.target and args.text and args.source):
+            print("error: propose needs --target, --text and --source")
+            return 2
+        prop = propose_knowledge(FRAMEWORK_ROOT, args.target, args.text, args.source)
+        print(f"Recorded {prop['id']} (source HTTP {prop['source_status']}). Nothing changed yet: the owner reviews it "
+              f"and runs `rosctl knowledge accept {prop['id']}`.")
+        return 0
+    if not args.id:
+        print(f"error: `rosctl knowledge {args.action}` needs a proposal id (K0001)")
+        return 2
+    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+    if refusal:
+        print(f"REFUSED: {refusal}")
+        print("AI agents: STOP here, show the proposal to the owner, and ask them to run this command.")
+        return 3
+    fn = accept_knowledge if args.action == "accept" else rollback_knowledge
+    version = fn(FRAMEWORK_ROOT, args.id)
+    print(f"{args.action} {args.id}: knowledge version {version} (see knowledge/CHANGELOG.md; commit it with git).")
+    return 0
+
+
+def cmd_lesson(args: argparse.Namespace) -> int:
+    """Keep a project lesson only with checkable evidence. [C90]"""
+    root = find_root(Path.cwd())
+    if len(args.text.split()) < MIN_LESSON_WORDS:
+        print(f"error: a lesson needs >= {MIN_LESSON_WORDS} words")
+        return 2
+    err = lesson_evidence_error(root, args.evidence)
+    if err:
+        print(f"error: {err}")
+        return 2
+    lid = f"L{len(read_csv(root / LESSONS)) + 1}"
+    rosauto.append_row(root / LESSONS, LESSON_HEADER, {"id": lid, "date_utc": now_utc(), "lesson": args.text.strip(),
+                                                       "evidence": args.evidence})
+    print(f"Recorded lesson {lid}. To carry it into a domain pack for future projects, use `rosctl knowledge propose`.")
     return 0
 
 
@@ -224,6 +303,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     state = load_state(root)
     print(f"Project: {root}  domain={state.get('domain')}  modes={','.join(project_modes(state))}  "
           f"framework={state.get('framework_version')}")
+    print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
     stale = stale_stages(root, state)
     for pos, st in enumerate(STAGES):
         mark = ("STALE" if st in stale else "PASS ") if st in state.get("passed", {}) else "....."
@@ -337,6 +417,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
     rep = run_stage_checks(root, state, stage)
     if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
+    print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
     rep.print()
     if rep.ok:
         inputs = fingerprint(root, [stage])
@@ -1059,6 +1140,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_change)
     sub.add_parser("verify", help="check the STAGE_MANIFEST hash chain and that every approval matches it").set_defaults(
         fn=cmd_verify)
+    s = sub.add_parser("domain", help="discipline registry: `domain list`, `domain init <discipline>`")
+    s.add_argument("action", choices=["list", "init"])
+    s.add_argument("discipline", nargs="?")
+    s.set_defaults(fn=cmd_domain)
+    s = sub.add_parser("knowledge", help="propose / list; HUMAN ONLY: accept / rollback a pack or registry change")
+    s.add_argument("action", choices=["propose", "list", "accept", "rollback"])
+    s.add_argument("id", nargs="?", help="proposal id for accept/rollback (K0001)")
+    s.add_argument("--target", help="domains/<pack>/<FILE>.md or core/DISCIPLINES.csv")
+    s.add_argument("--text", help="text to append (or one CSV row for the registry)")
+    s.add_argument("--source", help="DOI or https URL that supports it (must resolve)")
+    s.set_defaults(fn=cmd_knowledge)
+    s = sub.add_parser("lesson", help="record a verified project lesson in ledgers/LESSONS.csv")
+    s.add_argument("text")
+    s.add_argument("--evidence", required=True, help="project file path, @citekey or DOI in refs.bib")
+    s.set_defaults(fn=cmd_lesson)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
     sub.add_parser("migrate", help="convert a v1 project (S0-S10) to the v2 named stages; backs up the state").set_defaults(
         fn=cmd_migrate)

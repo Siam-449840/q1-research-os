@@ -103,8 +103,10 @@ class TestInit(unittest.TestCase):
     def test_init_rejects_unknown_domain(self):
         with tempfile.TemporaryDirectory() as d:
             code, out = quiet(rosctl.main, ["init", str(Path(d) / "p"), "--domain", "astrology"])
+            self.assertFalse((Path(d) / "p").exists())
         self.assertEqual(code, 2)
-        self.assertIn("agriculture", out)
+        self.assertIn("unknown discipline 'astrology'", out)
+        self.assertIn("rosctl domain list", out)  # the 96-row registry is too long to print; point to it instead
 
 
 class TestInitLayout(ProjectCase):

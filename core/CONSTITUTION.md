@@ -45,6 +45,8 @@ untraceable or overclaimed.
     approval text on the owner's behalf. When a gate needs approval: stop and ask. Never edit
     `ledgers/STAGE_MANIFEST.jsonl`; when a requirement or input changes after a pass or approval, run
     `rosctl change --reason "..."` and redo the stages it names. Evidence of work is `rosctl verify`, not your summary.
+    `rosctl knowledge accept` and `rosctl knowledge rollback` are human-only too: propose shared-knowledge changes
+    with `rosctl knowledge propose` and stop. Never edit `domains/` or `core/DISCIPLINES.csv` directly.
 11. **Never act externally.** Never submit, email, post issues, contact authors, or upload anything.
     Draft it; the owner sends it.
 12. **No overclaiming.** "We found / in our sample / under these assumptions". Never claim "first"

@@ -22,10 +22,10 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 10 | Literature | Fabricated quotations and page numbers | C08, C63 | fail-closed gate | low |
 | 11 | Literature | Secondary citation presented as primary | H05, H10 | mandatory human gate | medium |
 | 12 | Literature | False consensus | C09 | fail-closed gate | medium |
-| 13 | Literature | Outdated information presented as current | C16, H02 | fail-closed gate + human gate | medium |
+| 13 | Literature | Outdated information presented as current | C16, H02, C87 | fail-closed gate + human gate | medium |
 | 14 | Literature | Preprint presented as peer-reviewed | C05 | fail-closed gate | low |
 | 15 | Literature | One-sided literature (English/western/open access only) | C18, H03 | fail-closed gate + human gate | medium |
-| 16 | Literature | Broken DOIs and URLs | C01, C06 | fail-closed gate | low |
+| 16 | Literature | Broken DOIs and URLs | C01, C06, C87 | fail-closed gate | low |
 | 17 | Novelty | 'No previous research' claims | C10, C17, C20, H02 | fail-closed gate + human gate | medium |
 | 18 | Novelty | False research gap | C17, C20, H02, C67, C68, C85 | fail-closed gate + human gate | medium |
 | 19 | Novelty | Old method under a new name | C16, H02, C68 | fail-closed gate + human gate | high |
@@ -85,11 +85,11 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 73 | Submission | Fabricated journal facts | C50, H23 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28 | fail-closed gate + human gate | low |
-| 76 | Agent | Claiming everything was verified | C57 | fail-closed gate | low |
+| 76 | Agent | Claiming everything was verified | C57, C88 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
-| 78 | Agent | Not separating assumption from fact | C44, H11 | fail-closed gate + human gate | high |
-| 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83 | fail-closed gate | medium |
-| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84 | fail-closed gate | low |
+| 78 | Agent | Not separating assumption from fact | C44, H11, C88 | fail-closed gate + human gate | high |
+| 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83, C90 | fail-closed gate | medium |
+| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
 | 82 | Agent | Pretending to follow the rules | C57, C53, C75, C82 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
@@ -108,7 +108,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 96 | Synthesis | Hedges lost through repeated summarising | C08, H14 | fail-closed gate + human gate | high |
 | 97 | Synthesis | Ignoring the middle of long documents | C08, H01 | fail-closed gate + human gate | high |
 | 98 | Synthesis | Treating truncated input as complete | C08, H01, C86 | fail-closed gate + human gate | medium |
-| 99 | Agent behaviour | Modifying evaluation code or thresholds | C35, C23, C54 | fail-closed gate | medium |
+| 99 | Agent behaviour | Modifying evaluation code or thresholds | C35, C23, C54, C89 | fail-closed gate | medium |
 | 100 | Agent behaviour | Fallback to fake data when files are missing | C31 | fail-closed gate | low |
 | 101 | Agent behaviour | Swallowing errors | C31 | fail-closed gate | low |
 | 102 | Agent behaviour | Reading stale outputs | C30, C60, C83 | fail-closed gate | low |
@@ -237,6 +237,10 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C84 | auto | intake | `proposal_paths` | PROPOSAL.md declares Method source (own | agent) and Data source (public | own | both). Own data needs collection, ownership and terms instead of a URL; an own method lives in protocol/OWNER_METHOD.md (an intake input, so any edit makes the approvals stale) and the frozen protocol must cite it |
 | C85 | auto | intake | `check_gap_grounded` | The proposal has a feasibility argument with >= 3 dated milestones and a risk register (likelihood, impact, mitigation, >= 3 risks); at the literature stage every work the proposal's gap cites must be in the verified refs.bib |
 | C86 | auto | intake | `cmd_import_proposal` | `rosctl import-proposal` converts .md/.txt/.docx/.pdf with a named converter, keeps the original read-only, never overwrites the owner's PROPOSAL.md and reports template coverage, lint result and the diff; a missing converter or a scanned PDF is refused |
+| C87 | auto | intake | `load_disciplines` | core/DISCIPLINES.csv lists ~80 disciplines (reporting guidelines, databases, design risks, source URL); a malformed registry stops rosctl; every source URL has its HTTP status and check date recorded (bin/check_discipline_urls.py) and `rosctl domain list` flags the ones that did not resolve |
+| C88 | auto | literature | `check_weak_pack` | Domain coverage (deep / weak / none) is shown by init, status and every gate. A registry-only (weak) pack is generated only from its registry row with every gap marked, is never installed over a filled pack, and blocks the literature gate until METHODS, PITFALLS and REPORTING are filled and cite only references in refs.bib |
+| C89 | auto | intake | `cmd_knowledge` | Shared knowledge (domain packs, the registry) changes only through `rosctl knowledge`: a proposal needs a resolving DOI/URL source and changes nothing; accept and rollback are human-only, versioned and logged; rollback restores the exact bytes and refuses if the file changed since; core rules can never be a target |
+| C90 | auto | intake | `cmd_lesson` | `rosctl lesson` keeps a project lesson in ledgers/LESSONS.csv only with checkable evidence: a file inside the project, or a @citekey or DOI in refs.bib |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |
