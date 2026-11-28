@@ -28,7 +28,7 @@ error_id,category,error,controls,enforcement,residual_risk
 27,Design,Missing controls or confounders,C24;H06;C91,fail-closed gate + human gate,medium
 28,Design,Fabricated protocol values,C39;H08,fail-closed gate + human gate,medium
 29,Design,Fabricated local facts,C39;H08,fail-closed gate + human gate,medium
-30,Design,Assuming equipment/software availability,H04,mandatory human gate,medium
+30,Design,Assuming equipment/software availability,H04;C98,mandatory human gate,medium
 31,Dataset,Fabricating data,C31;C30;C25;C64;C78,fail-closed gate,low
 32,Dataset,Non-existent dataset,C25;C26;C77,fail-closed gate,low
 33,Dataset,Misread units or codebook,C27,fail-closed gate,medium
@@ -103,7 +103,7 @@ error_id,category,error,controls,enforcement,residual_risk
 102,Agent behaviour,Reading stale outputs,C30;C60;C83,fail-closed gate,low
 103,Agent behaviour,Hidden analysis branches (forking paths),C29;C23;C59;H17,fail-closed gate + human gate,medium
 104,Agent behaviour,Overwriting raw data,C25;C54;C78,fail-closed gate,low
-105,Agent behaviour,Installing hallucinated packages (slopsquatting),C34;C54,fail-closed gate,low
+105,Agent behaviour,Installing hallucinated packages (slopsquatting),C34;C54;C98,fail-closed gate,low
 106,Agent behaviour,Excessive permissions,C54;C53,fail-closed gate,medium
 107,Agent behaviour,Prompt injection,C49,fail-closed gate,medium
 108,Agent behaviour,AI itself not reproducible,C43;H19,fail-closed gate + human gate,medium

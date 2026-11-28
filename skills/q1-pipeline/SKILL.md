@@ -82,7 +82,8 @@ rationale to `ledgers/DECISION_LOG.csv` whenever you choose between alternatives
 - Inside a stage, do not ask permission for routine work (searching, coding, running, drafting).
 - Always ask before anything in PROPOSAL.md §12, anything irreversible, any cost, any download larger
   than the limit in PROPOSAL.md §11, and at every human gate.
-- If the environment lacks a tool, run `rosctl doctor`, tell the owner the exact install command, and
+- If the environment lacks a tool, run `rosctl setup` (it installs nothing) and show the owner the plan, the
+  sizes and the account/key/paid list. Run `rosctl setup --install --yes` only after the owner agrees, and
   continue with whatever does not depend on it.
 
 ## Automation helpers (v1.3): use these instead of hand-writing ledger rows

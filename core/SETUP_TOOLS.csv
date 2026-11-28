@@ -1,0 +1,16 @@
+id,group,check,install,size_mb,size_basis,cost,login,verify,purpose,disciplines
+python3,core,python3,manual:https://www.python.org/downloads/ (3.9 or newer),,already needed to run rosctl,free,none,python3 --version,runs rosctl (standard library only),*
+git,core,git,manual:https://git-scm.com/downloads,,system tool,free,none,git --version,"version control: protocol freeze, provenance, approval commits",*
+uv,core,uv,manual:https://docs.astral.sh/uv/getting-started/installation/,,small single binary,free,none,uv --version,isolated environments for literature tools and analysis code,*
+pandoc,core,pandoc,brew:pandoc,279,"measured: Homebrew Cellar, macOS arm64, 2026-11-28",free,none,pandoc --version,export-docx (manuscript to Word),*
+poppler,core,pdftoppm,brew:poppler,34,"measured: Homebrew Cellar, macOS arm64, 2026-11-28 (its dependencies are extra)",free,none,pdftoppm -v,render (page images and page text),*
+paper-search,literature,paper-search,uv:paper-search-mcp,,unknown until installed (measured after install),free,none,paper-search --help,search 20+ literature sources,*
+pqa,literature,pqa,uv:paper-qa,,unknown until installed (measured after install),paid-api,api-key,pqa --help,"question answering over your PDFs; every question calls a paid LLM API (for example GEMINI_API_KEY)",*
+refchecker,literature,academic-refchecker,uv:academic-refchecker,,unknown until installed (measured after install),free,none,academic-refchecker --help,second reference checker,*
+bibvet,literature,bibvet,uv-lock:bibvet,,unknown until installed (measured after install),free,none,bibvet --help,BibTeX vetting (commit pinned in tools.lock),*
+zotero-mcp,literature,zotero-mcp,uv:zotero-mcp-server,,unknown until installed (measured after install),free,account,zotero-mcp --help,"Zotero bridge; needs the Zotero desktop app with its local API enabled",*
+libreoffice,large,soffice,cask:libreoffice,700,"estimate (INFERRED), not measured here",free,none,soffice --version,"render DOCX to PDF; optional: save the PDF from Word and use rosctl render --pdf",*
+zotero,service,,manual:https://www.zotero.org/download/,,desktop app,free,account,,"personal library; enable Settings > Advanced > local API, add Better BibTeX",*
+earth-engine,service,,manual:https://earthengine.google.com/,,cloud service,free,account,,"satellite data; free registration for research and non-commercial use",agriculture
+copernicus-cds,service,,manual:https://cds.climate.copernicus.eu/,,cloud service,free,api-key,,"ERA5 / AgERA5; key in ~/.cdsapirc, never in the project",agriculture
+github-token,service,,manual:https://github.com/settings/tokens,,token,free,api-key,,"repository mining beyond the anonymous API rate limit; keep it in your shell profile",software-engineering

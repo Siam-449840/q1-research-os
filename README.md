@@ -140,7 +140,8 @@ and an AI agent (Claude Code and/or Antigravity).
 git clone https://github.com/Siam-449840/q1-research-os.git
 cd q1-research-os
 ./install.sh          # puts `rosctl` on your PATH (~/.local/bin)
-rosctl doctor         # shows what is installed and how to install what is missing
+rosctl setup          # preflight + every tool with size, cost and login; installs nothing
+rosctl setup --install   # after you agree: installs the missing tools once, locks and verifies them
 ```
 
 If `rosctl` is "command not found", add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` (or `~/.bashrc`)
@@ -285,6 +286,7 @@ review with another (which is exactly what review needs).
 | `rosctl next` | current blockers grouped by the exact command that fixes them |
 | `rosctl gate [STAGE]` | run all checks up to that stage; record a pass or clear stale passes |
 | `rosctl doctor` | check installed tools |
+| `rosctl setup [--discipline D] [--include-large] [--install [--yes]] [--verify]` | preflight (OS, Python, RAM, disk), every tool with install method, size and how it is known, cost and login, and a separate list of what needs an account, a key or money; `--install` installs the missing tools after one confirmation (uv tools isolated), writes `~/.local/share/q1-research-os/SETUP_LOCK.json` and verifies each tool; `--verify` reports changes since the lock |
 | `rosctl migrate` | convert a project made with v1.x (stages S0–S10) to the named v2 stages; backs up the state |
 | `rosctl change [FILE ...] --reason "..."` | a requirement changed (new journal, new data, narrower question): finds what changed, resets only the affected stage and every later one, logs it in `ledgers/CHANGE_LOG.csv`, says where to redo from. The protocol freeze is kept |
 | `rosctl verify` | proof the OS was used: checks the hash chain of `ledgers/STAGE_MANIFEST.jsonl` and that every approval matches it |
@@ -355,7 +357,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 97 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 98 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -397,7 +399,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 225 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 235 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -525,7 +527,7 @@ q1-research-os/
 │                 rosproposal.py (proposal lint) · rosbase.py (constants, utilities) · rosqa.py (content checks)
 │                 rosrefs.py (references, packages) · rosstats.py (p-values) · rosauto.py (helpers)
 │                 rosjournal.py (journal profile, export) · rosfig.py (figure size, palette, fonts)
-│                 rosrender.py (page render) · rospacket.py (review packets) · gen_matrix_doc.py
+│                 rosrender.py (page render) · rospacket.py (review packets) · rossetup.py (setup) · gen_matrix_doc.py
 ├── core/         CONSTITUTION.md · Q1_RUBRIC.md · CONTROLS.csv · ERROR_CONTROLS.csv
 ├── skills/       q1-pipeline (+ stages intake…revision) · q1-proposal · q1-literature · q1-verify · q1-review · q1-write
 ├── domains/      agriculture · software-engineering · _template (deep packs; 96 disciplines in core/DISCIPLINES.csv)
@@ -533,7 +535,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        225 tests (incl. red-team and mutation-checked)
+├── tests/        235 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

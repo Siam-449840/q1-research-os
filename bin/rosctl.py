@@ -34,6 +34,7 @@ from rosknow import *  # noqa: E402,F401,F403
 from rosstages import *  # noqa: E402,F401,F403
 from rosstages import _check_search_log  # noqa: E402,F401  (used by tests through rosctl)
 from rospacket import *  # noqa: E402,F401,F403
+import rossetup  # noqa: E402
 
 
 # --------------------------------------------------------------------------- commands
@@ -1033,25 +1034,84 @@ def cmd_verify_refs(args: argparse.Namespace) -> int:
 def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"rosctl {VERSION}  python {sys.version.split()[0]}  framework {FRAMEWORK_ROOT}")
     ok = sys.version_info >= (3, 9)
-    tools = [
-        ("git", True, "https://git-scm.com/downloads"),
-        ("uv", True, "brew install uv  (or https://docs.astral.sh/uv/getting-started/installation/)"),
-        ("paper-search", False, "uv tool install paper-search-mcp"),
-        ("pqa", False, "uv tool install paper-qa"),
-        ("academic-refchecker", False, "uv tool install academic-refchecker"),
-        ("bibvet", False, "uv tool install git+https://github.com/dipta007/bibvet"),
-        ("zotero-mcp", False, "uv tool install zotero-mcp-server"),
-        ("pandoc", False, "brew install pandoc  (or https://pandoc.org/installing.html); needed by export-docx"),
-        ("pdftoppm", False, "brew install poppler; needed by render (page images and page text)"),
-        ("soffice", False, "brew install --cask libreoffice (~700 MB); optional: without it, save the DOCX as PDF "
-                           "in Word and use `rosctl render --pdf`"),
-    ]
-    for name, required, hint in tools:
-        found = shutil.which(name)
+    for r in rossetup.load_tools(FRAMEWORK_ROOT):  # same registry as `rosctl setup`
+        if not r["check"]:
+            continue
+        found, required = shutil.which(r["check"]), r["group"] == "core"
         tag = "ok" if found else ("MISSING (required)" if required else "missing (optional)")
-        print(f"  {name:<20} {tag:<20} {found or hint}")
+        print(f"  {r['check']:<20} {tag:<20} {found or r['install'].partition(':')[2] + '; ' + r['purpose']}")
         ok = ok and (bool(found) or not required)
+    print("Full plan with sizes, cost and login: `rosctl setup`.")
     return 0 if ok else 1
+
+
+def _setup_plan(tools: List[Dict[str, str]], absent: List[Dict[str, str]]) -> None:
+    print("Tools (size in MB; how the size is known; cost; login):")
+    for r in tools:
+        status = "missing" if r in absent else ("service" if not r["check"] else "ok")
+        size = f"{r['size_mb']} MB" if r["size_mb"] else "size ?"
+        print(f"  {status:<8} {r['id']:<15} {r['group']:<10} {r['install']:<40} {size:<8} ({r['size_basis']}) "
+              f"cost={r['cost']} login={r['login']}")
+    owner = rossetup.needs_owner(tools)
+    print(f"Needs an account, a key or money: you set these up yourself ({len(owner)}):")
+    for r in owner:
+        print(f"  - {r['id']}: {r['login']}, {r['cost']}. {r['purpose']} -> {r['install'].partition(':')[2]}")
+
+
+def _setup_confirmed(args: argparse.Namespace, todo: List[Dict[str, str]]) -> bool:
+    if args.yes:
+        return True
+    if not sys.stdin.isatty():
+        print("REFUSED: installing needs the owner's permission. AI agents: show this plan to the owner and run "
+              "`rosctl setup --install --yes` only after they agree.")
+        return False
+    names = ", ".join(r["id"] for r in todo)
+    return input(f"Install {names}? Type 'install' to proceed: ").strip().lower() == "install"
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    """Preflight, the tool plan, one permission, install (uv tools isolated), lock and verify. [C98]"""
+    which, run = rossetup.find_tool, rossetup.run_cmd
+    pre = rossetup.preflight(which, run)
+    print(f"Preflight: {pre['os']}; Python {pre['python']}{'' if pre['python_ok'] else ' (need >= 3.9)'}; "
+          f"RAM {pre['ram_gb'] or '?'} GB; free disk {pre['disk_free_gb']} GB; "
+          f"Homebrew {'yes' if pre['brew'] else 'no'}; uv {'yes' if pre['uv'] else 'no'}")
+    if pre["disk_free_gb"] < rossetup.MIN_FREE_GB:
+        print(f"  warning: less than {rossetup.MIN_FREE_GB} GB free; datasets, PDFs and environments need room")
+    tools = rossetup.select_tools(rossetup.load_tools(FRAMEWORK_ROOT), args.discipline or "", args.include_large)
+    absent = rossetup.missing(tools, which)
+    _setup_plan(tools, absent)
+    todo = absent  # services have no check, so they are never "missing"
+    known = sum(int(r["size_mb"]) for r in todo if r["size_mb"])
+    print(f"To install: {len(todo)} tool(s), {known} MB known" + (" plus sizes not known in advance" if any(
+        not r["size_mb"] for r in todo) else "") + ".")
+    if args.install:
+        if todo and not _setup_confirmed(args, todo):
+            print("Nothing was installed.")
+            return 3
+        for tid, msg in rossetup.install_tools(todo, FRAMEWORK_ROOT, which, run):
+            print(f"  install {tid}: {msg}")
+    elif not args.verify:
+        print("Nothing was installed. Install with `rosctl setup --install`; check with `rosctl setup --verify`.")
+        return 0 if not [r for r in absent if r["group"] == "core"] else 1
+    return _setup_verify(tools, args.install, which, run)
+
+
+def _setup_verify(tools: List[Dict[str, str]], write: bool, which, run) -> int:
+    results = rossetup.verify_tools(tools, which, run)
+    for res in results:
+        if res["ok"]:
+            res["size_mb"] = rossetup.installed_size_mb(next(r for r in tools if r["id"] == res["id"]), run)
+        print(f"  verify {res['id']:<15} {'OK  ' if res['ok'] else 'FAIL'} {res['version']}  {res['path']}")
+    lock_dir = rossetup.data_dir()
+    for msg in rossetup.lock_drift(rossetup.read_lock(lock_dir), results):
+        print(f"  changed since lock: {msg}")
+    if write:
+        print(f"Locked {sum(r['ok'] for r in results)} tool(s) in {rossetup.write_lock(lock_dir, results, rossetup.preflight(which, run))}")
+    failed_core = [r["id"] for r in results if r["group"] == "core" and not r["ok"]]
+    if failed_core:
+        print(f"BLOCKED: core tool(s) not working: {', '.join(failed_core)}")
+    return 1 if failed_core else 0
 
 
 def cmd_render(args: argparse.Namespace) -> int:
@@ -1282,6 +1342,13 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
     s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
     s.set_defaults(fn=cmd_export_docx)
+    s = sub.add_parser("setup", help="preflight, tool plan (size, cost, login), one-permission install, lock, verify")
+    s.add_argument("--discipline", help="also list services this discipline needs (e.g. agriculture)")
+    s.add_argument("--include-large", action="store_true", help="include LibreOffice (large) in the plan")
+    s.add_argument("--install", action="store_true", help="install the missing tools after one confirmation")
+    s.add_argument("--yes", action="store_true", help="the owner already agreed to this install plan")
+    s.add_argument("--verify", action="store_true", help="verify installed tools against the setup lock")
+    s.set_defaults(fn=cmd_setup)
     s = sub.add_parser("packet", help="write review/PACKET_<stage>.md for the owner before an approval")
     s.add_argument("stage")
     s.set_defaults(fn=cmd_packet)

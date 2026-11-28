@@ -85,4 +85,4 @@ if [ "${GLOBAL_SKILLS}" = 1 ]; then
   done
 fi
 
-say "Done. Verify with:  rosctl doctor   then   rosctl init ~/research/my-paper --domain agriculture"
+say "Done. Next:  rosctl setup  (tool plan; --install to install after you agree)   then   rosctl init ~/research/my-paper --domain agriculture"
