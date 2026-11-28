@@ -20,7 +20,8 @@ repeat:
   5. rosctl next                           # blockers grouped by the command that fixes them
      rosctl gate                           # machine check
        FAIL  -> fix blockers, re-run (max 3 tries per blocker, then ask the owner)
-       NEEDS APPROVAL -> write the checkpoint, STOP, ask the owner to run `rosctl approve <STAGE>`
+       NEEDS APPROVAL -> `rosctl packet <STAGE>`, fill nothing in it, write the checkpoint, STOP, and ask the
+                         owner to read review/PACKET_<STAGE>.md and run `rosctl approve <STAGE>`
        PASS  -> write the checkpoint, continue with the next stage
 until stage == DONE or the owner says stop
 ```
@@ -103,3 +104,15 @@ Helpers refuse instead of guessing: a failed request logs nothing, an unresolvab
 raw files are never overwritten, and numbers with several candidate cells or < 3 significant digits are
 left for you to decide (`CHOOSE`). A number with no matching cell (`MISSING`) means it is mistyped or
 fabricated: fix the text, never the ledger.
+
+## Human review packets and checklist overrides (v2 P6)
+
+- Before every approval run `rosctl packet <stage>`. It writes `review/PACKET_<stage>.md`: the decision, the gate
+  evidence and the files it judges, open risks (gate warnings, HYPOTHESIS/UNKNOWN gaps, unresolved issues), the
+  questions a journal reviewer is likely to ask with an answer template, the checklist and every override, in English
+  and Bangla. `rosctl approve` refuses while the packet is missing or out of date [C97]. The answers are the owner's:
+  do not fill them in.
+- `rosctl checklist add <stage> --text "<what the owner personally verified>"` adds a project item (anyone may add).
+  Removing an item is owner-only: `rosctl checklist remove <id> --reason "<>= 8 words>"`. Every override is logged in
+  the hash-chained manifest and shown in every packet and in `rosctl status` [C95]. Never edit
+  `ledgers/CHECKLIST_OVERRIDES.csv` by hand: a hand-edited row changes nothing and blocks every gate.

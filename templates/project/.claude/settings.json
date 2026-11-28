@@ -7,9 +7,11 @@
       "Edit(/ledgers/RUN_LOG.csv)",
       "Edit(/ledgers/REFERENCE_VERIFICATION.csv)",
       "Edit(/ledgers/DEPENDENCY_VERIFICATION.csv)",
+      "Edit(/ledgers/CHECKLIST_OVERRIDES.csv)",
       "Bash(rosctl approve *)",
       "Bash(rosctl relock-tests *)",
       "Bash(rosctl ack-injection *)",
+      "Bash(rosctl checklist remove *)",
       "Bash(git push --force *)",
       "Bash(git push -f *)",
       "Bash(rm -rf *)"

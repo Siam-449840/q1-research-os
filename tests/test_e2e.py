@@ -123,6 +123,10 @@ class TestEndToEnd(ProjectCase):
         code, out = self.gate(stage)
         self.assertEqual(code, 1)
         self.assertIn(f"rosctl approve {stage}", out)
+        code, out = quiet(rosctl.main, ["packet", stage])  # the owner reads the packet before approving [C97]
+        self.assertEqual(code, 0, out)
+        self.assertEqual(rosctl.packet_refusal(self.proj, stage), "")
+        self.assertIn("**PASS**", (self.proj / f"review/PACKET_{stage}.md").read_text())
         rosctl.record_approval(self.proj, rosctl.load_state(self.proj), stage, "e2e",
                                checklist=rosctl.human_controls(self.proj, stage))
         self.assert_gate(stage)
