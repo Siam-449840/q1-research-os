@@ -1,0 +1,269 @@
+"""Constants, Report, file/state utilities and sibling modules of rosctl. Split from rosctl.py in v2 P0 without behaviour change."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import struct
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+VERSION = "1.6.0"
+FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
+
+import rosauto  # noqa: E402  (sibling stdlib-only modules)
+import rosfig  # noqa: E402
+import rosjournal  # noqa: E402
+import rosqa  # noqa: E402
+import rosrefs  # noqa: E402
+import rosstats  # noqa: E402
+
+REVIEW_ROLES = ["editor", "methods", "domain", "reproducibility"]
+MIN_LIMITATION_WORDS = 120
+OUTPUT_MANIFEST = Path("ledgers/OUTPUT_MANIFEST.jsonl")
+OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature/text"]
+# written by independent re-computation scripts, so a typed audit row cannot pass [E40,E42]
+OUTPUT_FILES = ["ledgers/RECOMPUTATION_AUDIT.csv"]
+METRIC_RE = re.compile(r"\b(R2|R²|r-squared|accuracy|RMSE|MAE|AUC|F1|precision|recall|MAPE|NSE|kappa)\b", re.I)
+TRAIN_RE = re.compile(r"\btrain(ing)?\b(?!ed)", re.I)
+GUIDE_GLOB = "GUIDE_FOR_AUTHORS.*"
+CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)",
+                        "Edit(/ledgers/RUN_LOG.csv)", "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
+                        "Bash(rosctl ack-injection *)"]
+MIN_REVIEW_WORDS = 150
+SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
+AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
+AGENT_PROCESS_NAMES = {"claude", "codex", "gemini", "agy", "antigravity", "cursor-agent", "aider"}
+STATE_FILE = Path(".ros/state.json")
+STAGES = ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10"]
+STAGE_NAMES = {
+    "S0": "Proposal intake & lint",
+    "S1": "Literature, positioning & novelty",
+    "S2": "Protocol & pre-registration freeze",
+    "S3": "Data acquisition & provenance",
+    "S4": "Analysis pipeline (tested, logged)",
+    "S5": "Independent re-computation",
+    "S6": "Figures & tables",
+    "S7": "Evidence-bound manuscript",
+    "S8": "Adversarial Q1 review",
+    "S9": "Submission package",
+    "S10": "Revision & rebuttal",
+}
+APPROVAL_STAGES = {"S1", "S2", "S8", "S9"}
+RUBRIC_DIMENSIONS = [
+    "significance", "novelty", "positioning", "design_validity",
+    "external_validity", "statistical_rigor", "baselines", "robustness",
+    "reproducibility", "reporting_standards", "clarity", "figures",
+    "limitations_honesty", "implications", "journal_fit",
+]
+MIN_RUBRIC_SCORE = 4
+MIN_SEARCH_ROWS = 10
+MIN_SEARCH_SOURCES = 3
+MIN_CLOSEST_WORK = 10
+MIN_VERDICT_WORDS = 150
+MAX_ABSTRACT_WORDS = 300
+SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
+PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|<(?!https?:)[A-Za-z][^<>\n]{1,200}>")
+NUMBER_RE = re.compile(r"(?<![\w.@/])(?:(?<=[\s(=:,])[-−])?\d[\d,]*(?:\.\d+)?%?(?![\w/]|\.\d)")
+LEADING_DOT_RE = re.compile(r"(?<![\w.])\.\d+%?(?![\w/]|\.\d)")  # APA style: r = .85, p < .001
+INEQ_RE = re.compile(r"^\s*([<>≤≥])\s*(.*)$")
+CODE_SPAN_NUMBER_RE = re.compile(r"`\s*[<>≤≥=]?\s*[-−]?(?:\d*\.\d+%?|\d+%)\s*`")  # a result hidden in a code span
+AUTHOR_YEAR_RE = re.compile(r"\(\s*[A-Z][\w'’\-]+(?:\s+(?:et al\.?|and|&)\s*[A-Z]?[\w'’\-]*)?,?\s+(?:19|20)\d{2}[a-z]?\s*[;)]"
+                            r"|\b[A-Z][\w'’\-]+\s+et al\.?\s*\((?:19|20)\d{2}[a-z]?\)")
+LATEX_CITE_RE = re.compile(r"\\(?:cite|citep|citet|parencite|textcite|autocite)\*?\s*(?:\[[^\]]*\])?\s*\{")
+NUMERIC_CITE_RE = re.compile(r"(?<![\w\]])\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\](?!\()")
+UNCHECKED_SOURCES = (".tex", ".docx", ".doc", ".rtf", ".odt")
+CITE_RE = re.compile(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)")
+BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@\w+\s*\{|\Z)", re.S)
+REF_STRIP_RE = re.compile(
+    r"\b(?:Fig(?:ure)?s?|Tables?|Sections?|Eqs?|Equations?|Appendix|Supplementary|Algorithm|Step|Stage|RQ|H|S)\.?\s*[A-Z]?\d+(?:\.\d+)*[a-z]?",
+    re.I,
+)
+
+PROPOSAL_SECTIONS = [
+    ("metadata", "Metadata", 25),
+    ("contribution", "Contribution", 15),
+    ("problem", "Problem", 60),
+    ("gap", "Gap", 60),
+    ("research questions", "Research Questions", 60),
+    ("data", "Data", 40),
+    ("methods", "Methods", 80),
+    ("expected results", "Expected Results", 40),
+    ("threats", "Threats", 30),
+    ("ethics", "Ethics", 15),
+    ("definition of done", "Definition of Done", 20),
+    ("constraints", "Constraints", 15),
+    ("owner", "Decisions Reserved for the Owner", 10),
+]
+PROTOCOL_SECTIONS = [
+    "research questions", "hypotheses", "data", "variables", "primary analysis",
+    "validation", "robustness", "multiple", "stopping", "success criteria", "deviations",
+]
+MANUSCRIPT_SECTIONS = [
+    "abstract", "introduction", "method", "results", "discussion", "limitation",
+    "conclusion", "data availability", "code availability", "generative ai",
+]
+HYPE_WORDS = ["groundbreaking", "revolutionary", "paradigm shift", "first ever", "unprecedented", "game-changing"]
+
+
+# --------------------------------------------------------------------------- utils
+
+class Report:
+    """Collects blockers (fail the gate) and warnings (do not)."""
+
+    def __init__(self, title: str) -> None:
+        self.title = title
+        self.blockers: List[str] = []
+        self.warnings: List[str] = []
+
+    def block(self, msg: str) -> None:
+        self.blockers.append(msg)
+
+    def warn(self, msg: str) -> None:
+        self.warnings.append(msg)
+
+    @property
+    def ok(self) -> bool:
+        return not self.blockers
+
+    def extend(self, other: "Report") -> None:
+        self.blockers += [f"[{other.title}] {m}" for m in other.blockers]
+        self.warnings += [f"[{other.title}] {m}" for m in other.warnings]
+
+    def print(self) -> None:
+        mark = "PASS" if self.ok else "FAIL"
+        print(f"== {self.title}: {mark} ({len(self.blockers)} blockers, {len(self.warnings)} warnings)")
+        for m in self.blockers:
+            print(f"  [BLOCKER] {m}")
+        for m in self.warnings:
+            print(f"  [warning] {m}")
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def read_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def read_csv(path: Path) -> List[Dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open(newline="", encoding="utf-8") as fh:
+        return [{k.strip(): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(fh)]
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def git(args: List[str], cwd: Path) -> str:
+    try:
+        out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def git_commit(root: Path) -> str:
+    head = git(["rev-parse", "--short", "HEAD"], root) or "nogit"
+    dirty = git(["status", "--porcelain"], root)
+    return head + ("+dirty" if dirty else "")
+
+
+def strip_code(text: str) -> str:
+    keep_lines = lambda m: "\n" * m.group(0).count("\n")  # noqa: E731  line numbers must stay valid
+    text = re.sub(r"```.*?```", keep_lines, text, flags=re.S)
+    text = re.sub(r"<!--.*?-->", keep_lines, text, flags=re.S)
+    return re.sub(r"`[^`\n]*`", "", text)
+
+
+def split_sections(text: str, level: int = 2) -> Dict[str, str]:
+    """Map lower-cased heading text -> body for headings of exactly `level` #'s."""
+    pattern = re.compile(rf"^{'#' * level}\s+(.+?)\s*$", re.M)
+    hits = list(pattern.finditer(text))
+    out: Dict[str, str] = {}
+    for i, m in enumerate(hits):
+        end = hits[i + 1].start() if i + 1 < len(hits) else len(text)
+        out[m.group(1).strip().lower()] = text[m.end():end]
+    return out
+
+
+def find_section(sections: Dict[str, str], key: str) -> Optional[str]:
+    for heading, body in sections.items():
+        if re.search(rf"\b{re.escape(key)}\b", heading):
+            return body
+    return None
+
+
+def words(text: str) -> int:
+    return len(re.findall(r"\w+", strip_code(text)))
+
+
+def placeholders(text: str) -> List[str]:
+    return sorted({m.group(0) for m in PLACEHOLDER_RE.finditer(strip_code(text))})
+
+
+def split_ineq(token: str) -> Tuple[str, str]:
+    """'<.001' -> ('<', '.001'); '0.85' -> ('', '0.85')."""
+    m = INEQ_RE.match(token)
+    return (m.group(1), m.group(2)) if m else ("", token.strip())
+
+
+def to_float(token: str) -> Optional[float]:
+    t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def decimals(token: str) -> int:
+    t = split_ineq(token)[1].rstrip("%")
+    return len(t.split(".")[1]) if "." in t else 0
+
+
+# --------------------------------------------------------------------------- state
+
+def load_state(root: Path) -> dict:
+    path = root / STATE_FILE
+    if not path.exists():
+        raise SystemExit(f"error: {path} not found. Run `rosctl init <dir>` or cd into a project.")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save_state(root: Path, state: dict) -> None:
+    path = root / STATE_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def protocol_core(root: Path) -> str:
+    """Protocol text above '## Deviations' - the frozen part."""
+    text = read_text(root / "protocol/PROTOCOL.md")
+    m = re.search(r"^##\s+.*deviation", text, flags=re.I | re.M)
+    return text[: m.start()] if m else text
+
+
+def protocol_hash(root: Path) -> str:
+    return hashlib.sha256(protocol_core(root).encode("utf-8")).hexdigest()
+
+

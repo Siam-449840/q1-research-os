@@ -281,7 +281,10 @@ def check_schema(root: Path) -> Findings:
     blockers: List[str] = []
     warnings: List[str] = []
     path = root / "data/SCHEMA.csv"
-    rows = list(csv.DictReader(path.open(encoding="utf-8"))) if path.exists() else []
+    rows: List[Dict[str, str]] = []
+    if path.exists():
+        with path.open(encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
     if not rows:
         return [f"data/SCHEMA.csv missing or empty: declare type, unit, range and date format per analysed column [E33,E110,E111]"], []
     by_file: Dict[str, List[Dict[str, str]]] = {}

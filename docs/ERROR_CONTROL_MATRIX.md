@@ -40,13 +40,13 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 58, mandatory 
 | 28 | Design | Fabricated protocol values | C39, H08 | fail-closed gate + human gate | medium |
 | 29 | Design | Fabricated local facts | C39, H08 | fail-closed gate + human gate | medium |
 | 30 | Design | Assuming equipment/software availability | H04 | mandatory human gate | medium |
-| 31 | Dataset | Fabricating data | C31, C30, C25, C64 | fail-closed gate | low |
-| 32 | Dataset | Non-existent dataset | C25, C26 | fail-closed gate | low |
+| 31 | Dataset | Fabricating data | C31, C30, C25, C64, C78 | fail-closed gate | low |
+| 32 | Dataset | Non-existent dataset | C25, C26, C77 | fail-closed gate | low |
 | 33 | Dataset | Misread units or codebook | C27 | fail-closed gate | medium |
 | 34 | Dataset | Silent data cleaning | C58, H13 | fail-closed gate + human gate | medium |
 | 35 | Dataset | Data leakage | C36, C24 | fail-closed gate | medium |
 | 36 | Dataset | Assuming representativeness | H11 | mandatory human gate | high |
-| 37 | Dataset | Ignoring license and privacy | C26, C28, H22 | fail-closed gate + human gate | medium |
+| 37 | Dataset | Ignoring license and privacy | C26, C28, H22, C77 | fail-closed gate + human gate | medium |
 | 38 | Statistics | Mental arithmetic instead of code | C39, C29, C65 | fail-closed gate | low |
 | 39 | Statistics | Text numbers differ from code output | C39, C60, C61, C66 | fail-closed gate | low |
 | 40 | Statistics | Unchecked test assumptions | C24, H09 | fail-closed gate + human gate | medium |
@@ -113,7 +113,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 58, mandatory 
 | 101 | Agent behaviour | Swallowing errors | C31 | fail-closed gate | low |
 | 102 | Agent behaviour | Reading stale outputs | C30, C60 | fail-closed gate | low |
 | 103 | Agent behaviour | Hidden analysis branches (forking paths) | C29, C23, C59, H17 | fail-closed gate + human gate | medium |
-| 104 | Agent behaviour | Overwriting raw data | C25, C54 | fail-closed gate | low |
+| 104 | Agent behaviour | Overwriting raw data | C25, C54, C78 | fail-closed gate | low |
 | 105 | Agent behaviour | Installing hallucinated packages (slopsquatting) | C34, C54 | fail-closed gate | low |
 | 106 | Agent behaviour | Excessive permissions | C54, C53 | fail-closed gate | medium |
 | 107 | Agent behaviour | Prompt injection | C49 | fail-closed gate | medium |
@@ -133,9 +133,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 58, mandatory 
 | 121 | Statistics traps | Survey analysis errors | C24, H18 | fail-closed gate + human gate | medium |
 | 122 | Statistics traps | Fabricated qualitative themes and quotes | C48 | fail-closed gate | low |
 | 123 | Domain | GitHub mining without bot/fork/duplicate filtering | C24, H18 | fail-closed gate + human gate | medium |
-| 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22 | fail-closed gate + human gate | medium |
+| 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22, C77 | fail-closed gate + human gate | medium |
 | 125 | Domain | Subtle equation errors | H15 | mandatory human gate | high |
-| 126 | Domain | Misleading figures | C45, H12 | fail-closed gate + human gate | medium |
+| 126 | Domain | Misleading figures | C45, H12, C79 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52 | fail-closed gate | low |
 | 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
@@ -227,6 +227,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 58, mandatory 
 | C74 | auto | S7 | `check_style` | No chatbot residue, model knowledge-limit text or staged run-ups; stock LLM phrasing above 4 per 1,000 words blocks (science-adapted humanizer patterns; scientific conventions exempt) |
 | C75 | auto | S7 | `check_style` | No truncated output: 'omitted for brevity', 'rest unchanged', ellipsis-only lines and similar markers block |
 | C76 | auto | S9 | `cmd_export_docx` | Word export is built only from the checked Markdown, refuses a failed S7 gate unless marked DRAFT, and strips internal [Source:] bindings |
+| C77 | auto | S3 | `cmd_add_data` | Own or restricted data is accepted without a URL but needs origin, a source reference, terms of use, an ethics statement and (own data) a >= 150-word COLLECTION_PROTOCOL.md; public data still needs its URL |
+| C78 | auto | S3 | `stage_s3` | A dataset folder is hashed over every file (path + content); a changed, added or removed file fails the gate |
+| C79 | auto | S6 | `stage_s6` | Raster figure resolution is measured from the PNG/JPEG/TIFF header (>= 300 dpi) and must match the manifest |
 | H01 | human | S1 | `rosctl approve S1` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | S1 | `rosctl approve S1` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |
 | H03 | human | S1 | `rosctl approve S1` | Regional, grey and non-English sources relevant to the setting (national institutes, theses, reports) were searched. |

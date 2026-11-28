@@ -1,0 +1,645 @@
+"""Content checks: numbers, citations, statistics, language, code, outputs, review. Split from rosctl.py in v2 P0 without behaviour change."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import struct
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Tuple
+
+from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+# --------------------------------------------------------------------------- manuscript checks
+
+def manuscript_files(root: Path) -> List[Path]:
+    d = root / "manuscript"
+    return sorted(p for p in d.glob("*.md") if not p.name.startswith("_")) if d.exists() else []
+
+
+def body_without_references(text: str) -> str:
+    m = re.search(r"^#{1,3}\s+references\b.*$", text, flags=re.I | re.M)
+    return text[: m.start()] if m else text
+
+
+def manuscript_numbers(text: str) -> List[Tuple[int, str]]:
+    """(line_no, token) for every number that needs provenance."""
+    out: List[Tuple[int, str]] = []
+    clean = strip_code(body_without_references(text))
+    for ln, line in enumerate(clean.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        line = re.sub(r"\[@[^\]]*\]|\[Source:[^\]]*\]|\]\([^)]*\)|https?://\S+", " ", line)
+        line = REF_STRIP_RE.sub(" ", line)
+        found = sorted(list(NUMBER_RE.finditer(line)) + list(LEADING_DOT_RE.finditer(line)), key=lambda m: m.start())
+        for m in found:
+            tok = m.group(0)
+            val = to_float(tok)
+            if val is None:
+                continue
+            before = line[: m.start()]
+            is_int = "." not in tok and not tok.endswith("%")
+            is_count = bool(re.search(r"\b[nN]\s*=\s*$", before))  # "n = 2045" is a sample size, not a year
+            if is_int and not is_count and (abs(val) <= SKIP_INT_MAX or 1900 <= val <= 2100):
+                continue
+            op = re.search(r"([<>≤≥])\s*$", before)
+            out.append((ln, (op.group(1) if op else "") + tok))
+    return out
+
+
+def number_matches(token: str, value: str) -> bool:
+    (op_a, ta), (op_b, tb) = split_ineq(token), split_ineq(value)
+    a, b = to_float(ta), to_float(tb)
+    if a is None or b is None or op_a != op_b:
+        return False
+    return abs(a - b) <= 1e-12 or ta.replace(",", "") == tb.replace(",", "")
+
+
+def resolve_locator(path: Path, locator: str) -> Optional[str]:
+    """Return the exact text a locator points to, or None if it does not resolve uniquely.
+
+    Locators: `line:N` (any text file) · `$.key.0.key` (JSON) · `column` (CSV with one data row) ·
+    `keycol=keyval:column` (CSV row selected by a key).
+    """
+    loc = locator.strip()
+    m = re.fullmatch(r"line:(\d+)", loc)
+    if m:
+        lines = read_text(path).splitlines()
+        n = int(m.group(1))
+        return lines[n - 1] if 1 <= n <= len(lines) else None
+    if loc.startswith("$.") and path.suffix.lower() == ".json":
+        node = json.loads(read_text(path))
+        for part in loc[2:].split("."):
+            try:
+                node = node[int(part)] if isinstance(node, list) else node[part]
+            except (KeyError, IndexError, ValueError, TypeError):
+                return None
+        return None if isinstance(node, (dict, list)) else str(node)
+    if path.suffix.lower() in {".csv", ".tsv"}:
+        return _csv_cell(path, loc)
+    return None
+
+
+def _csv_cell(path: Path, loc: str) -> Optional[str]:
+    delim = "\t" if path.suffix.lower() == ".tsv" else ","
+    with path.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh, delimiter=delim))
+    key, _, col = loc.rpartition(":")
+    if key:
+        kcol, _, kval = key.partition("=")
+        rows = [r for r in rows if (r.get(kcol) or "").strip() == kval.strip()]
+    if len(rows) != 1 or col not in rows[0]:
+        return None
+    return rows[0][col]
+
+
+def value_matches_cell(value: str, cell: str) -> bool:
+    """Manuscript value must be a correct rounding of a number in the located cell/line; '<.001' must hold for it."""
+    op, value = split_ineq(value)
+    target = to_float(value)
+    if target is None:
+        return False
+    if op:
+        holds = {"<": lambda x: x < target, "≤": lambda x: x <= target, ">": lambda x: x > target, "≥": lambda x: x >= target}[op]
+        whole = to_float(cell.strip())
+        return any(holds(x) for x in ([whole] if whole is not None else [to_float(t) for t in NUMBER_RE.findall(cell)]) if x is not None)
+    tol = 0.5 * 10 ** (-decimals(value)) + 1e-9
+    whole = to_float(cell.strip())
+    for tok in ([cell.strip()] if whole is not None else NUMBER_RE.findall(cell)):
+        x = to_float(tok)
+        if x is not None and (abs(x - target) <= tol or (value.endswith("%") and abs(x * 100 - target) <= tol)):
+            return True
+    return False
+
+
+def _check_provenance_row(root: Path, i: int, row: Dict[str, str], rep: Report) -> None:
+    f = root / row.get("results_file", "")
+    if not row.get("results_file") or not f.is_file():
+        rep.block(f"NUMBER_PROVENANCE row {i}: results_file '{row.get('results_file')}' not found")
+        return
+    cell = resolve_locator(f, row.get("locator", ""))
+    if cell is None:
+        rep.block(f"NUMBER_PROVENANCE row {i}: locator {row.get('locator')!r} does not resolve uniquely in "
+                  f"{row['results_file']} (use line:N, $.json.path, column, or keycol=keyval:column)")
+    elif not value_matches_cell(row.get("value", ""), cell):
+        rep.block(f"NUMBER_PROVENANCE row {i}: value {row.get('value')!r} is not a correct rounding of "
+                  f"{cell.strip()!r} at {row['results_file']} [{row.get('locator')}]")
+
+
+LOCATION_RE = re.compile(r"^(manuscript/[^:]+\.md):(\d+)$")
+
+
+def _check_location(root: Path, i: int, row: Dict[str, str], lines: Dict[str, Dict[int, List[str]]], rep: Report) -> None:
+    """A `file.md:N` location must still hold the value, so edits cannot leave rows bound to old text. [C60]"""
+    m = LOCATION_RE.match((row.get("manuscript_location") or "").strip())
+    if not m:
+        return
+    rel, ln = m.group(1), int(m.group(2))
+    if rel not in lines:
+        mf = root / rel
+        lines[rel] = {}
+        for n, tok in manuscript_numbers(read_text(mf)) if mf.is_file() else []:
+            lines[rel].setdefault(n, []).append(tok)
+    if not any(number_matches(tok, row.get("value", "")) for tok in lines[rel].get(ln, [])):
+        rep.block(f"NUMBER_PROVENANCE row {i}: value {row.get('value')!r} is not on {rel}:{ln} (stale location after "
+                  f"an edit?) - re-run `rosctl provenance` or `rosctl cite-number` [E39,E102]")
+
+
+def check_numbers(root: Path) -> Report:
+    rep = Report("numbers")
+    prov = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
+    lines: Dict[str, Dict[int, List[str]]] = {}
+    for i, row in enumerate(prov, 2):
+        _check_provenance_row(root, i, row, rep)
+        _check_location(root, i, row, lines, rep)
+        if not row.get("script"):
+            rep.block(f"NUMBER_PROVENANCE row {i}: 'script' (generator) is empty")
+    values = [r.get("value", "") for r in prov]
+    files = manuscript_files(root)
+    if not files:
+        rep.block("no manuscript/*.md files")
+    for mf in files:
+        for ln, tok in manuscript_numbers(read_text(mf)):
+            if not any(number_matches(tok, v) for v in values):
+                rep.block(f"{mf.relative_to(root)}:{ln} number {tok} has no row in ledgers/NUMBER_PROVENANCE.csv")
+        for ln, line in enumerate(body_without_references(read_text(mf)).splitlines(), 1):
+            for m in CODE_SPAN_NUMBER_RE.finditer(line):
+                rep.block(f"{mf.relative_to(root)}:{ln} bare number {m.group(0)} in a code span escapes provenance; code spans "
+                          f"are for versions/seeds/identifiers with their name inside (e.g. `numpy 2.1`) [E39]")
+    return rep
+
+
+def parse_bib(path: Path) -> Dict[str, str]:
+    return {m.group(2): m.group(3) for m in BIB_ENTRY_RE.finditer(read_text(path))}
+
+
+def check_bib(root: Path) -> Report:
+    """Every entry needs an identifier AND a current registry verification (rosctl verify-refs)."""
+    rep = Report("bibliography")
+    bib = parse_bib(root / "refs/refs.bib")
+    ledger = {r.get("citekey"): r for r in read_csv(root / rosrefs.LEDGER)}
+    for key, body in bib.items():
+        f = rosrefs.bib_fields(body)
+        if not f.get("doi") and not f.get("url"):
+            rep.block(f"refs.bib entry '{key}' has neither doi nor url (cannot be verified)")
+            continue
+        row = ledger.get(key)
+        same_id = row and (rosrefs.norm_doi(f["doi"]) == row.get("doi") if f.get("doi") else f.get("url") == row.get("url"))
+        if not same_id:
+            rep.block(f"'{key}' not verified against a registry - run `rosctl verify-refs`")
+        elif row.get("status") in rosrefs.WEAK_OK_STATUSES:
+            rep.warn(f"'{key}' is URL-only (reachable, but title/authors not registry-checked)")
+        elif row.get("status") not in rosrefs.OK_STATUSES:
+            rep.block(f"'{key}' failed registry verification: {row.get('status')} "
+                      f"(registered title: {row.get('registered_title') or '-'}) - fix or remove it")
+    return rep
+
+
+def normalise_quote(text: str) -> str:
+    text = re.sub(r"-\s*\n\s*", "", text.lower())  # re-join hyphenated line breaks from PDF text
+    return " ".join(re.findall(r"[a-z0-9%.]+", text))
+
+
+ACCESS_RE = re.compile(r"^ACCESS:\s*(full-text|abstract-only|partial)\b", re.I)
+
+
+def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], rep: Report) -> None:
+    """Fail-closed: every cited source has saved text (first line `ACCESS: full-text|abstract-only|partial`)
+    and every recorded quote occurs in it. [E7,E8,E10,E97,E98]"""
+    for key in sorted(set(cited)):
+        src = root / "literature/text" / f"{key}.txt"
+        text = read_text(src)
+        m = ACCESS_RE.match(text)
+        if not text:
+            rep.block(f"'{key}': no saved source text literature/text/{key}.txt - cannot prove it was read [E8,E10]")
+        elif not m:
+            rep.block(f"literature/text/{key}.txt: first line must be 'ACCESS: full-text', 'ACCESS: abstract-only' or "
+                      f"'ACCESS: partial' (truncated input must be declared) [E7,E98]")
+        elif m.group(1).lower() != "full-text":
+            rep.warn(f"'{key}' cited from {m.group(1).lower()} text only - reviewers must check claims stay within it [E7]")
+    for r in support:
+        if r.get("citekey") not in cited or not r.get("evidence_quote"):
+            continue
+        src = root / "literature/text" / f"{r.get('citekey')}.txt"
+        if src.is_file() and normalise_quote(r["evidence_quote"]) not in normalise_quote(read_text(src)):
+            rep.block(f"CLAIM_SUPPORT {r.get('claim_id')}: quote for '{r.get('citekey')}' not found in "
+                      f"literature/text/{r.get('citekey')}.txt - misquotation or wrong source [E4,E10]")
+
+
+def _check_closest_full_text(root: Path, cited: List[str], rep: Report) -> None:
+    """Positioning against overlapping work needs the full paper, not an abstract (pilot: positioning 2/5). [C69, E7]"""
+    for r in read_csv(root / "literature/CLOSEST_WORK.csv"):
+        key = r.get("citekey", "")
+        if key in cited and r.get("overlap_with_us") in {"partial", "direct"}:
+            m = ACCESS_RE.match(read_text(root / "literature/text" / f"{key}.txt"))
+            if not m or m.group(1).lower() != "full-text":
+                rep.block(f"'{key}' overlaps with this study ({r.get('overlap_with_us')}) but was read as "
+                          f"{m.group(1).lower() if m else 'no text'}: put a legal PDF at literature/pdfs/{key}.pdf and run "
+                          f"`rosctl fetch-text {key}` [C69, E7]")
+
+
+def _check_preprints(root: Path, lines_by_key: Dict[str, List[str]], rep: Report) -> None:
+    """Preprints must be labelled as such wherever they are cited. [E14]"""
+    for r in read_csv(root / rosrefs.LEDGER):
+        if r.get("work_type") == "preprint":
+            for line in lines_by_key.get(r.get("citekey", ""), []):
+                if "preprint" not in line.lower():
+                    rep.block(f"@{r['citekey']} is a preprint (not peer-reviewed) but is cited without saying so: "
+                              f"'{line.strip()[:70]}' [E14]")
+                    break
+
+
+def check_citations(root: Path) -> Report:
+    rep = check_bib(root)
+    rep.title = "citations"
+    bib = parse_bib(root / "refs/refs.bib")
+    support = read_csv(root / "ledgers/CLAIM_SUPPORT.csv")
+    ok_levels = {"supports", "partially_supports", "contrasts"}
+    supported = {
+        r.get("citekey") for r in support
+        if r.get("evidence_location") and r.get("evidence_quote") and r.get("support_level") in ok_levels
+    }
+    used: Dict[str, str] = {}
+    lines_by_key: Dict[str, List[str]] = {}
+    for mf in manuscript_files(root):
+        text = strip_code(body_without_references(read_text(mf)))
+        for ln, line in enumerate(text.splitlines(), 1):
+            loc = f"{mf.relative_to(root)}:{ln}"
+            for m in list(AUTHOR_YEAR_RE.finditer(line)) + list(LATEX_CITE_RE.finditer(line)):
+                rep.block(f"{loc} citation {m.group(0).strip()!r} bypasses verification: cite only as [@citekey] [E1]")
+            for m in NUMERIC_CITE_RE.finditer(line):
+                if len(re.findall(r"\d+", m.group(0))) == 2 and "," in m.group(0):  # [0, 1] may be an interval
+                    rep.warn(f"{loc} {m.group(0)} looks like a numeric citation (cite as [@citekey]) or an interval [E1]")
+                else:
+                    rep.block(f"{loc} numeric citation {m.group(0)} bypasses verification: cite only as [@citekey] [E1]")
+            for key in CITE_RE.findall(line):
+                used.setdefault(key, f"{mf.relative_to(root)}:{ln}")
+                lines_by_key.setdefault(key, []).append(line)
+    for key, loc in sorted(used.items()):
+        if key not in bib:
+            rep.block(f"{loc} cites @{key} which is not in refs/refs.bib")
+        elif key not in supported:
+            rep.block(f"{loc} cites @{key} without a CLAIM_SUPPORT row (evidence_location + evidence_quote + support_level)")
+    for key in sorted(set(bib) - set(used)):
+        rep.warn(f"refs.bib entry '{key}' is never cited")
+    d = root / "manuscript"
+    for f in sorted(d.iterdir()) if d.is_dir() else []:
+        if f.suffix.lower() in UNCHECKED_SOURCES:
+            rep.block(f"manuscript/{f.name}: numbers and citations in {f.suffix} files are not checked; keep the paper in "
+                      f"manuscript/*.md and put converted files in submission/ [E39,E1]")
+        elif f.suffix == ".md" and f.name.startswith("_"):
+            rep.warn(f"manuscript/{f.name} is not checked (leading underscore): it must not be submitted")
+    cited = [k for k in used if k in bib]
+    _check_quotes(root, support, cited, rep)
+    _check_closest_full_text(root, cited, rep)
+    _check_preprints(root, lines_by_key, rep)
+    return rep
+
+
+def check_stats(root: Path) -> Report:
+    """Recompute p-values from reported test statistics (t, F, chi2, r, z) in the manuscript."""
+    rep = Report("stats")
+    n = 0
+    for mf in manuscript_files(root):
+        for res in rosstats.check_text(strip_code(body_without_references(read_text(mf)))):
+            n += 1
+            if not res.consistent:
+                kind = "DECISION ERROR (significance flips)" if res.decision_error else "inconsistent"
+                rep.block(f"{mf.relative_to(root)}:{res.line} '{res.text}' is {kind}: recomputed p in "
+                          f"[{res.computed_low:.4g}, {res.computed_high:.4g}]")
+    if n == 0:
+        rep.warn("no APA-style test results found (e.g. 't(23) = 2.45, p = .021'); nothing to recompute")
+    return rep
+
+
+def check_splits(root: Path) -> Report:
+    """Leakage audit: within each fold, no group may appear in both train and test."""
+    rep = Report("splits")
+    d = root / "results/splits"
+    files = sorted(d.glob("*.csv")) if d.is_dir() else []
+    na = d / "NOT_APPLICABLE.md"
+    if not files:
+        if na.is_file() and words(read_text(na)) >= 40:
+            rep.warn("split audit marked NOT_APPLICABLE; reviewers will judge the justification")
+        else:
+            rep.block("no split manifest: write results/splits/*.csv (fold,split,group) from the CV code, "
+                      "or justify in results/splits/NOT_APPLICABLE.md (>= 40 words)")
+        return rep
+    for f in files:
+        _audit_split_file(root, f, rep)
+    return rep
+
+
+def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
+    seen: Dict[Tuple[str, str], set] = {}
+    with f.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        if not {"fold", "split", "group"} <= set(reader.fieldnames or []):
+            rep.block(f"{f.relative_to(root)} needs columns fold,split,group")
+            return
+        for row in reader:
+            seen.setdefault((row["fold"], row["split"].strip().lower()), set()).add(row["group"])
+    folds = {fold for fold, _ in seen}
+    for fold in sorted(folds):
+        leaked = seen.get((fold, "train"), set()) & seen.get((fold, "test"), set())
+        if leaked:
+            rep.block(f"LEAKAGE in {f.relative_to(root)} fold {fold}: groups in both train and test: "
+                      f"{', '.join(sorted(leaked)[:5])}")
+        if not seen.get((fold, "test")):
+            rep.block(f"{f.relative_to(root)} fold {fold} has no test rows")
+
+
+def check_manuscript_structure(root: Path) -> Report:
+    rep = Report("manuscript")
+    text = "\n".join(read_text(p) for p in manuscript_files(root))
+    low_heads = " | ".join(h.lower() for h in re.findall(r"^#{1,3}\s+(.+)$", text, re.M))
+    for sec in MANUSCRIPT_SECTIONS:
+        if sec not in low_heads:
+            rep.block(f"manuscript is missing a '{sec}' section heading")
+    for ph in placeholders(text):
+        rep.block(f"placeholder left in manuscript: {ph!r}")
+    abstract = find_section(split_sections(text, 2), "abstract") or ""
+    if words(abstract) > MAX_ABSTRACT_WORDS:
+        rep.warn(f"abstract has {words(abstract)} words; most Q1 journals cap at 150-300")
+    for h in sorted(set(re.findall(r"\bH\d+\b", protocol_core(root)))):
+        if not re.search(rf"\b{h}\b", text):
+            rep.block(f"pre-registered hypothesis {h} is never reported in the manuscript (dropped or renamed) [E60,E80]")
+    lim = heading_body(text, "limitation")
+    if words(lim) < MIN_LIMITATION_WORDS:
+        rep.block(f"Limitations section has {words(lim)} words (< {MIN_LIMITATION_WORDS}); name specific threats and bias direction [E61]")
+    return rep
+
+
+def heading_body(text: str, keyword: str) -> str:
+    """Body under the first heading (any level) containing keyword, up to the next heading of the same or higher level."""
+    heads = list(re.finditer(r"^(#{1,6})\s+(.+)$", text, re.M))
+    for i, m in enumerate(heads):
+        if keyword in m.group(2).lower():
+            level = len(m.group(1))
+            end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= level), len(text))
+            return text[m.end():end]
+    return ""
+
+
+# --------------------------------------------------------------------------- v1.2 controls (see core/ERROR_CONTROLS.csv)
+
+def _wrap(title: str, findings: Tuple[List[str], List[str]]) -> Report:
+    rep = Report(title)
+    for b in findings[0]:
+        rep.block(b)
+    for w in findings[1]:
+        rep.warn(w)
+    return rep
+
+
+def manuscript_text(root: Path) -> str:
+    return "\n".join(strip_code(body_without_references(read_text(p))) for p in manuscript_files(root))
+
+
+def check_language(root: Path) -> Report:
+    return _wrap("language", rosqa.check_language("manuscript", manuscript_text(root)))
+
+
+def analysis_code_files(root: Path) -> List[Path]:
+    exts = {".py", ".r", ".jl", ".m"}
+    return sorted(p for p in (root / "analysis").rglob("*") if p.is_file() and p.suffix.lower() in exts
+                  and "tests" not in p.relative_to(root / "analysis").parts)
+
+
+def check_code(root: Path) -> Report:
+    rep = _wrap("code", rosqa.check_code(analysis_code_files(root), root))
+    coded = [r["column"] for r in read_csv(root / "data/SCHEMA.csv")
+             if r.get("type") == "categorical" and r.get("coded_numeric", "").lower() == "yes"]
+    rep.extend(_wrap("factors", rosqa.check_factor_formulas(analysis_code_files(root), root, coded)))
+    return rep
+
+
+def check_schema(root: Path) -> Report:
+    rep = _wrap("schema", rosqa.check_schema(root))
+    rep.extend(_wrap("privacy", rosqa.check_pii(root)))
+    return rep
+
+
+def check_cleaning_log(root: Path) -> Report:
+    """Processed data must come with a cleaning log: what was removed, by which rule and script. [E34]"""
+    rep = Report("cleaning")
+    processed = [p for p in (root / "data/processed").rglob("*") if p.is_file() and p.name != ".gitkeep"]
+    if not processed:
+        return rep
+    rows = read_csv(root / "ledgers/DATA_CLEANING_LOG.csv")
+    if not rows:
+        rep.block("data/processed has files but ledgers/DATA_CLEANING_LOG.csv is empty: log every filter, imputation "
+                  "and outlier rule with rows_in/rows_out [E34]")
+    for i, r in enumerate(rows, 2):
+        a, b = to_float(r.get("rows_in", "")), to_float(r.get("rows_out", ""))
+        if a is None or b is None or b > a:
+            rep.block(f"DATA_CLEANING_LOG row {i}: rows_in/rows_out must be numbers with rows_out <= rows_in [E34]")
+        if not r.get("rule") or not (root / r.get("script", "")).is_file():
+            rep.block(f"DATA_CLEANING_LOG row {i}: needs the rule and an existing script [E34]")
+    return rep
+
+
+def check_injection(root: Path, state: dict) -> Report:
+    """Text from papers/web pages is data, never instructions; flagged files need a human acknowledgement. [E107]"""
+    rep = Report("injection")
+    acks = state.get("injection_acks", {})
+    for f in sorted((root / "literature").rglob("*")):
+        if f.is_file() and f.suffix.lower() in {".txt", ".md", ".html", ".json", ".csv"}:
+            found = rosqa.scan_injection(read_text(f))
+            if found and acks.get(str(f.relative_to(root))) != sha256_file(f):
+                rep.block(f"possible prompt injection in {f.relative_to(root)}: {found} - owner must inspect and run "
+                          f"`rosctl ack-injection {f.relative_to(root)}` [E107]")
+    return rep
+
+
+def check_participant_quotes(root: Path) -> Report:
+    sources = [p for p in (root / "data/raw").rglob("*") if p.is_file() and p.suffix.lower() in {".txt", ".md", ".csv"}]
+    return _wrap("participant quotes", rosqa.check_participant_quotes(manuscript_text(root), sources))
+
+
+def check_ai_log(root: Path) -> Report:
+    """AI-assisted steps must be logged (tool, model, version, date, purpose) and declared. [E75,E108]"""
+    rep = Report("ai log")
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("model") and r.get("purpose")]
+    if not rows:
+        rep.block("ledgers/AI_USAGE_LOG.csv needs >= 1 row with tool, model, model_version, date and purpose [E108]")
+    declaration = heading_body("\n".join(read_text(p) for p in manuscript_files(root)), "generative ai").lower()
+    for tool in sorted({r["tool"] for r in rows}):
+        if tool.lower() not in declaration:
+            rep.block(f"AI tool '{tool}' is in the usage log but not named in the generative-AI declaration [E75]")
+    return rep
+
+
+def output_manifest(root: Path) -> Dict[str, dict]:
+    """Latest logged-run record for every output path: {path: {sha, inputs, command, at}}."""
+    latest: Dict[str, dict] = {}
+    path = root / OUTPUT_MANIFEST
+    for line in read_text(path).splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        for p, sha in entry.get("outputs", {}).items():
+            latest[p] = {"sha": sha, "inputs": entry.get("inputs", {}), "command": entry.get("command"), "at": entry.get("at")}
+    return latest
+
+
+def tracked_outputs(root: Path) -> Dict[str, str]:
+    out: Dict[str, str] = {}
+    for d in OUTPUT_DIRS:
+        for p in (root / d).rglob("*") if (root / d).is_dir() else []:
+            if p.is_file() and p.name != ".gitkeep":
+                out[str(p.relative_to(root))] = sha256_file(p)
+    for rel in OUTPUT_FILES:  # the template ships a header-only copy; only rows need a producing run
+        if len([ln for ln in read_text(root / rel).splitlines() if ln.strip()]) > 1:
+            out[rel] = sha256_file(root / rel)
+    return out
+
+
+def analysis_inputs(root: Path) -> Dict[str, str]:
+    return {str(p.relative_to(root)): sha256_file(p) for p in (root / "analysis").rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts} if (root / "analysis").is_dir() else {}
+
+
+def check_outputs(root: Path) -> Report:
+    """Every output file must be byte-identical to what a logged run produced, and not stale. [E31,E49,E50,E102,E128]"""
+    rep = Report("outputs")
+    manifest = output_manifest(root)
+    scripts = {r.get("results_file"): r.get("script") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")}
+    scripts.update({r.get("figure_file"): r.get("script") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")})
+    current_inputs = analysis_inputs(root)
+    for path, sha in sorted(tracked_outputs(root).items()):
+        rec = manifest.get(path)
+        if rec is None or rec["sha"] != sha:
+            how = {"literature/text": "`rosctl fetch-text`", "ledgers/RECOMPUTATION_AUDIT.csv": "a logged re-computation script"}
+            hint = next((v for k, v in how.items() if path.startswith(k)), "a logged `rosctl run`")
+            rep.block(f"{path} was not produced by {hint} (hand-written, edited or copied) [E31,E49,E50]")
+            continue
+        script = scripts.get(path)
+        if script and script in rec["inputs"] and current_inputs.get(script) != rec["inputs"][script]:
+            rep.block(f"{path} is STALE: {script} changed after the run that produced it; re-run [E102,E128]")
+    return rep
+
+
+def check_environment(root: Path) -> Report:
+    """Pinned environment and registry-verified dependencies. [E57,E105]"""
+    rep = Report("environment")
+    locks = [p for p in ("uv.lock", "renv.lock", "poetry.lock", "requirements.txt", "environment.lock.yml") if (root / p).is_file()]
+    if not locks:
+        rep.block("no environment lock file (uv.lock, renv.lock, poetry.lock or pinned requirements.txt) [E57]")
+    req = root / "requirements.txt"
+    if req.is_file():
+        for line in read_text(req).splitlines():
+            spec = line.split("#")[0].strip()
+            if spec and "==" not in spec:
+                rep.block(f"requirements.txt line '{spec}' is not pinned with '==' [E57]")
+    declared = rosrefs.declared_dependencies(root)
+    ledger = {(r.get("ecosystem"), r.get("package")): r for r in read_csv(root / rosrefs.DEP_LEDGER)}
+    for eco, name in declared:
+        row = ledger.get((eco, name))
+        if row is None:
+            rep.block(f"dependency '{name}' ({eco}) not verified - run `rosctl verify-deps` before installing [E105]")
+        elif row.get("status") != "verified":
+            rep.block(f"dependency '{name}' failed verification: {row.get('status')} (possible hallucinated or squatted package) [E105]")
+    return rep
+
+
+def test_files(root: Path) -> Dict[str, str]:
+    files: Dict[str, str] = {}
+    for d in ("analysis/tests", "analysis/eval"):
+        for p in (root / d).rglob("*") if (root / d).is_dir() else []:
+            if p.is_file() and "__pycache__" not in p.parts and p.name != ".gitkeep":
+                files[str(p.relative_to(root))] = sha256_file(p)
+    return files
+
+
+def check_test_lock(root: Path, state: dict) -> Report:
+    """After S4 passes, tests and evaluation code are locked; changing them needs the owner. [E99,E51]"""
+    rep = Report("test lock")
+    lock = state.get("tests_lock")
+    if not lock:
+        return rep
+    now = test_files(root)
+    for path, sha in lock.items():
+        if now.get(path) != sha:
+            rep.block(f"{path} {'deleted' if path not in now else 'modified'} after the S4 test lock - fixing the code, not "
+                      f"the test, is required; owner may run `rosctl relock-tests` with a reason [E99]")
+    return rep
+
+
+def check_recompute(root: Path) -> Report:
+    rep = Report("recompute")
+    rows = read_csv(root / "ledgers/RECOMPUTATION_AUDIT.csv")
+    if not rows:
+        rep.block("ledgers/RECOMPUTATION_AUDIT.csv has no rows")
+    for i, r in enumerate(rows, 2):
+        a, b = to_float(r.get("primary_value", "")), to_float(r.get("independent_value", ""))
+        if a is None or b is None:
+            rep.block(f"row {i}: primary_value/independent_value not numeric")
+            continue
+        if r.get("primary_method", "").strip().lower() == r.get("independent_method", "").strip().lower():
+            rep.block(f"row {i}: independent_method must differ from primary_method")
+        atol = to_float(r.get("abs_tolerance", "")) or 1e-6
+        rtol = to_float(r.get("rel_tolerance", "")) or 1e-3
+        if abs(a - b) > max(atol, rtol * max(abs(a), abs(b))):
+            rep.block(f"row {i} ({r.get('stat_id')}): {a} vs {b} exceeds tolerance - STOP and investigate")
+    covered = {r.get("hypothesis_id", "").upper() for r in rows}
+    for h in sorted(set(re.findall(r"\bH\d+\b", protocol_core(root)))):
+        if h not in covered:
+            rep.block(f"hypothesis {h} (from PROTOCOL.md) has no re-computed statistic")
+    return rep
+
+
+def check_review(root: Path) -> Report:
+    rep = Report("review")
+    scores = {r.get("dimension", "").strip().lower(): r for r in read_csv(root / "review/Q1_SCORECARD.csv")}
+    for dim in RUBRIC_DIMENSIONS:
+        row = scores.get(dim)
+        if row is None:
+            rep.block(f"Q1_SCORECARD.csv missing dimension '{dim}'")
+            continue
+        s = to_float(row.get("score", ""))
+        if s is None or not 1 <= s <= 5:
+            rep.block(f"dimension '{dim}': score must be 1-5")
+        elif s < MIN_RUBRIC_SCORE:
+            rep.block(f"dimension '{dim}' scored {s:g} (< {MIN_RUBRIC_SCORE}); fix and re-review")
+        if not row.get("evidence"):
+            rep.block(f"dimension '{dim}': evidence column empty (scores need justification)")
+        if row.get("reviewer", "").strip().lower() in SELF_REVIEWERS:
+            rep.block(f"dimension '{dim}': reviewer '{row.get('reviewer')}' is not independent")
+    given: Dict[str, List[float]] = {}
+    for p in (root / "review").glob("REVIEW_*.md"):
+        for dim, val in re.findall(r"^SCORE\|([a-z_]+)\|(\d(?:\.\d)?)\b", read_text(p), re.M):
+            given.setdefault(dim, []).append(float(val))
+    for dim in RUBRIC_DIMENSIONS:
+        s_card = to_float((scores.get(dim) or {}).get("score", ""))
+        if dim not in given:
+            rep.block(f"no reviewer wrote 'SCORE|{dim}|<1-5>|<evidence>' in a REVIEW file: the scorecard must come "
+                      f"from reviewers, not be typed [C71]")
+        elif s_card is not None and s_card > min(given[dim]):
+            rep.block(f"scorecard '{dim}' = {s_card:g} exceeds the lowest reviewer score {min(given[dim]):g} [C71]")
+    for role in REVIEW_ROLES:
+        reports = list((root / "review").glob(f"REVIEW_{role}*.md"))
+        if not reports or max(words(read_text(p)) for p in reports) < MIN_REVIEW_WORDS:
+            rep.block(f"missing review/REVIEW_{role}_vN.md (>= {MIN_REVIEW_WORDS} words) from an independent reviewer")
+    issues = read_csv(root / "review/ISSUES.csv")
+    if not issues:
+        rep.block("review/ISSUES.csv is empty - a real adversarial review always finds issues")
+    for r in issues:
+        if r.get("severity", "").lower() == "major" and r.get("status", "").lower() not in {"resolved", "justified"}:
+            rep.block(f"major issue {r.get('issue_id')} is '{r.get('status')}' (must be resolved or justified)")
+        elif r.get("status", "").lower() == "open":
+            rep.warn(f"minor issue {r.get('issue_id')} still open")
+    return rep
+
+

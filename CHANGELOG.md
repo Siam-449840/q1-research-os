@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased: v2.0 phase P0 (hardening)
+
+Audit and plan: docs/AUDIT_AND_PLAN_v2.0.md. Fixes defects D1-D7 found by that audit.
+
+- C77 own or restricted data (D1): `rosctl add-data` and S3 accept data without a URL when it has an origin,
+  source reference, terms, ethics statement and, for own data, `data/COLLECTION_PROTOCOL.md`. Before, own
+  data could only pass S3 with an invented URL.
+- C78 folder datasets (D2) are hashed over every file; changed, added or removed files fail S3.
+- C79 figure dpi (D3) is read from the PNG/JPEG/TIFF header and must match the manifest.
+- v1 provenance ledgers gain `origin` and `ethics` columns in place, rows kept.
+- Unclosed file handles fixed (D4: ResourceWarnings 40 -> 0). CI installs pandoc and fails if the export tests
+  are skipped (D5), and runs Python 3.14; README CI claim corrected (D6).
+- `rosctl.py` (2,300 lines) split into rosbase, rosproposal, roschecks, rosstages and rosctl without behaviour
+  change (D7).
+- Tests 135 -> 142; mutants 57/57 killed (P0 rules plus all v1.6 mutants re-run after the split).
+
 ## 1.6.0 (2026-11-28)
 
 Journal-targeting release: the paper is written for one journal from S2 on, generic LLM prose is caught at
