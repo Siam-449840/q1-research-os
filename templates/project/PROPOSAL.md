@@ -19,6 +19,10 @@ HOW TO USE THIS FILE
   1. <Journal A>: <why it fits: 1 line>
   2. <Journal B>: <why it fits>
   3. <Journal C>: <why it fits>
+- **Primary target journal:** <Journal A>; guide for authors: <official https URL of its guide for authors>
+  <!-- The agent writes for THIS journal: in S2 it downloads the guide to submission/GUIDE_FOR_AUTHORS.* and fills
+  submission/JOURNAL_PROFILE.md (word limits, section order, abstract format, keywords, highlights, reference style,
+  2+ exemplar papers). Changing the journal later is your decision and re-runs the S7 checks. -->
 - **Article type and limits:** <e.g. Research article, ≤ 8,000 words, abstract ≤ 250 words>
 - **Owner(s):** <name(s), role>
 - **Communication language (agent → owner):** <e.g. English | বাংলা>

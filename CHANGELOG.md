@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.6.0 (2026-11-28)
+
+Journal-targeting release: the paper is written for one journal from S2 on, generic LLM prose is caught at
+S7, and the finished manuscript exports to Word. Report: docs/GAP_ANALYSIS_v1.6.md.
+
+- C67 extended: the proposal names the primary target journal with its guide-for-authors URL.
+- C72 journal profile (S2): `submission/JOURNAL_PROFILE.md` from the saved guide for authors, before writing:
+  limits, section order, abstract format, keywords, highlights, reference style (CSL), >= 2 exemplar papers,
+  house style; journal must be in the proposal; every numeric limit must appear in the saved guide text.
+- C73 journal conformance (S7): section order, main-text and abstract word limits, structured-abstract labels,
+  keyword and highlight counts and length, reference and display-item limits.
+- C74 style (S7): chatbot residue, model knowledge-limit text and staged run-ups block; stock LLM phrasing
+  blocks at >= 4 per 1,000 words. Adapted for science from blader/humanizer (MIT; THIRD_PARTY_NOTICES.md):
+  "associated with", passive Methods, calibrated hedges, technical "robust"/"significant" and en-dash
+  ranges are deliberately not flagged.
+- C75 completeness (S7): "omitted for brevity", "rest unchanged", "similarly for the others", ellipsis-only
+  lines block (the usual shortcut of a low-effort model).
+- C76 `rosctl export-docx`: Word file via pandoc from the checked Markdown only; refuses a failed S7 gate
+  unless `--draft` (marked); strips `[Source:]` tags unless `--with-sources`; journal CSL style and Word
+  template supported. `rosctl doctor` lists pandoc.
+- H28 (S9): the owner revised every section in their own words and the AI declaration is accurate.
+- New `q1-write` skill; constitution section 7 "Effort contract" for every model (Claude, Gemini, Codex).
+- Fixed: the S7 playbook still pointed to `manuscript/_reporting_checklist.md` (C70 reads
+  `submission/REPORTING_CHECKLIST.md`). README counts (controls, tests, residual risks) were stale.
+- Tests 125 -> 135; targeted mutation testing of the new rules 37/37 killed (one survivor in the first run
+  led to a new test).
+
 ## 1.5.0 (2026-11-28)
 
 Early-gate release: the pilot's weakest points (positioning, baselines, abstract-only reading) were only

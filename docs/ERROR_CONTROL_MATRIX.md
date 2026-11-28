@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory human gate: 21. Residual risk: high: 30, low: 35, medium: 71.
+Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 58, mandatory human gate: 20. Residual risk: high: 30, low: 35, medium: 71.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -81,17 +81,17 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 69 | Manuscript | Subtle terminology errors | H15 | mandatory human gate | high |
 | 70 | Manuscript | Bangla-English mistranslation of terms | H15 | mandatory human gate | high |
 | 71 | Manuscript | Close paraphrase / tortured phrases | C14, H24 | fail-closed gate + human gate | medium |
-| 72 | Manuscript | Fabricated journal guidelines | C51, H23 | fail-closed gate + human gate | low |
+| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
-| 75 | Submission | Wrong AI-disclosure policy | C43, H23 | fail-closed gate + human gate | low |
+| 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28 | fail-closed gate + human gate | low |
 | 76 | Agent | Claiming everything was verified | C57 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57 | fail-closed gate | medium |
 | 80 | Agent | Silently changing scope or method | C23, C41, C59 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65 | fail-closed gate | medium |
-| 82 | Agent | Pretending to follow the rules | C57, C53 | fail-closed gate | low |
+| 82 | Agent | Pretending to follow the rules | C57, C53, C75 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22 | fail-closed gate | medium |
 | 84 | Reasoning | Answer steered by the prompt | C22, H04 | fail-closed gate + human gate | high |
 | 85 | Reasoning | Anchoring on first sources | C16, C17 | fail-closed gate | medium |
@@ -137,15 +137,15 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 125 | Domain | Subtle equation errors | H15 | mandatory human gate | high |
 | 126 | Domain | Misleading figures | C45, H12 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52 | fail-closed gate | low |
-| 128 | Publication | Manuscript and analysis versions differ | C30, C39 | fail-closed gate | low |
+| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
 | 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
-| 132 | Human | Fluency mistaken for quality | H21, H10 | mandatory human gate | high |
+| 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28 | fail-closed gate + human gate | high |
 | 133 | Human | Automation bias | C56, H10 | fail-closed gate + human gate | medium |
 | 134 | Human | Blind trust in checking tools | H26 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
-| 136 | Human | Loss of own expertise | H21 | mandatory human gate | high |
+| 136 | Human | Loss of own expertise | H21, H28 | mandatory human gate | high |
 
 ## Control registry
 
@@ -217,11 +217,16 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | C64 | auto | S4 | `check_code` | A script that writes results/ but reads no data or upstream file is blocked (typed-in results) |
 | C65 | auto | S5 | `check_outputs` | RECOMPUTATION_AUDIT rows must be written by a logged re-computation run, never typed |
 | C66 | auto | S7 | `check_citations` | Unchecked manuscript sources (.tex/.docx) blocked; underscore drafts warned at S7 and blocked at S9 |
-| C67 | auto | S0 | `lint_proposal` | Proposal must cite >= 5 prior works by DOI/citekey, classify the gap, give a smallest effect size per hypothesis, uncertainty and multiplicity plans, a falsification/null-result plan, >= 3 mitigated threats, a sample-size justification and >= 3 planned figures |
+| C67 | auto | S0 | `lint_proposal` | Proposal must cite >= 5 prior works by DOI/citekey, classify the gap, give a smallest effect size per hypothesis, uncertainty and multiplicity plans, a falsification/null-result plan, >= 3 mitigated threats, a sample-size justification and >= 3 planned figures; metadata names the primary target journal with its guide-for-authors URL |
 | C68 | auto | S1 | `check_pre_review` | Independent pre-review before S1 (novelty) and S2 (design): >= 150 words, reviewer not in AI_USAGE_LOG, 'Verdict: proceed' |
 | C69 | auto | S7 | `check_citations` | Cited closest works with partial/direct overlap must be read in full text (fetched from a legal PDF) |
 | C70 | auto | S7 | `check_reporting_checklist` | submission/REPORTING_CHECKLIST.md names the guideline and maps >= 8 items to where the manuscript reports them |
 | C71 | auto | S8 | `check_review` | Every scorecard dimension must come from a reviewer SCORE line and cannot exceed the lowest reviewer score |
+| C72 | auto | S2 | `check_journal_profile` | submission/JOURNAL_PROFILE.md is built from the downloaded guide for authors before writing: all limits, section order, abstract format, reference style, >= 2 exemplar papers, house style; journal named in PROPOSAL.md |
+| C73 | auto | S7 | `check_journal_conformance` | Manuscript meets the target journal's formal requirements: section order, main-text and abstract word limits, structured-abstract labels, keyword and highlight counts, reference and display-item limits |
+| C74 | auto | S7 | `check_style` | No chatbot residue, model knowledge-limit text or staged run-ups; stock LLM phrasing above 4 per 1,000 words blocks (science-adapted humanizer patterns; scientific conventions exempt) |
+| C75 | auto | S7 | `check_style` | No truncated output: 'omitted for brevity', 'rest unchanged', ellipsis-only lines and similar markers block |
+| C76 | auto | S9 | `cmd_export_docx` | Word export is built only from the checked Markdown, refuses a failed S7 gate unless marked DRAFT, and strips internal [Source:] bindings |
 | H01 | human | S1 | `rosctl approve S1` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | S1 | `rosctl approve S1` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |
 | H03 | human | S1 | `rosctl approve S1` | Regional, grey and non-English sources relevant to the setting (national institutes, theses, reports) were searched. |
@@ -249,3 +254,4 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | H24 | human | S9 | `rosctl approve S9` | An institutional similarity check was run; there is no close paraphrase; third-party figures/tables have permission. |
 | H25 | human | S9 | `rosctl approve S9` | No confidential or unpublished data or manuscripts were given to AI services that the applicable policies forbid. |
 | H26 | human | S9 | `rosctl approve S9` | Automated checker outputs were reviewed for false positives/negatives instead of being trusted blindly. |
+| H28 | human | S9 | `rosctl approve S9` | I revised every section in my own words, can explain every sentence and number without the AI, and the generative-AI declaration states accurately what the AI did. |

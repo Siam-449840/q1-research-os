@@ -55,3 +55,16 @@ bot/fork/duplicate filters [E123]. At `rosctl approve S2` the owner confirms H06
 Before the human gate, get `review/PRE_REVIEW_S2.md` from an independent reviewer (C68): design versus
 question, validation versus dependence structure, baseline strength and tuning parity, confounders, the
 A# analysis list and the decision rules. `Verdict: proceed` is required; fix and re-review otherwise.
+
+## v1.6 requirement (enforced): fix the journal before writing
+
+The manuscript is written for the primary target journal named in PROPOSAL.md (C67). Before the S2 gate:
+
+1. Save the journal's current guide for authors as `submission/GUIDE_FOR_AUTHORS.txt` or `.html` (a PDF is
+   accepted, but then limits cannot be cross-checked). If the site blocks automated download, ask the owner
+   to save the page.
+2. Fill `submission/JOURNAL_PROFILE.md` from that guide (C72): word limits, abstract format, section order,
+   reference style and CSL name, reference and display-item limits, keywords, highlights, >= 2 exemplar
+   papers (recent articles in the journal, by DOI) and a house-style summary. Every numeric limit must appear
+   in the saved guide text, so a remembered limit fails the gate.
+3. Read the exemplar papers in full and record their structure and tone in the profile.

@@ -7,9 +7,10 @@
    APC / subscription route, AI-policy URL. Quartiles change yearly and differ by category: the owner
    must verify on scimagojr.com / JCR and set `owner_verified=yes`. Check "Think. Check. Submit." to
    avoid predatory journals.
-2. **Format** to the current Guide for Authors (the owner downloads it): structure, limits, reference
-   style, highlights, graphical abstract, statements. Use journal templates (K-Dense `venue-templates`
-   if installed).
+2. **Format** to the journal profile fixed in S2 (re-check the guide for changes since then): the S7 gate
+   already enforced structure and limits. Build the Word file with `rosctl export-docx` (journal CSL style;
+   the journal's Word template as `submission/reference.docx` if it offers one). Graphical abstract and
+   LaTeX templates: K-Dense `venue-templates` if installed.
 3. **Cover letter** (`submission/COVER_LETTER.md`): the problem, the contribution in 2–3 sentences, why
    this journal (cite 1–2 recent papers from it), confirmation of originality and no concurrent
    submission, data/code availability, AI-use declaration, suggested reviewers (only cited authors,
@@ -31,3 +32,8 @@ submits, never creates journal accounts, never emails editors.
 Save the current guide for authors of the target journal as `submission/GUIDE_FOR_AUTHORS.(pdf|html|txt)`
 [E72]. At `rosctl approve S9` the owner confirms H22-H26 (administrative statements true, journal facts
 verified, similarity check, no confidential material sent to forbidden AI services, checker outputs reviewed).
+
+## v1.6 (human gate)
+
+At `rosctl approve S9` the owner also confirms H28: they revised every section in their own words, can
+explain every sentence and number without the AI, and the generative-AI declaration is accurate.

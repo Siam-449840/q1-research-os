@@ -47,13 +47,14 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
      Report test results in APA style (`t(23) = 2.45, p = .021`, `F(2, 57) = 4.10, p = .022`,
      `χ2(1) = 3.84, p = .050`) so `check stats` can recompute each p-value from the statistic and
      degrees of freedom; a DECISION ERROR means the reported significance is wrong.
-4. Language: clear, precise, active voice where natural, no hype words, consistent terminology, tense
-   conventions (past for what you did, present for established facts). Optional: claude-scholar
-   `writing-anti-ai` and K-Dense `scientific-writing` (its `audit_claims.py`, `check_consistency.py`,
-   `lint_manuscript.py`).
-5. Fill the domain reporting checklist (`.ros/domain/REPORTING.md`) and save it to
-   `manuscript/_reporting_checklist.md` (ignored by number checks, attached as supplement).
-6. Export for the journal when the owner asks (pandoc → .docx / journal LaTeX template).
+4. Language and journal style: follow the `q1-write` skill. It covers the journal profile, the exemplar
+   papers, and a science-aware pass that removes generic LLM prose while keeping scientific conventions
+   ("associated with", passive Methods, calibrated hedges). Run `rosctl check style` and `rosctl check journal`.
+5. Fill the domain reporting checklist (`.ros/domain/REPORTING.md`) in `submission/REPORTING_CHECKLIST.md`
+   (C70; attached as a supplement).
+6. Embed every figure where the text first cites it: `![Fig. 1. <finding>](figures/<file>)`.
+   `rosctl export-docx --draft --with-sources` builds a marked review copy for the supervisor at any time;
+   `rosctl export-docx` builds `submission/out/manuscript.docx` once the S7 gate passes (C76).
 7. `rosctl gate S7`.
 
 ## Failure modes
@@ -88,3 +89,13 @@ whose producing script is known from the output manifest; decide the `CHOOSE` it
   and give one row per item with the section, figure or table that answers it (>= 8 rows, no empty or n/a
   locations).
 - Overlapping closest works must be cited from full text (C69); see S1.
+
+## v1.6 requirements (enforced)
+
+- Journal conformance (C73): headings follow the profile's `Section order`; main text, abstract, keywords,
+  highlights (`submission/HIGHLIGHTS.md`), references and figures + tables stay within the journal's limits;
+  a structured abstract has every label.
+- Style (C74): chatbot residue, model knowledge-limit text and staged run-ups block; stock LLM phrasing
+  blocks at >= 4 per 1,000 words (each hit is listed). Quotations are exempt.
+- Completeness (C75): "omitted for brevity", "rest unchanged", "similarly for the other ...", "continued in
+  the next response" and ellipsis-only lines block.

@@ -80,6 +80,71 @@ def check_language(name: str, text: str) -> Findings:
     return blockers, warnings
 
 
+# ----------------------------------------------------------------------------- generic LLM prose [C74, C75]
+# Adapted for science from blader/humanizer (MIT, Siqi Chen), itself built on Wikipedia's "Signs of AI writing".
+# Deliberately NOT flagged, because scientific writing needs them: "associated with" (correlation, not cause),
+# passive voice in Methods, hedges matched to the evidence, "robust"/"significant"/"key" in their technical
+# sense, en dashes in ranges (2001–2020), and sentences such as "Table 2 compares ...".
+
+CHAT_RESIDUE = re.compile(
+    r"\b(I hope this helps|let me know if|feel free to|great question|as an AI\b|as a (large )?language model|"
+    r"would you like me to|here is (a|an|the) (revised|updated|improved|rewritten|polished) )|\b(certainly|of course)!", re.I)
+KNOWLEDGE_LIMIT = re.compile(
+    r"\b(as of my (last|latest) (training|knowledge|update)|my (training data|knowledge cut-?off)|up to my last "
+    r"(training )?update|while specific details are (limited|not available)|I (cannot|can't|am unable to) (browse|access))", re.I)
+TRUNCATION = re.compile(
+    r"\b((omitted|abbreviated|shortened|truncated|condensed) for (brevity|space|length)|for brevity,? (we|I) (omit|skip)|"
+    r"(the )?rest of (the )?(section|paper|manuscript|text|table|list) (is |remains )?(unchanged|omitted|similar|as before)|"
+    r"(similarly|likewise|the same) for (all )?(the )?(other|remaining) (sections|variables|models|tables|hypotheses)|"
+    r"continue[sd]? in the next (response|message|chunk|part))", re.I)
+ELLIPSIS_LINE = re.compile(r"^\s*(\.\.\.|…|\[\.\.\.\]|\[…\])\s*$")
+STAGED = re.compile(r"\b(let'?s (dive|delve|explore|take a (closer )?look|break (this|it) down|unpack)|without further ado|"
+                    r"here'?s (the thing|what you need to know))\b", re.I)
+STOCK = re.compile(
+    r"\b(delv(e|es|ed|ing)|tapestry|testament to|showcas(e|es|ed|ing)|pivotal|intricate|intricacies|meticulous(ly)?|"
+    r"underscor(e|es|ed|ing)|garner(s|ed)?|bolster(s|ed)?|vibrant|realm|ever-(evolving|changing)|multifaceted|"
+    r"paramount|commendable|embark(s|ed)?|unveil(s|ed)?|seamless(ly)?|harness(es|ed|ing)? the (power|potential)|"
+    r"unlock(s|ed|ing)? the potential|navigat(e|es|ing) the complexit(y|ies)|a nuanced understanding|"
+    r"plays? an? (pivotal|crucial|vital|key) role|shed(s|ding)? (new )?light on|pav(e|es|ed|ing) the way|"
+    r"open(s|ed)? (up )?new avenues|it is (worth|important to) not(e|ing) that|in today'?s (world|era))\b", re.I)
+EMPTY_CONTRAST = re.compile(r"\b(it'?s|this is) not (just|merely|only|simply) [^.;]{1,60}[,;] (it'?s|this is|but)\b|"
+                            r"\bnot (just|merely) [^.;]{1,60}, but\b", re.I)
+QUOTED = re.compile(r"\"[^\"\n]{0,400}\"|“[^”\n]{0,400}”")
+STOCK_BLOCK_PER_1K = 4.0  # judgement call, not calibrated on a corpus: >= 4 stock phrases per 1,000 words reads as generated
+STOCK_BLOCK_MIN = 3
+DASH_WARN_PER_1K = 3.0
+
+
+def check_style(name: str, text: str) -> Findings:
+    """Chatbot residue, truncation and stock LLM phrasing in a manuscript (text: code already stripped)."""
+    blockers: List[str] = []
+    warnings: List[str] = []
+    text = QUOTED.sub('""', text)  # words inside quotations belong to their source
+    stock = 0
+    for ln, line in enumerate(text.splitlines(), 1):
+        loc = f"{name}:{ln}"
+        if ELLIPSIS_LINE.match(line):
+            blockers.append(f"{loc} a line that is only an ellipsis: content was cut, write it in full [C75,E82]")
+        for rx, what, ctl in ((CHAT_RESIDUE, "chatbot residue", "C74,E132"), (KNOWLEDGE_LIMIT, "model knowledge-limit text", "C74,E132"),
+                              (TRUNCATION, "truncated output", "C75,E82"), (STAGED, "staged run-up", "C74,E132")):
+            m = rx.search(line)
+            if m:
+                blockers.append(f"{loc} {what} '{m.group(0)}': write the content itself [{ctl}]")
+        for m in list(STOCK.finditer(line)) + list(EMPTY_CONTRAST.finditer(line)):
+            stock += 1
+            warnings.append(f"{loc} generic LLM phrasing '{m.group(0)}': state the specific claim [C74]")
+    n_words = max(len(re.findall(r"\w+", text)), 1)
+    per_1k = 1000 * stock / n_words
+    if stock >= STOCK_BLOCK_MIN and per_1k >= STOCK_BLOCK_PER_1K:
+        blockers.append(f"{name}: {stock} generic LLM phrases ({per_1k:.1f} per 1,000 words, limit {STOCK_BLOCK_PER_1K:g}); "
+                        f"rewrite with the q1-write skill [C74,E132]")
+    dashes = text.count("—") + len(re.findall(r"\s--\s", text))
+    if 1000 * dashes / n_words > DASH_WARN_PER_1K:
+        warnings.append(f"{name}: {dashes} em dashes ({1000 * dashes / n_words:.1f} per 1,000 words): use commas, colons or "
+                        f"full stops; keep en dashes in ranges [C74]")
+    return blockers, warnings
+
+
 # ----------------------------------------------------------------------------- analysis code hygiene
 
 SYNTHETIC = re.compile(

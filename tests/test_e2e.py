@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_hardening import fake_fetch  # noqa: E402
+from test_journal_style import GUIDE, HAS_PANDOC, PROFILE  # noqa: E402
 from test_rosctl import EXAMPLE, ProjectCase, quiet, rosctl  # noqa: E402
 
 PROSE = ("This sentence documents a concrete decision with its reason, data source and expected effect "
@@ -157,6 +158,8 @@ class TestEndToEnd(ProjectCase):
                                                     "A2 random five-fold comparison arm.\n\n")
         self.write("protocol/PROTOCOL.md", body + "## 11. Deviations\n\nNone yet.\n")
         self.pre_review("S2")
+        self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE)  # the journal's rules are fixed before writing (C72)
+        self.write("submission/JOURNAL_PROFILE.md", PROFILE.replace(" (CSL: elsevier-harvard)", ""))  # offline: no CSL fetch
 
     def s3_data(self):
         import random
@@ -254,7 +257,6 @@ class TestEndToEnd(ProjectCase):
                    "- [x] owner verified quartile on SCImago and recorded the source\n- [x] all statements present\n")
         self.write("submission/JOURNAL_CHECK.csv", "journal,publisher,issn,quartile,quartile_source,checked_date,scope_fit,apc_or_route,ai_policy_url,owner_verified\n"
                    "Journal X,Pub,0000-0000,Q1,SJR 2025,2026-11-14,yes,subscription,https://example.org,yes\n")
-        self.write("submission/GUIDE_FOR_AUTHORS.txt", "Guide for authors downloaded by the owner. " * 40)
 
     # ---------------------------------------------------------------- the test
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
@@ -307,6 +309,13 @@ class TestEndToEnd(ProjectCase):
         self.assertEqual(code, 1); self.assertIn("not produced by a logged", out)
         metrics.write_text(honest)
 
+        ms.write_text(good + "\nI hope this helps! Let me know if you want a longer discussion.\n")
+        code, out = self.gate("S7")  # a chatbot wrapper left in the paper (C74)
+        self.assertEqual(code, 1); self.assertIn("[C74", out)
+        ms.write_text(good.replace("## 4. Discussion", "## 4. Interpretation"))
+        code, out = self.gate("S7")  # the journal's required section order is broken (C73)
+        self.assertEqual(code, 1); self.assertIn("[C73]", out)
+
         ms.write_text(good.replace("Validation design matters.", "These results prove that validation design matters."))
         code, out = self.gate("S7")  # misreporting language must fail the gate itself, not only the linter
         self.assertEqual(code, 1); self.assertIn("[E41]", out)
@@ -319,6 +328,12 @@ class TestEndToEnd(ProjectCase):
         self.assertEqual(code, 1); self.assertIn("after the S4 test lock", out)
         locked.write_text(original_test)
         self.assert_gate("S7")
+
+        if HAS_PANDOC:  # a passing gate exports the final Word file, not a draft (C76)
+            code, out = quiet(rosctl.main, ["export-docx"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("S7 gate passed", out)
+            self.assertTrue((self.proj / "submission/out/manuscript.docx").is_file())
 
 
 if __name__ == "__main__":

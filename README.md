@@ -217,16 +217,16 @@ Full guide with weak-to-strong examples: [docs/PROPOSAL_GUIDE.md](docs/PROPOSAL_
 
 | Stage | The AI agent does | You do | `rosctl gate` checks |
 |---|---|---|---|
-| **S0** Proposal | lints and critiques the proposal, suggests sharper framings | write it, accept or reject edits | no placeholders; gap backed by ≥5 cited prior works (DOI/citekey) and classified; falsifiable hypotheses with decision rule and smallest effect size; data with URL, licence and access status; validation, baselines, uncertainty and multiplicity plans; sample-size justification; null-result plan; ≥3 mitigated threats; ≥3 planned figures; neutral questions; agent permission file intact |
+| **S0** Proposal | lints and critiques the proposal, suggests sharper framings | write it, accept or reject edits | no placeholders; gap backed by ≥5 cited prior works (DOI/citekey) and classified; falsifiable hypotheses with decision rule and smallest effect size; primary target journal with its guide-for-authors URL; data with URL, licence and access status; validation, baselines, uncertainty and multiplicity plans; sample-size justification; null-result plan; ≥3 mitigated threats; ≥3 planned figures; neutral questions; agent permission file intact |
 | **S1** Literature | `rosctl search` (logged, raw output kept), counter-evidence and grey/regional searches, `rosctl add-ref` (verified references), `rosctl fetch-text`, closest-work table, novelty verdict, independent pre-review | read the 3 closest papers, **approve S1** | `review/PRE_REVIEW_S1.md` from an independent reviewer with `Verdict: proceed`; ≥10 queries over ≥3 sources, counter-evidence and grey-literature searches, every reference exists, title and metadata match, not retracted, verdict with contrary evidence and search limitations, no prompt injection in sources |
-| **S2** Protocol | drafts the pre-registered analysis plan, gets an independent design pre-review | check it tests what you care about, **approve S2** (freezes it) | `review/PRE_REVIEW_S2.md` with `Verdict: proceed`; every analysis labelled A1, A2, ...; all sections, decision rules, 24 method rules (e.g. ANOVA needs sum-of-squares type, ML needs seeds and baselines, causal questions need identification) |
+| **S2** Protocol | drafts the pre-registered analysis plan, gets an independent design pre-review, saves the journal's guide and fills the journal profile | check it tests what you care about, **approve S2** (freezes it) | `review/PRE_REVIEW_S2.md` with `Verdict: proceed`; `submission/JOURNAL_PROFILE.md` built from the saved guide for authors (limits must appear in the guide, 2+ exemplar papers); every analysis labelled A1, A2, ...; all sections, decision rules, 24 method rules (e.g. ANOVA needs sum-of-squares type, ML needs seeds and baselines, causal questions need identification) |
 | **S3** Data | `rosctl fetch` (download, hash, provenance, read-only), data card, schema, cleaning log | confirm licences and large downloads | hashes match, licences recorded, units/ranges/dates valid, personal data needs an ethics note, every cleaning step logged |
 | **S4** Analysis | pinned environment, `rosctl verify-deps`, tested leakage-free code, runs via `rosctl run` | check results are plausible | logged successful runs and tests, split manifest shows no leakage, no fake-data fallbacks or silenced errors, results scripts read data (never typed results), outputs produced by logged runs and not stale, tests locked |
 | **S5** Re-computation | computes key statistics a second, independent way | — | every hypothesis covered, values agree within tolerance, audit written by a logged run |
 | **S6** Figures | one script per figure, colour-blind safe | judge each figure's message | script exists, produced by a logged run, error-bar type declared, ≥300 dpi for raster |
-| **S7** Manuscript | drafts in the right order; `rosctl provenance --apply`, `rosctl cite-number`, `rosctl log-ai` | revise voice and interpretation | every number traced to an exact cell (including `p < .001`), citations only as `[@citekey]` and verified with a matching quote from fetched text, overlapping closest works read in full text, every pre-registered analysis executed or declared, reporting checklist completed, p-values recomputed, misleading language blocked, all hypotheses reported, limitations specific, AI use declared |
+| **S7** Manuscript | drafts for the target journal in the right order (`q1-write` skill); `rosctl provenance --apply`, `rosctl cite-number`, `rosctl log-ai`; `rosctl export-docx --draft` for your supervisor | revise voice and interpretation in your own words | every number traced to an exact cell (including `p < .001`), citations only as `[@citekey]` and verified with a matching quote from fetched text, overlapping closest works read in full text, every pre-registered analysis executed or declared, reporting checklist completed, p-values recomputed, misleading language blocked, all hypotheses reported, limitations specific, AI use declared; the journal's section order and limits met; no chatbot residue, truncated sections or dense stock LLM phrasing |
 | **S8** Review | independent reviewer panel (editor, methods, domain, reproducibility) and fixes | read reviews, answer checklist, spot-check samples, **approve S8** | four reports, at least one reviewer not the drafting model, scorecard taken from reviewers' `SCORE` lines (never higher), all 15 rubric scores ≥4 with evidence, no open major issue |
-| **S9** Submission | cover letter, formatting, checklist, archive | verify journal, similarity check, **approve S9**, **submit** | checklist ticked, guide for authors downloaded, journal verified by you |
+| **S9** Submission | cover letter, `rosctl export-docx` (Word file in the journal's citation style), checklist, archive | verify journal, similarity check, confirm you revised the text yourself, **approve S9**, **submit** | checklist ticked, guide for authors downloaded, journal verified by you |
 | **S10** Revision | response to reviewers, new analyses | decide disagreements, submit | every comment answered, every claimed change really in the manuscript |
 
 Agent-facing details for each stage: [`skills/q1-pipeline/stages/`](skills/q1-pipeline/stages/).
@@ -238,7 +238,7 @@ What to check before each approval: [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
    This matters: Claude Code applies the project's permission rules (`.claude/settings.json`) only when the
    session starts in that folder. Started from a parent folder, it still reads the rules and skills but
    the protection against editing raw data and self-approval is not active.
-2. Claude Code reads `CLAUDE.md` and finds the five skills in `.claude/skills/` automatically.
+2. Claude Code reads `CLAUDE.md` and finds the six skills in `.claude/skills/` automatically.
 3. Optional literature servers: `cp .mcp.json.example .mcp.json` (needs `./install.sh --with-tools`).
 4. Use the start prompt from section 5.
 
@@ -254,9 +254,14 @@ constitution says it wins on conflict. Add the optional MCP servers in Antigravi
 same commands as `.mcp.json.example`. Start prompt:
 
 ```
-Follow AGENTS.md. Use the q1-pipeline skill in .agents/skills. Start with `rosctl status` and continue from
-the current stage, using the rosctl helpers; stop at each human gate with a checkpoint.
+Follow AGENTS.md, including section 7 (effort contract). Use the q1-pipeline skill in .agents/skills (and
+q1-write for the manuscript). Start with `rosctl status` and continue from the current stage, using the
+rosctl helpers; stop at each human gate with a checkpoint.
 ```
+
+In Antigravity's model picker, choose the strongest model and its highest thinking level for S1, S2, S7 and
+S8. The effort contract and the gates make low effort visible: truncated sections, unread sources and
+unchecked numbers fail the gate.
 
 **Gemini CLI, Codex, Cursor and others:** point the agent at `AGENTS.md` and
 `.agents/skills/q1-pipeline/SKILL.md`. The gates are enforced by `rosctl`, not by the agent.
@@ -289,6 +294,7 @@ review with another (which is exactly what S8 needs).
 | `rosctl log-ai --tool --model --purpose` | records AI assistance for the disclosure statement | — |
 | `rosctl run -- <command>` | runs your analysis and logs it (time, commit, exit code, outputs) | — (a failed run blocks the gate) |
 | `rosctl hash <paths>` | prints file hashes for manual provenance | — |
+| `rosctl export-docx [--draft] [--with-sources]` | builds `submission/out/manuscript.docx` with pandoc: journal citation style (CSL), figures, your Word template if `submission/reference.docx` exists; `--draft` marks a review copy, `--with-sources` keeps evidence tags for a supervisor | the S7 gate fails (unless `--draft`); pandoc is missing |
 
 **Verification**
 
@@ -297,7 +303,7 @@ review with another (which is exactly what S8 needs).
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
 | `rosctl verify-deps` | check every declared package exists and is not brand new (anti-"slopsquatting") |
-| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions` |
+| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style` |
 
 **Human only (refused inside AI sessions)**
 
@@ -309,13 +315,13 @@ review with another (which is exactly what S8 needs).
 
 ## 11. Your approvals: the human checklist
 
-`rosctl approve` asks you to type `yes` to a short list of things only a human can confirm (26 items in
+`rosctl approve` asks you to type `yes` to a short list of things only a human can confirm (28 items in
 total), for example:
 
 - **S1:** "I read the three closest papers in full text myself." "Novelty rests on evidence, not on missing search hits."
 - **S2:** "Every protocol constant (doses, varieties, seasons, units) comes from cited official sources."
 - **S8:** "No overstatement: no may→does, lab→field, correlation→causation." "I can explain and defend every analysis myself." Plus a random sample of 3 numbers and 3 claims you must check against the source.
-- **S9:** "Ethics, funding and data-availability statements are true." "No confidential material was sent to AI services that policy forbids."
+- **S9:** "Ethics, funding and data-availability statements are true." "No confidential material was sent to AI services that policy forbids." "I revised every section in my own words and can explain every sentence and number without the AI."
 
 Typing `yes` means you take responsibility. The checklist is only as strong as your honesty.
 
@@ -326,7 +332,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 58 automated, fail-closed checks and 26 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 76 automated, fail-closed checks and 28 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -367,8 +373,9 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 96 automated tests (unit, control, end-to-end with fault injection), green on Python 3.9, 3.12
-  and 3.13 in CI. Mutation testing: disabling any check makes the tests fail.
+- **Tests:** 135 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+  export), green on Python 3.9 and 3.14 locally and in CI. Targeted mutation testing of the v1.4-v1.6 rules:
+  every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
   had to be hand-written; the data-schema check caught a genuine error in public FAO data; the pilot also
@@ -382,7 +389,7 @@ If an editor questions a result, these files are your answer.
 
 - **No acceptance guarantee.** Significance, timing and reviewers are outside anyone's control.
 - **Meaning is judged by people.** Whether a cited passage truly supports a claim, or whether a method fits the
-  question, is checked by reviewers and by your checklist, not by code. 31 of the 136 risks keep a high
+  question, is checked by reviewers and by your checklist, not by code. 30 of the 136 risks keep a high
   residual risk for this reason (see the matrix).
 - **Pattern-based checks have gaps:** numbers written as words, non-standard statistics notation, new kinds
   of hidden instructions.
@@ -390,6 +397,10 @@ If an editor questions a result, these files are your answer.
   the rules, not cryptography.
 - **Time saved has not been measured against a manual baseline.** The pilot measured agent time only.
 - **Computational research only.** Field and lab data collection are outside the scope.
+- **No AI-detector guarantee.** The style check removes generic LLM prose; it does not make text
+  "undetectable", and no tool can promise that. Declare AI use; revise the text yourself (H28).
+- **Journal rules are only as good as the saved guide.** Limits are cross-checked against the guide's text;
+  scope fit and editorial taste remain human judgements.
 
 ---
 
@@ -471,12 +482,12 @@ q1-research-os/
 ├── bin/          rosctl.py (gates, commands) · rosqa.py (content checks) · rosrefs.py (references, packages)
 │                 rosstats.py (p-value engine) · rosauto.py (helpers) · gen_matrix_doc.py
 ├── core/         CONSTITUTION.md · Q1_RUBRIC.md · CONTROLS.csv · ERROR_CONTROLS.csv
-├── skills/       q1-pipeline (+ stages S0…S10) · q1-proposal · q1-literature · q1-verify · q1-review
+├── skills/       q1-pipeline (+ stages S0…S10) · q1-proposal · q1-literature · q1-verify · q1-review · q1-write
 ├── domains/      agriculture · software-engineering · _template
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        125 tests (incl. red-team and mutation-checked)
+├── tests/        135 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

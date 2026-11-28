@@ -13,7 +13,8 @@
   1. Field Crops Research: publishes yield-estimation and transferability studies with agronomic interpretation
   2. Computers and Electronics in Agriculture: strong fit for ML validation methodology in agriculture
   3. European Journal of Agronomy: accepts modelling studies with clear agronomic relevance
-- **Article type and limits:** Research article, about 8,000 words, abstract up to 250 words (to confirm in S9)
+- **Primary target journal:** Field Crops Research; guide for authors: https://www.sciencedirect.com/journal/field-crops-research/publish/guide-for-authors (downloaded and turned into `submission/JOURNAL_PROFILE.md` in S2, before any writing)
+- **Article type and limits:** Research article, about 8,000 words, abstract up to 250 words (to confirm from the guide in S2)
 - **Owner(s):** first author (agriculture background), supervisor as senior author
 - **Communication language (agent → owner):** বাংলা for explanations, English for the manuscript
 - **Deadline / time budget:** 12 weeks, about 15 hours per week

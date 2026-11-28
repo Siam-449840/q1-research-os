@@ -38,7 +38,7 @@ Check it: `rosctl lint-proposal` · Get coaching: ask the agent to use the `q1-p
 
 | Section | What excellent looks like | Common mistakes |
 |---|---|---|
-| 0 Metadata | Domain pack set; 2–3 ranked journals with a one-line fit reason; limits; communication language; realistic time budget | No journals ("decide later") → the agent cannot match scope or format |
+| 0 Metadata | Domain pack set; 2–3 ranked journals with a one-line fit reason; the primary target journal with its guide-for-authors URL (the paper is written for it); limits; communication language; realistic time budget | No journals ("decide later") → the agent cannot match scope or format |
 | 1 Contribution | ≤ 60 words; names the question, evidence and why it matters | "We apply X to Y" (method-on-region) |
 | 2 Problem & significance | Who is affected, what decision depends on it, magnitude (to be verified in S1) | Generic "food security is important" |
 | 3 Knowledge & gap | Known / contested / missing; gap typed and stated as a checkable claim; closest works you know | "No one has studied this" without a search |

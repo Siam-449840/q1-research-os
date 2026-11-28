@@ -107,7 +107,7 @@ REFORMS, MIAPPE, ODD) and its pitfall list (`.ros/domain/PITFALLS.md`).
 | `refs/refs.bib` | Verified bibliography (export from Zotero if used) | Agent + owner |
 | `ledgers/` | Provenance, claim support, run log, recompute audit, decisions | Agent |
 | `review/` | Q1 scorecard, issues, response to reviewers | Reviewer agents |
-| `submission/` | Cover letter, checklist, journal verification | Agent drafts, owner submits |
+| `submission/` | Journal profile (S2), cover letter, checklist, journal verification, `out/manuscript.docx` | Agent drafts, owner submits |
 | `.ros/` | State, domain pack, rubric (managed by `rosctl` only) | `rosctl` |
 
 ## 6. Independent review early and late (v1.5)
@@ -117,3 +117,25 @@ not worked on this project): `review/PRE_REVIEW_S1.md` judges novelty, gap and p
 `review/PRE_REVIEW_S2.md` judges design, validation, baselines and the analysis plan. Each states
 `Reviewer:` and `Verdict: proceed | revise`. Fix every point raised before asking for approval. At S8 the
 scorecard is copied from the reviewers' `SCORE|<dimension>|<1-5>|<evidence>` lines and is never higher.
+
+## 7. Effort contract (v1.6, binds every model: Claude, Gemini, Codex, ...)
+
+Work at the strongest level you have. The gates detect the usual shortcuts, so a shortcut only costs a
+failed gate later.
+
+- **Read whole inputs.** Read every file, paper and guide you rely on to the end, in chunks if needed. If you
+  could not read something (paywall, size, format), say so; never summarise what you did not read.
+- **Write whole outputs.** Never write "omitted for brevity", "rest unchanged", "similarly for the others", or
+  a line of "..." in project files: the S7 gate blocks these (C75). If a section is long, write it in
+  several turns.
+- **Write for the target journal.** Before drafting, read `submission/JOURNAL_PROFILE.md` and its exemplar
+  papers; use the `q1-write` skill. The S7 gate enforces the journal's limits (C73) and blocks chatbot
+  residue and stock LLM phrasing (C74).
+- **Check, then claim.** After every chunk run the stage's checks; before saying anything is done, paste the
+  gate output. "Should pass" is not evidence.
+- **Ask instead of guessing** when a fact, number, source or decision is missing.
+- **Owner:** select the strongest available model and its highest reasoning or thinking level in your IDE
+  (Antigravity, Claude Code, Gemini CLI) for S1, S2, S7 and S8.
+
+The manuscript is the owner's work. The agent drafts; the owner revises it in their own words and declares
+the AI use (H28).
