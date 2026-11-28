@@ -69,7 +69,9 @@ class TestOwnData(ProjectCase):
     def test_owner_collected_data_passes_s3_without_url_but_needs_protocol_and_ethics(self):
         code, out = self.add()
         self.assertEqual(code, 0, out)
-        self.assertTrue((self.proj / "data/raw/D1/field_trial_2025/plots.csv").is_file())
+        copied = self.proj / "data/raw/D1/field_trial_2025/plots.csv"
+        self.assertTrue(copied.is_file())
+        self.assertEqual(copied.stat().st_mode & 0o777, 0o444)  # raw data is read-only
         blockers = self.s3()
         self.assertNotIn("source_url", blockers)
         self.assertNotIn("sha256 mismatch", blockers)
@@ -122,6 +124,7 @@ class TestOwnData(ProjectCase):
         self.assertIn("source_url must say where", problems)
         self.assertIn("ethics must be", problems)
         self.assertNotIn("COLLECTION_PROTOCOL", problems)
+        self.assertIn("license is empty", " ".join(rosctl.rosauto.provenance_problems(dict(row, license=" "), 0)))
         self.assertIn("origin must be one of", " ".join(rosctl.rosauto.provenance_problems({"origin": "mine"}, 0)))
 
 
