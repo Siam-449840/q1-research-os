@@ -41,7 +41,8 @@ Give magnitudes ("affects N ha / N farmers / N USD / N% of variance"), each to b
 ## 3. State of Knowledge and Gap
 
 <!-- What is established, what is contested, what is missing. Name the closest works you already know
-(author, year, DOI if known); the agent will verify and expand to >= 10 in S1.
+(author, year, DOI): at least 5 by DOI or [@citekey], or the S0 gate blocks. The agent verifies and expands
+to >= 10 in S1.
 Classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap.
 State the gap as something checkable: "No study has X under Y" will be tested in S1. -->
 
@@ -82,7 +83,8 @@ robustness/sensitivity/ablation plan; software stack. -->
 - **Validation strategy:** <e.g. leave-one-region-out and leave-one-year-out cross-validation>
 - **Uncertainty:** <bootstrap CIs / Bayesian posterior intervals / ensemble spread>
 - **Robustness and sensitivity:** <alternative specifications, ablations, sensitivity to key choices>
-- **Multiplicity:** <how multiple tests/comparisons are controlled>
+- **Multiplicity:** <Holm / FDR / hierarchical testing, or "single confirmatory test">
+- **Sample size:** <power, precision or minimum detectable effect; simulation is fine>
 - **Software and compute:** <Python/R, key libraries, hardware limits>
 
 ## 7. Expected Results and Planned Figures

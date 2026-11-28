@@ -75,6 +75,10 @@ Before `rosctl approve S1`:
   already blocks fabricated, mis-titled and retracted entries; skim the registered titles anyway).
 - Red flags: novelty based on "zero search hits"; references you cannot open; a verdict that never
   mentions a competitor.
+- Read `review/PRE_REVIEW_S1.md`: an independent reviewer's verdict on novelty and positioning. Every point
+  must be addressed before you approve (the gate requires `Verdict: proceed`).
+- Put legal PDFs of the overlapping closest works in `literature/pdfs/` now: the S7 gate blocks citing them
+  from abstracts only.
 
 ### S2: Protocol (gate; this freezes the plan)
 Before `rosctl approve S2`:
@@ -82,6 +86,8 @@ Before `rosctl approve S2`:
 - Validation matches the data (spatial / temporal / grouped). No random K-fold for the headline result.
 - Baselines are strong and tuned with equal effort.
 - Exploratory analyses are labelled as such.
+- Read `review/PRE_REVIEW_S2.md` (independent design review). The pilot's weakest points, baseline parity and
+  confounders, are cheap to fix here and expensive after the freeze.
 - After approval, the protocol's SHA-256 is recorded. Any edit above `## Deviations` fails every
   later gate. Deviations are allowed, but they are dated, justified and reported.
 
@@ -116,7 +122,11 @@ Before `rosctl approve S2`:
 Before `rosctl approve S8`:
 - Read every reviewer report in `review/`. Were reviewers independent (fresh sessions)?
 - Every major issue is resolved (with a diff) or justified (with an argument you agree with).
-- Every rubric dimension is ≥ 4 with evidence you find convincing.
+- Every rubric dimension is ≥ 4 with evidence you find convincing; the scorecard may not exceed the scores
+  reviewers wrote in their `SCORE` lines.
+- Open the code of every row in `ledgers/PROTOCOL_EXECUTION.csv` and confirm it implements the protocol's
+  definition (H27): a number can exist and still mean the wrong thing.
+- `submission/REPORTING_CHECKLIST.md` maps each guideline item to where the paper answers it; spot-check three.
 
 ### S9: Submission (gate)
 Before `rosctl approve S9`:

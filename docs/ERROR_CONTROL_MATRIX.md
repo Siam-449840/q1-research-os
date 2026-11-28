@@ -16,7 +16,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63 | fail-closed gate + human gate | high |
 | 5 | Literature | Overstating a paper's findings | C11, H11 | fail-closed gate + human gate | high |
 | 6 | Literature | Retracted paper used as valid source | C04 | fail-closed gate | medium |
-| 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05 | fail-closed gate + human gate | medium |
+| 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69 | fail-closed gate + human gate | medium |
 | 8 | Literature | Pretending to have read the PDF | C08 | fail-closed gate | low |
 | 9 | Literature | Misreading PDF tables/figures | C39, H10 | fail-closed gate + human gate | medium |
 | 10 | Literature | Fabricated quotations and page numbers | C08, C63 | fail-closed gate | low |
@@ -27,15 +27,15 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 15 | Literature | One-sided literature (English/western/open access only) | C18, H03 | fail-closed gate + human gate | medium |
 | 16 | Literature | Broken DOIs and URLs | C01, C06 | fail-closed gate | low |
 | 17 | Novelty | 'No previous research' claims | C10, C17, C20, H02 | fail-closed gate + human gate | medium |
-| 18 | Novelty | False research gap | C17, C20, H02 | fail-closed gate + human gate | medium |
-| 19 | Novelty | Old method under a new name | C16, H02 | fail-closed gate + human gate | high |
-| 20 | Novelty | Overstated importance and feasibility | C15, H04 | fail-closed gate + human gate | medium |
-| 21 | Novelty | Sycophancy | C22, H04 | fail-closed gate + human gate | high |
-| 22 | Design | Untestable or vague hypothesis | C21, C23 | fail-closed gate | low |
+| 18 | Novelty | False research gap | C17, C20, H02, C67, C68 | fail-closed gate + human gate | medium |
+| 19 | Novelty | Old method under a new name | C16, H02, C68 | fail-closed gate + human gate | high |
+| 20 | Novelty | Overstated importance and feasibility | C15, H04, C67 | fail-closed gate + human gate | medium |
+| 21 | Novelty | Sycophancy | C22, H04, C68 | fail-closed gate + human gate | high |
+| 22 | Design | Untestable or vague hypothesis | C21, C23, C67 | fail-closed gate | low |
 | 23 | Design | Design does not match the question | C24, H06 | fail-closed gate + human gate | medium |
 | 24 | Design | Pseudoreplication | C24, H07 | fail-closed gate + human gate | medium |
 | 25 | Design | Blocking and design-structure errors | C24, H07 | fail-closed gate + human gate | medium |
-| 26 | Design | Fabricated or wrong sample size / power | C24, C39, H08, C61 | fail-closed gate + human gate | medium |
+| 26 | Design | Fabricated or wrong sample size / power | C24, C39, H08, C61, C67 | fail-closed gate + human gate | medium |
 | 27 | Design | Missing controls or confounders | C24, H06 | fail-closed gate + human gate | medium |
 | 28 | Design | Fabricated protocol values | C39, H08 | fail-closed gate + human gate | medium |
 | 29 | Design | Fabricated local facts | C39, H08 | fail-closed gate + human gate | medium |
@@ -66,7 +66,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 54 | ML | Single-seed results | C24 | fail-closed gate | medium |
 | 55 | ML | Wrong metric (accuracy on imbalanced data) | C24 | fail-closed gate | medium |
 | 56 | ML | Hyperparameter tuning on the test set | C24, C36 | fail-closed gate | medium |
-| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29 | fail-closed gate | low |
+| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29, C70 | fail-closed gate | low |
 | 58 | Interpretation | Over-generalisation | H11 | mandatory human gate | high |
 | 59 | Interpretation | Untested mechanism as explanation | H11 | mandatory human gate | high |
 | 60 | Interpretation | Hiding or spinning negative results | C41, C59, C11, H16 | fail-closed gate + human gate | medium |
@@ -86,7 +86,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23 | fail-closed gate + human gate | low |
 | 76 | Agent | Claiming everything was verified | C57 | fail-closed gate | low |
-| 77 | Agent | Self-evaluating own work as excellent | C46, C47 | fail-closed gate | medium |
+| 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57 | fail-closed gate | medium |
 | 80 | Agent | Silently changing scope or method | C23, C41, C59 | fail-closed gate | low |
@@ -98,7 +98,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | 86 | Reasoning | Stopping search once support is found | C17, C20 | fail-closed gate | medium |
 | 87 | Reasoning | Inventing a middle ground between contradictions | H14 | mandatory human gate | high |
 | 88 | Reasoning | Citation count taken as correctness | H14 | mandatory human gate | high |
-| 89 | Reasoning | Verification with the same model | C47, H20 | fail-closed gate + human gate | medium |
+| 89 | Reasoning | Verification with the same model | C47, H20, C68, C71 | fail-closed gate + human gate | medium |
 | 90 | Synthesis | Keywords decide what is found | C16, H03 | fail-closed gate + human gate | medium |
 | 91 | Synthesis | Amplified publication bias | H14 | mandatory human gate | high |
 | 92 | Synthesis | Winner's curse | H14 | mandatory human gate | high |
@@ -217,6 +217,11 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 57, mandatory 
 | C64 | auto | S4 | `check_code` | A script that writes results/ but reads no data or upstream file is blocked (typed-in results) |
 | C65 | auto | S5 | `check_outputs` | RECOMPUTATION_AUDIT rows must be written by a logged re-computation run, never typed |
 | C66 | auto | S7 | `check_citations` | Unchecked manuscript sources (.tex/.docx) blocked; underscore drafts warned at S7 and blocked at S9 |
+| C67 | auto | S0 | `lint_proposal` | Proposal must cite >= 5 prior works by DOI/citekey, classify the gap, give a smallest effect size per hypothesis, uncertainty and multiplicity plans, a falsification/null-result plan, >= 3 mitigated threats, a sample-size justification and >= 3 planned figures |
+| C68 | auto | S1 | `check_pre_review` | Independent pre-review before S1 (novelty) and S2 (design): >= 150 words, reviewer not in AI_USAGE_LOG, 'Verdict: proceed' |
+| C69 | auto | S7 | `check_citations` | Cited closest works with partial/direct overlap must be read in full text (fetched from a legal PDF) |
+| C70 | auto | S7 | `check_reporting_checklist` | submission/REPORTING_CHECKLIST.md names the guideline and maps >= 8 items to where the manuscript reports them |
+| C71 | auto | S8 | `check_review` | Every scorecard dimension must come from a reviewer SCORE line and cannot exceed the lowest reviewer score |
 | H01 | human | S1 | `rosctl approve S1` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | S1 | `rosctl approve S1` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |
 | H03 | human | S1 | `rosctl approve S1` | Regional, grey and non-English sources relevant to the setting (national institutes, theses, reports) were searched. |

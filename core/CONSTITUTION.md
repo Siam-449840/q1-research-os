@@ -28,7 +28,9 @@ untraceable or overclaimed.
 5. **Every citation is real and supports the claim.** Cite only entries in `refs/refs.bib` that have a
    DOI or URL. A resolving DOI proves only that the paper exists: before citing it for a claim, read the
    relevant passage and record it in `ledgers/CLAIM_SUPPORT.csv` (location + short quote + support level).
-   Run `rosctl verify-refs` after every change to `refs.bib`; never hand-edit its ledger.
+   Run `rosctl verify-refs` after every change to `refs.bib`; never hand-edit its ledger. Cite only as
+   `[@citekey]`; source texts come only from `rosctl fetch-text`; a closest work that overlaps with this
+   study is cited only after reading its full text.
 6. **Explicit source binding while drafting.** Every scientific claim in a draft carries its source:
    `[@citekey]` for literature or `[Source: results/<file>]` for our results.
 7. **The protocol is frozen before confirmatory analysis.** After the owner approves S2, never edit
@@ -107,3 +109,11 @@ REFORMS, MIAPPE, ODD) and its pitfall list (`.ros/domain/PITFALLS.md`).
 | `review/` | Q1 scorecard, issues, response to reviewers | Reviewer agents |
 | `submission/` | Cover letter, checklist, journal verification | Agent drafts, owner submits |
 | `.ros/` | State, domain pack, rubric (managed by `rosctl` only) | `rosctl` |
+
+## 6. Independent review early and late (v1.5)
+
+Before asking the owner to approve S1 or S2, get an independent pre-review (a human, or a model that has
+not worked on this project): `review/PRE_REVIEW_S1.md` judges novelty, gap and positioning;
+`review/PRE_REVIEW_S2.md` judges design, validation, baselines and the analysis plan. Each states
+`Reviewer:` and `Verdict: proceed | revise`. Fix every point raised before asking for approval. At S8 the
+scorecard is copied from the reviewers' `SCORE|<dimension>|<1-5>|<evidence>` lines and is never higher.

@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
 import rosauto  # noqa: E402  (sibling stdlib-only modules)
@@ -288,6 +288,7 @@ def lint_proposal(path: Path) -> Report:
     for ph in placeholders(text):
         rep.block(f"placeholder text left: {ph!r}")
     _lint_contribution(sections, rep)
+    _lint_gap(sections, rep)
     _lint_hypotheses(sections, rep)
     _lint_data(sections, rep)
     _lint_methods(sections, rep)
@@ -306,6 +307,21 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
         rep.block("Metadata must name the 'Domain pack' (e.g. agriculture)")
 
 
+GAP_TYPES = ("evidence gap", "method gap", "data gap", "coverage gap", "contradiction", "transferability gap")
+MIN_PROPOSAL_REFS = 5
+
+
+def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
+    """A gap is a claim about the literature: it needs named, identifiable prior work and a type. [C67, E17, E19]"""
+    body = find_section(sections, "gap") or ""
+    refs = set(re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", body)) | set(CITE_RE.findall(body))
+    if len(refs) < MIN_PROPOSAL_REFS:
+        rep.block(f"State of Knowledge and Gap cites {len(refs)} prior works by DOI or [@citekey] (need >= "
+                  f"{MIN_PROPOSAL_REFS}): name the closest works so S1 can verify the gap [C67]")
+    if not any(t in body.lower() for t in GAP_TYPES):
+        rep.block("classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap [C67]")
+
+
 def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
     body = find_section(sections, "research questions") or ""
     rqs = set(re.findall(r"\bRQ\s?(\d+)\b", body))
@@ -319,8 +335,8 @@ def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
         n = low.count(field)
         if n < len(hyps):
             rep.block(f"each hypothesis needs a '{field}' line ({n} found for {len(hyps)} hypotheses)")
-    if "smallest effect" not in low and "effect size" not in low:
-        rep.warn("state the smallest effect size of interest for each hypothesis")
+    if low.count("smallest effect") < len(hyps):
+        rep.block("each hypothesis needs a 'Smallest effect size of interest' line with a justification [C67]")
 
 
 def _lint_data(sections: Dict[str, str], rep: Report) -> None:
@@ -330,7 +346,7 @@ def _lint_data(sections: Dict[str, str], rep: Report) -> None:
     if not re.search(r"licen[cs]e", body, re.I):
         rep.block("Data section must state each dataset's license")
     if not re.search(r"access", body, re.I):
-        rep.warn("state access status for each dataset (downloaded / API / request needed)")
+        rep.block("state access status for each dataset (downloaded / API / request needed) [C67]")
 
 
 def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
@@ -341,17 +357,29 @@ def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
         rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out)")
     if not re.search(r"robust|sensitivity|ablation", low):
         rep.block("Methods must plan robustness / sensitivity / ablation analyses")
-    if not re.search(r"uncertaint|confidence interval|credible interval|bootstrap", low):
-        rep.warn("plan uncertainty quantification (CIs, bootstrap, posterior intervals)")
+    if not re.search(r"bootstrap|confidence interval|credible interval|posterior|standard error|prediction interval|"
+                     r"conformal|ensemble spread", low):  # a bare "Uncertainty:" label is not a plan
+        rep.block("plan uncertainty quantification (CIs, bootstrap, posterior intervals) [C67]")
+    if not re.search(r"holm|bonferroni|false discovery|\bfdr\b|benjamini|hochberg|single confirmatory|"
+                     r"one confirmatory|hierarchical testing|gatekeeping", low):
+        rep.block("state how multiple comparisons are controlled (or that there is a single confirmatory test) [C67]")
 
 
 def _lint_soft(sections: Dict[str, str], text: str, rep: Report) -> None:
-    figs = len(re.findall(r"\bFig(?:ure)?\.?\s*\d", find_section(sections, "expected results") or "", re.I))
+    expected = find_section(sections, "expected results") or ""
+    figs = len(re.findall(r"\bFig(?:ure)?\.?\s*\d", expected, re.I))
     if figs < 3:
-        rep.warn(f"plan >= 3 figures with their one-line message (found {figs})")
+        rep.block(f"plan >= 3 figures with their one-line message (found {figs}) [C67]")
+    if not re.search(r"hypothes[ie]s fail|null result|negative result|not supported", expected, re.I):
+        rep.block("say what result would falsify the hypotheses and what you would publish then [C67, E84]")
     threats = find_section(sections, "threats") or ""
-    if len(re.findall(r"^\s*[-*\d]", threats, re.M)) < 3:
-        rep.warn("list >= 3 threats to validity, each with a mitigation")
+    mitigated = [ln for ln in re.findall(r"^\s*[-*\d].*$", threats, re.M) if re.search(r"mitigat|:", ln)]
+    if len(mitigated) < 3:
+        rep.block("list >= 3 threats to validity, each with its mitigation ('<threat>: <mitigation>') [C67]")
+    # "power" alone matched the dataset name NASA POWER: require statistical context
+    if not re.search(r"statistical power|power analysis|power by simulation|power to detect|sample size|"
+                     r"precision of|minimum detectable", text, re.I):
+        rep.block("justify sample size: power, precision or minimum detectable effect (simulation is fine) [C67, E26]")
     low = text.lower()
     for w in HYPE_WORDS:
         if w in low:
@@ -578,6 +606,18 @@ def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], r
                       f"literature/text/{r.get('citekey')}.txt - misquotation or wrong source [E4,E10]")
 
 
+def _check_closest_full_text(root: Path, cited: List[str], rep: Report) -> None:
+    """Positioning against overlapping work needs the full paper, not an abstract (pilot: positioning 2/5). [C69, E7]"""
+    for r in read_csv(root / "literature/CLOSEST_WORK.csv"):
+        key = r.get("citekey", "")
+        if key in cited and r.get("overlap_with_us") in {"partial", "direct"}:
+            m = ACCESS_RE.match(read_text(root / "literature/text" / f"{key}.txt"))
+            if not m or m.group(1).lower() != "full-text":
+                rep.block(f"'{key}' overlaps with this study ({r.get('overlap_with_us')}) but was read as "
+                          f"{m.group(1).lower() if m else 'no text'}: put a legal PDF at literature/pdfs/{key}.pdf and run "
+                          f"`rosctl fetch-text {key}` [C69, E7]")
+
+
 def _check_preprints(root: Path, lines_by_key: Dict[str, List[str]], rep: Report) -> None:
     """Preprints must be labelled as such wherever they are cited. [E14]"""
     for r in read_csv(root / rosrefs.LEDGER):
@@ -631,6 +671,7 @@ def check_citations(root: Path) -> Report:
             rep.warn(f"manuscript/{f.name} is not checked (leading underscore): it must not be submitted")
     cited = [k for k in used if k in bib]
     _check_quotes(root, support, cited, rep)
+    _check_closest_full_text(root, cited, rep)
     _check_preprints(root, lines_by_key, rep)
     return rep
 
@@ -946,6 +987,17 @@ def check_review(root: Path) -> Report:
             rep.block(f"dimension '{dim}': evidence column empty (scores need justification)")
         if row.get("reviewer", "").strip().lower() in SELF_REVIEWERS:
             rep.block(f"dimension '{dim}': reviewer '{row.get('reviewer')}' is not independent")
+    given: Dict[str, List[float]] = {}
+    for p in (root / "review").glob("REVIEW_*.md"):
+        for dim, val in re.findall(r"^SCORE\|([a-z_]+)\|(\d(?:\.\d)?)\b", read_text(p), re.M):
+            given.setdefault(dim, []).append(float(val))
+    for dim in RUBRIC_DIMENSIONS:
+        s_card = to_float((scores.get(dim) or {}).get("score", ""))
+        if dim not in given:
+            rep.block(f"no reviewer wrote 'SCORE|{dim}|<1-5>|<evidence>' in a REVIEW file: the scorecard must come "
+                      f"from reviewers, not be typed [C71]")
+        elif s_card is not None and s_card > min(given[dim]):
+            rep.block(f"scorecard '{dim}' = {s_card:g} exceeds the lowest reviewer score {min(given[dim]):g} [C71]")
     for role in REVIEW_ROLES:
         reports = list((root / "review").glob(f"REVIEW_{role}*.md"))
         if not reports or max(words(read_text(p)) for p in reports) < MIN_REVIEW_WORDS:
@@ -1020,6 +1072,7 @@ def stage_s1(root: Path, state: dict) -> Report:
     _check_search_log(root, log, rep)
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
+    rep.extend(check_pre_review(root, "S1"))
     return rep
 
 
@@ -1065,6 +1118,7 @@ def stage_s2(root: Path, state: dict) -> Report:
                   "multiplicity) so its execution can be checked [E67,E80]")
     if frozen and frozen != protocol_hash(root):
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
+    rep.extend(check_pre_review(root, "S2"))
     return rep
 
 
@@ -1152,6 +1206,32 @@ def stage_s7(root: Path, state: dict) -> Report:
     rep.extend(check_language(root))
     rep.extend(check_ai_log(root))
     rep.extend(check_participant_quotes(root))
+    rep.extend(check_reporting_checklist(root))
+    return rep
+
+
+GUIDELINE_RE = re.compile(r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|"
+                          r"Empirical Standards|ISO 1404[04]", re.I)
+MIN_CHECKLIST_ITEMS = 8
+
+
+def check_reporting_checklist(root: Path) -> Report:
+    """The domain reporting guideline is completed item by item, each pointing to where the paper answers it. [C70]"""
+    rep = Report("reporting checklist")
+    rel = "submission/REPORTING_CHECKLIST.md"
+    text = require_file(root, rel, rep, 40)
+    if not text:
+        return rep
+    if not GUIDELINE_RE.search(text):
+        rep.block(f"{rel} must name the reporting guideline it follows (see .ros/domain/REPORTING.md) [C70]")
+    rows = [ln for ln in text.splitlines() if ln.strip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|\s*$", ln)]
+    items = rows[1:]  # first table row is the header
+    if len(items) < MIN_CHECKLIST_ITEMS:
+        rep.block(f"{rel} has {len(items)} items (need >= {MIN_CHECKLIST_ITEMS}): one row per guideline item [C70]")
+    for ln in items:
+        where = ln.strip().strip("|").split("|")[-1].strip()
+        if not where or where.lower() in {"-", "n/a", "na", "todo", "tbd"}:
+            rep.block(f"{rel}: item '{ln.strip()[:60]}' does not say where the manuscript reports it [C70]")
     return rep
 
 
@@ -1212,6 +1292,36 @@ def check_metric_split(root: Path) -> Report:
 def stage_s8(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
+    return rep
+
+
+PRE_REVIEW_FOCUS = {"S1": "novelty, gap and positioning against the closest work",
+                    "S2": "design, validation strategy, baselines and analysis plan"}
+
+
+def check_pre_review(root: Path, stage: str) -> Report:
+    """Independent review before the owner approves S1 (novelty) and S2 (design), when changes are still cheap.
+    The pilot's weakest points (positioning, baselines) were only found at S8. [C68, E17, E89]"""
+    rep = Report(f"{stage} pre-review")
+    rel = f"review/PRE_REVIEW_{stage}.md"
+    text = read_text(root / rel)
+    if words(text) < MIN_REVIEW_WORDS:
+        rep.block(f"{rel} missing or < {MIN_REVIEW_WORDS} words: an independent reviewer (human or a different model) must "
+                  f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
+        return rep
+    who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
+    used = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
+    if not who:
+        rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
+    elif who.group(1).strip().lower() in used:
+        rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
+                  f"or another model [C68, E89]")
+    elif not used:
+        rep.warn("AI_USAGE_LOG is empty: log the working models (`rosctl log-ai`) so reviewer independence is checkable")
+    verdict = re.search(r"^Verdict:\s*(\w+)", text, re.M | re.I)
+    if not verdict or verdict.group(1).lower() != "proceed":
+        rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
+                  f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")
     return rep
 
 

@@ -75,3 +75,13 @@ recommendation. The owner reads the key papers and runs `rosctl approve S1` (or 
 `rosctl search` for every query (it keeps the raw output and logs hits), `rosctl add-ref <DOI...>` for every
 selected paper (registry BibTeX + verification in one step), `rosctl fetch-text <key...>` for source texts.
 You still screen papers, fill `screened`/`included`, CLOSEST_WORK and the verdict: those are judgements.
+
+## v1.5 requirements (enforced)
+
+- Before the human gate, send `PROPOSAL.md`, `literature/CLOSEST_WORK.csv` and `literature/NOVELTY_VERDICT.md`
+  to an independent reviewer (a human, or a model not listed in `AI_USAGE_LOG`) and save the answer as
+  `review/PRE_REVIEW_S1.md` with `Reviewer: <id>` and `Verdict: proceed | revise` (C68). Address every point;
+  re-review until `proceed`.
+- For every closest work with `partial` or `direct` overlap, ask the owner for a legal PDF at
+  `literature/pdfs/<citekey>.pdf` and run `rosctl fetch-text <citekey>`. Citing such a work from an abstract
+  blocks S7 (C69).

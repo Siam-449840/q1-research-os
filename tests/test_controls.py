@@ -50,6 +50,43 @@ class TestErrorMatrixIntegrity(unittest.TestCase):
         self.assertEqual(set(controls) - used, set(), "controls not linked to any error")
 
 
+class TestStrictProposal(unittest.TestCase):
+    """C67: a proposal passes S0 only with evidence for the gap, falsifiable hypotheses and a defensible design."""
+
+    def lint_without(self, *pairs):
+        import tempfile
+        text = EXAMPLE.read_text()
+        for old, new in pairs:
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "PROPOSAL.md"
+            p.write_text(text)
+            return " ".join(rosctl.lint_proposal(p).blockers)
+
+    def test_example_proposal_passes_all_strict_rules(self):
+        self.assertEqual(rosctl.lint_proposal(EXAMPLE).blockers, [])
+
+    def test_each_missing_element_blocks(self):
+        cases = [
+            ([("(doi:10.3390/w15122278)", "")], "cites 4 prior works"),
+            ([("Gap types: evidence gap and\ntransferability gap", "Kinds: unknown")], "classify the gap"),
+            ([("  - **Smallest effect size of interest:** a correlation of 0.3", "  - **Effect:** 0.3")],
+             "Smallest effect size of interest"),
+            ([("**If hypotheses fail:**", "**Outlook:**")], "falsify the hypotheses"),
+            ([("statistical power for H2", "zones for H2"), ("power by simulation", "careful interpretation")],
+             "justify sample size"),
+            ([("Holm correction across them", "both reported")], "multiple comparisons are controlled"),
+            ([("bootstrap", "resampling-free")], "uncertainty quantification"),
+            ([("Access status", "Status"), ("accessed", "fetched"), ("access", "use")], "access status for each dataset"),
+            ([("- **Fig. 3:**", "- Plot:"), ("- **Fig. 4:**", "- Plot:"), ("- **Fig. 5:**", "- Plot:")], "plan >= 3 figures"),
+            ([("- Internal:", "Internal (dropped)"), ("- External:", "External (dropped)")], ">= 3 threats to validity"),
+        ]
+        for pairs, expected in cases:
+            with self.subTest(expected):
+                self.assertIn(expected, self.lint_without(*pairs))
+
+
 class TestReferenceMetadata(unittest.TestCase):
     TITLE = "title={Cross-validation strategies for data with temporal, spatial, hierarchical, or phylogenetic structure},\n doi={10.1111/ecog.02881},\n"
 

@@ -49,3 +49,9 @@ ethics/consent [E124]; causal questions without identification [E23,E27]; ML wit
 nested tuning, baselines and imbalance-aware metrics [E53-E57]; public benchmarks without a contamination
 statement [E109]; genomics without pinned genome/annotation versions [E114]; repository mining without
 bot/fork/duplicate filters [E123]. At `rosctl approve S2` the owner confirms H06-H09.
+
+## v1.5 requirement (enforced)
+
+Before the human gate, get `review/PRE_REVIEW_S2.md` from an independent reviewer (C68): design versus
+question, validation versus dependence structure, baseline strength and tuning parity, confounders, the
+A# analysis list and the decision rules. `Verdict: proceed` is required; fix and re-review otherwise.

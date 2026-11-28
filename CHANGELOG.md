@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.5.0 (2026-11-28)
+
+Early-gate release: the pilot's weakest points (positioning, baselines, abstract-only reading) were only
+found at S8. v1.5 moves independent judgement and evidence requirements to S0-S2. Report:
+docs/GAP_ANALYSIS_v1.5.md.
+
+- C67 stricter proposal (S0): >= 5 prior works cited by DOI or `[@citekey]`, gap type, smallest effect size
+  per hypothesis, uncertainty and multiplicity methods (labels alone do not count), sample-size
+  justification, null-result plan, >= 3 mitigated threats, >= 3 planned figures, dataset access status.
+  Found while testing: "power" was satisfied by the dataset name "NASA POWER"; now requires statistical context.
+- C68 independent pre-review before S1 (novelty) and S2 (design): reviewer not in AI_USAGE_LOG,
+  `Verdict: proceed` required.
+- C69 cited closest works with partial/direct overlap must be read in full text.
+- C70 `submission/REPORTING_CHECKLIST.md`: guideline named, >= 8 items, each mapped to a manuscript location.
+- C71 scorecard comes from reviewers' `SCORE` lines and can never exceed the lowest reviewer score.
+- Software-engineering domain pack: verified datasets (SWE-bench, HumanEval, CodeXGLUE, CodeSearchNet,
+  BigCloneBench, World of Code, Libraries.io), six ML-on-code pitfalls, minimum reporting items.
+- Docs synced with the enforced rules (README stage table, constitution, playbook, stage playbooks, review skill).
+- The control CSVs are now the source of truth (the earlier generator script was never committed);
+  `bin/gen_matrix_doc.py` renders the matrix doc.
+- Tests 118 -> 125; targeted mutation testing of the new rules 19/19 killed.
+
 ## 1.4.0 (2026-11-15)
 
 Forensic audit release: red-team fault injection against a project that passes every gate. Report:

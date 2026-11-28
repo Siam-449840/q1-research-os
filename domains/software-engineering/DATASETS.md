@@ -14,3 +14,13 @@
 | Stack Exchange data dump | Q&A posts | https://archive.org/details/stackexchange |
 | Defects4J / BugsInPy | Reproducible real bugs (Java / Python) | https://github.com/rjust/defects4j ; https://github.com/soarsmu/BugsInPy |
 | Research software repos | Scientific models with multiple implementations (e.g. AquaCrop, WOFOST/PCSE) | project repositories |
+| World of Code | Cross-ecosystem map of commits, authors and projects for large-scale MSR | https://worldofcode.org/ |
+| Libraries.io | Package and dependency metadata across many ecosystems | https://libraries.io/ |
+| SWE-bench | Real GitHub issues with tests for evaluating issue resolution (LLM agents) | https://www.swebench.com/ |
+| HumanEval | Hand-written programming problems with unit tests (code generation) | https://github.com/openai/human-eval |
+| CodeXGLUE | Benchmark suite for code understanding and generation tasks | https://github.com/microsoft/CodeXGLUE |
+| CodeSearchNet | Functions paired with documentation across six languages | https://github.com/github/CodeSearchNet |
+| BigCloneBench | Labelled code-clone pairs for clone detection | https://github.com/clonebench/BigCloneBench |
+
+> Public code benchmarks may be in a model's training data. Before using one for an LLM study, compare its
+> release date with the model's training cutoff and plan a contamination analysis (PITFALLS 7, 11).
