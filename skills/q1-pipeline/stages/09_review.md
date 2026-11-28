@@ -21,7 +21,13 @@
 6. Fix loop: address each major issue (new analysis → back to analysis/recompute/figures with deviations logged; text →
    manuscript). Mark `resolved` with a note, or `justified` with a written argument. Re-review the changed parts
    with a fresh reviewer.
-7. Repeat until every dimension ≥ 4 and no major issue is open. Then `rosctl gate review`.
+7. **Gap hunt.** Copy `review/GAP_HUNT_TEMPLATE.md` to `review/GAP_HUNT_review.md` and hunt for what a hostile
+   reviewer would find: confounders, assumptions, contradictions, negative results, edge cases, statistical risks
+   and unexplored connections. Label every item with exactly one of `[VERIFIED: evidence]`, `[INFERRED: evidence]`,
+   `[HYPOTHESIS]` or `[UNKNOWN]` (evidence = a @citekey or DOI in refs.bib, or a project file such as
+   `results/x.csv#L4`). An empty category needs `None found.` and `Searched: <how>`. Never upgrade a hypothesis to
+   VERIFIED without the evidence; open items are shown to the owner.
+8. Repeat until every dimension ≥ 4 and no major issue is open. Then `rosctl gate review`.
 
 ## Human gate
 

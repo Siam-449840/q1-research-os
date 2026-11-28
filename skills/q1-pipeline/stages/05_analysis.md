@@ -36,7 +36,13 @@ and regenerates every result with one command.
    farm, genotype family ...). `rosctl` blocks the gate if any group appears in both train and test of
    the same fold. For designs without folds (e.g. causal panel models), write
    `results/splits/NOT_APPLICABLE.md` (≥ 40 words) explaining how independence is ensured instead.
-10. `rosctl gate analysis`.
+10. **Gap hunt.** Copy `review/GAP_HUNT_TEMPLATE.md` to `review/GAP_HUNT_analysis.md` and hunt for what a hostile
+   reviewer would find: confounders, assumptions, contradictions, negative results, edge cases, statistical risks
+   and unexplored connections. Label every item with exactly one of `[VERIFIED: evidence]`, `[INFERRED: evidence]`,
+   `[HYPOTHESIS]` or `[UNKNOWN]` (evidence = a @citekey or DOI in refs.bib, or a project file such as
+   `results/x.csv#L4`). An empty category needs `None found.` and `Searched: <how>`. Never upgrade a hypothesis to
+   VERIFIED without the evidence; open items are shown to the owner.
+11. `rosctl gate analysis`.
 
 ## Domain specifics
 

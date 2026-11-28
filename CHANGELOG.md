@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased: v2.0 phase P4 (hidden gap hunter)
+
+**Breaking:** the literature, analysis and review gates now require `review/GAP_HUNT_<stage>.md`.
+
+- C91 gap hunt in seven categories (confounders, assumptions, contradictions, negative results, edge cases,
+  statistical risks, unexplored connections). Every item has exactly one label; VERIFIED and INFERRED items cite
+  evidence that exists (a reference in refs.bib or a project file); an empty category must say how it was
+  searched; open HYPOTHESIS/UNKNOWN items are shown as warnings. Each hunt file is a registered stage input, so
+  editing it after a pass or approval makes it stale. Template: `review/GAP_HUNT_TEMPLATE.md`.
+- Tests 188 -> 194; P4 mutants 16/16 killed.
+
 ## Unreleased: v2.0 phase P3 (discipline registry, domain coverage, knowledge updates, lessons)
 
 - C87 `core/DISCIPLINES.csv`: 96 disciplines with reporting guidelines, main databases, typical design risks and
