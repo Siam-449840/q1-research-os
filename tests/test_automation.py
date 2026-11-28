@@ -114,7 +114,7 @@ class TestDataHelper(ProjectCase):
         row = self.download()
         self.assertEqual(row["path"], "data/raw/D1/yield.csv")
         self.assertFalse(os.access(self.proj / row["path"], os.W_OK))
-        self.assertFalse(any("D1" in b for b in rosctl.stage_s3(self.proj, {}).blockers))
+        self.assertFalse(any("D1" in b for b in rosctl.stage_data(self.proj, {}).blockers))
 
     def test_api_urls_without_extension_get_a_readable_name(self):
         url = "https://power.larc.nasa.gov/api/temporal/daily/point?parameters=T2M&format=CSV"
@@ -165,7 +165,7 @@ class TestGuidanceHelpers(ProjectCase):
     def test_next_maps_blockers_to_fix_commands(self):
         code, out = quiet(rosctl.main, ["next"])
         self.assertEqual(code, 1)
-        self.assertIn("Current stage S0", out)
+        self.assertIn("Current stage intake", out)
         self.assertIn("q1-proposal skill", out)
 
     def test_log_ai_produces_a_row_the_ai_gate_accepts(self):

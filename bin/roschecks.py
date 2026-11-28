@@ -564,7 +564,7 @@ def test_files(root: Path) -> Dict[str, str]:
 
 
 def check_test_lock(root: Path, state: dict) -> Report:
-    """After S4 passes, tests and evaluation code are locked; changing them needs the owner. [E99,E51]"""
+    """After the analysis stage passes, tests and evaluation code are locked; changing them needs the owner. [E99,E51]"""
     rep = Report("test lock")
     lock = state.get("tests_lock")
     if not lock:
@@ -572,7 +572,7 @@ def check_test_lock(root: Path, state: dict) -> Report:
     now = test_files(root)
     for path, sha in lock.items():
         if now.get(path) != sha:
-            rep.block(f"{path} {'deleted' if path not in now else 'modified'} after the S4 test lock - fixing the code, not "
+            rep.block(f"{path} {'deleted' if path not in now else 'modified'} after the analysis-stage test lock - fixing the code, not "
                       f"the test, is required; owner may run `rosctl relock-tests` with a reason [E99]")
     return rep
 

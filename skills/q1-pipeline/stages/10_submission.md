@@ -1,4 +1,4 @@
-# S9: Submission package (prepared by the agent, submitted by the owner)
+# submission: Submission package (prepared by the agent, submitted by the owner)
 
 ## Steps
 
@@ -7,7 +7,7 @@
    APC / subscription route, AI-policy URL. Quartiles change yearly and differ by category: the owner
    must verify on scimagojr.com / JCR and set `owner_verified=yes`. Check "Think. Check. Submit." to
    avoid predatory journals.
-2. **Format** to the journal profile fixed in S2 (re-check the guide for changes since then): the S7 gate
+2. **Format** to the journal profile fixed in protocol (re-check the guide for changes since then): the manuscript gate
    already enforced structure and limits. Build the Word file with `rosctl export-docx` (journal CSL style;
    the journal's Word template as `submission/reference.docx` if it offers one). Graphical abstract and
    LaTeX templates: K-Dense `venue-templates` if installed.
@@ -20,20 +20,20 @@
 5. **Preprint** (optional, owner decides; check journal policy first).
 6. Tick `submission/SUBMISSION_CHECKLIST.md` only with evidence. Owner runs the institutional similarity
    check (Turnitin/iThenticate).
-7. `rosctl gate S9`.
+7. `rosctl gate submission`.
 
 ## Human gate
 
-The owner reviews everything, runs `rosctl approve S9`, and **submits personally**. The agent never
+The owner reviews everything, runs `rosctl approve submission`, and **submits personally**. The agent never
 submits, never creates journal accounts, never emails editors.
 
 ## v1.2 requirements (enforced)
 
 Save the current guide for authors of the target journal as `submission/GUIDE_FOR_AUTHORS.(pdf|html|txt)`
-[E72]. At `rosctl approve S9` the owner confirms H22-H26 (administrative statements true, journal facts
+[E72]. At `rosctl approve submission` the owner confirms H22-H26 (administrative statements true, journal facts
 verified, similarity check, no confidential material sent to forbidden AI services, checker outputs reviewed).
 
 ## v1.6 (human gate)
 
-At `rosctl approve S9` the owner also confirms H28: they revised every section in their own words, can
+At `rosctl approve submission` the owner also confirms H28: they revised every section in their own words, can
 explain every sentence and number without the AI, and the generative-AI declaration is accurate.

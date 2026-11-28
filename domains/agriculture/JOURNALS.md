@@ -2,7 +2,7 @@
 
 > **Quartiles are NOT stated here on purpose.** They change every year and differ by subject category.
 > Before submission the owner verifies quartile and indexing on SCImago (https://www.scimagojr.com/)
-> and/or Clarivate JCR, and records it in `submission/JOURNAL_CHECK.csv` (`rosctl gate S9` requires it).
+> and/or Clarivate JCR, and records it in `submission/JOURNAL_CHECK.csv` (`rosctl gate submission` requires it).
 > Also check scope, recent articles, APC/subscription options and the AI-use policy.
 
 Journals frequently used for computational/secondary-data agricultural research, grouped by fit:

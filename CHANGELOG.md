@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased: v2.0 phase P1a (stage registry, understanding, modes)
+
+**Breaking:** stages have names instead of numbers. v1 projects run `rosctl migrate` once (state backed up to
+`.ros/state.v1.json`; `PRE_REVIEW_S1/S2.md` renamed). Typing a v1 number (`rosctl gate S7`) prints its new name.
+
+- `core/STAGES.csv` is the single source of stage order, labels, gates and approvals; a malformed registry stops
+  rosctl. Stages: intake, understanding, literature, protocol, data, analysis, recompute, figures, manuscript,
+  review, submission, revision.
+- New **understanding** stage (C81, H29) between intake and literature: >= 10 cited core concepts (in refs.bib),
+  >= 300 words in the owner's own words, >= 3 stated unknowns, an independent examiner's >= 5 answered questions
+  with `Verdict: proceed`, then owner approval. Playbook `01_understanding.md`, template `understanding/UNDERSTANDING.md`.
+- Research modes: `rosctl init --mode quantitative,primary-data`. `primary-data` (people or animals) enforces an
+  ethics approval or exemption reference and a consent description (C80). `qualitative` and `review` are refused
+  with a reason until their gates exist, rather than approximated with the quantitative gates.
+- Playbooks renamed to `NN_<stage>.md`; living docs, controls and messages use the names. Historical reports keep
+  v1 numbering.
+- Tests 142 -> 150; P1a mutants 21/21 killed (4 survivors in the first run led to 4 new test cases); the 57 earlier
+  mutants still killed.
+
 ## Unreleased: v2.0 phase P0 (hardening)
 
 Audit and plan: docs/AUDIT_AND_PLAN_v2.0.md. Fixes defects D1-D7 found by that audit.

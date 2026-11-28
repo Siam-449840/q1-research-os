@@ -1,11 +1,11 @@
-# S2: Protocol and pre-registration freeze
+# protocol: Protocol and pre-registration freeze
 
 **Goal:** fix the confirmatory analysis BEFORE seeing results, so findings cannot be p-hacked or
 HARKed (hypothesising after results are known). Reviewers trust pre-specified analyses.
 
 ## Steps
 
-1. Draft `protocol/PROTOCOL.md` from `PROPOSAL.md` + the S1 verdict. Fill every section of the template.
+1. Draft `protocol/PROTOCOL.md` from `PROPOSAL.md` + the literature verdict. Fill every section of the template.
 2. For each hypothesis write the full chain: statement → rival explanation → discriminating prediction →
    measurement → **Decision rule** → smallest effect size of interest. Label each analysis
    **confirmatory** or **exploratory**.
@@ -20,12 +20,12 @@ HARKed (hypothesising after results are known). Reviewers trust pre-specified an
 7. Optional but strong: if the K-Dense `hypothesis-generation` skill is installed, run its
    `generate_preregistration_scaffold.py` / `validate_hypothesis_schema.py` / `check_falsification_controls.py`
    and fix what they report.
-8. `git add protocol/PROTOCOL.md && git commit -m "protocol: draft for freeze"`, then `rosctl gate S2`.
+8. `git add protocol/PROTOCOL.md && git commit -m "protocol: draft for freeze"`, then `rosctl gate protocol`.
 
 ## Human gate
 
 Stop. Explain the protocol to the owner in plain language: what will be tested, how, what counts as
-support, and what is exploratory. The owner runs `rosctl approve S2`. This records the SHA-256 of
+support, and what is exploratory. The owner runs `rosctl approve protocol`. This records the SHA-256 of
 everything above `## Deviations`; any later change there fails every subsequent gate.
 
 ## After the freeze
@@ -33,7 +33,7 @@ everything above `## Deviations`; any later change there fails every subsequent 
 Changes go only into `## Deviations` as `YYYY-MM-DD | what | why | impact`, and every deviation is
 reported in the manuscript's Methods.
 
-Label every pre-registered analysis `A1`, `A2`, ... in the protocol (the S2 gate blocks an unfrozen protocol
+Label every pre-registered analysis `A1`, `A2`, ... in the protocol (the protocol gate blocks an unfrozen protocol
 without labels). After running them, give each a row in `ledgers/PROTOCOL_EXECUTION.csv`: `done` with the
 results file and exact locator, or `deviation` explained under `## Deviations`. `rosctl check execution` (C59).
 
@@ -48,17 +48,17 @@ effect size and its source [E26]; Likert data without ordinal handling [E121]; h
 ethics/consent [E124]; causal questions without identification [E23,E27]; ML without seeds, repeated runs,
 nested tuning, baselines and imbalance-aware metrics [E53-E57]; public benchmarks without a contamination
 statement [E109]; genomics without pinned genome/annotation versions [E114]; repository mining without
-bot/fork/duplicate filters [E123]. At `rosctl approve S2` the owner confirms H06-H09.
+bot/fork/duplicate filters [E123]. At `rosctl approve protocol` the owner confirms H06-H09.
 
 ## v1.5 requirement (enforced)
 
-Before the human gate, get `review/PRE_REVIEW_S2.md` from an independent reviewer (C68): design versus
+Before the human gate, get `review/PRE_REVIEW_protocol.md` from an independent reviewer (C68): design versus
 question, validation versus dependence structure, baseline strength and tuning parity, confounders, the
 A# analysis list and the decision rules. `Verdict: proceed` is required; fix and re-review otherwise.
 
 ## v1.6 requirement (enforced): fix the journal before writing
 
-The manuscript is written for the primary target journal named in PROPOSAL.md (C67). Before the S2 gate:
+The manuscript is written for the primary target journal named in PROPOSAL.md (C67). Before the protocol gate:
 
 1. Save the journal's current guide for authors as `submission/GUIDE_FOR_AUTHORS.txt` or `.html` (a PDF is
    accepted, but then limits cannot be cross-checked). If the site blocks automated download, ask the owner

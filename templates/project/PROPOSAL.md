@@ -20,9 +20,9 @@ HOW TO USE THIS FILE
   2. <Journal B>: <why it fits>
   3. <Journal C>: <why it fits>
 - **Primary target journal:** <Journal A>; guide for authors: <official https URL of its guide for authors>
-  <!-- The agent writes for THIS journal: in S2 it downloads the guide to submission/GUIDE_FOR_AUTHORS.* and fills
+  <!-- The agent writes for THIS journal: in protocol it downloads the guide to submission/GUIDE_FOR_AUTHORS.* and fills
   submission/JOURNAL_PROFILE.md (word limits, section order, abstract format, keywords, highlights, reference style,
-  2+ exemplar papers). Changing the journal later is your decision and re-runs the S7 checks. -->
+  2+ exemplar papers). Changing the journal later is your decision and re-runs the manuscript checks. -->
 - **Article type and limits:** <e.g. Research article, ≤ 8,000 words, abstract ≤ 250 words>
 - **Owner(s):** <name(s), role>
 - **Communication language (agent → owner):** <e.g. English | বাংলা>
@@ -38,17 +38,17 @@ matters because W." If you cannot write this, you are not ready to start. -->
 ## 2. Problem and Significance
 
 <!-- Who has the problem? What decision, cost, risk or scientific belief depends on solving it?
-Give magnitudes ("affects N ha / N farmers / N USD / N% of variance"), each to be verified in S1. -->
+Give magnitudes ("affects N ha / N farmers / N USD / N% of variance"), each to be verified in literature. -->
 
 <problem and significance>
 
 ## 3. State of Knowledge and Gap
 
 <!-- What is established, what is contested, what is missing. Name the closest works you already know
-(author, year, DOI): at least 5 by DOI or [@citekey], or the S0 gate blocks. The agent verifies and expands
-to >= 10 in S1.
+(author, year, DOI): at least 5 by DOI or [@citekey], or the intake gate blocks. The agent verifies and expands
+to >= 10 in literature.
 Classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap.
-State the gap as something checkable: "No study has X under Y" will be tested in S1. -->
+State the gap as something checkable: "No study has X under Y" will be tested in literature. -->
 
 <state of knowledge, known closest works, gap type and gap statement>
 
@@ -116,7 +116,7 @@ must carry. Also say which result would falsify your hypotheses and what you wou
 
 ## 10. Definition of Done
 
-<!-- Objective conditions. Example: "All rosctl gates S0-S9 pass; manuscript <= 8,000 words; all
+<!-- Objective conditions. Example: "All rosctl gates intake-submission pass; manuscript <= 8,000 words; all
 figures reproducible with one command; Zenodo-ready archive built." -->
 
 <definition of done>
@@ -130,7 +130,7 @@ tools you must or must not use, institutional access (library, Turnitin). -->
 
 ## 12. Decisions Reserved for the Owner
 
-<!-- What the agent must ALWAYS ask you before doing. Gates S1/S2/S8/S9 are always yours. -->
+<!-- What the agent must ALWAYS ask you before doing. Gates literature/protocol/review/submission are always yours. -->
 
 - <e.g. any download > 2 GB>
 - <e.g. adding a new dataset or changing the primary outcome>

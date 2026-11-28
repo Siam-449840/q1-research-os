@@ -195,7 +195,7 @@ class TestDomainPacks(unittest.TestCase):
             (proj / "PROPOSAL.md").write_text(EXAMPLE.read_text().replace("agriculture", "_template"))
             os.chdir(proj)
             try:
-                self.assertEqual(rosctl.main(["gate", "S0"]), 0)
+                self.assertEqual(rosctl.main(["gate", "intake"]), 0)
             finally:
                 os.chdir(old)
 

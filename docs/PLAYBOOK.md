@@ -26,46 +26,55 @@ reason to reject** the work: no fabrication, no leakage, no overclaiming, no mis
 
 | Stage | Agent | You (owner) | Human gate |
 |---|---|---|---|
-| S0 Proposal | lints, critiques, suggests sharper framings | write and decide | – |
-| S1 Literature | protocolled search, snowballing, closest-work table, novelty verdict | read the 3–5 closest papers; judge overlap | **approve S1** |
-| S2 Protocol | drafts the pre-registered analysis plan | check it tests what you care about | **approve S2** (freezes it) |
-| S3 Data | download scripts, hashes, data card, sanity audit | confirm licenses and any large downloads | – |
-| S4 Analysis | tested pipeline, baselines, robustness | spot-check outputs for plausibility | – |
-| S5 Re-computation | independent second computation | – | – |
-| S6 Figures | scripted, colour-blind safe figures | judge whether each figure carries its message | – |
-| S7 Manuscript | evidence-bound draft in the right order | revise voice, emphasis, interpretation | – |
-| S8 Review | independent reviewer panel, fix loop | read reviews and the diff of fixes | **approve S8** |
-| S9 Submission | cover letter, checklist, archive | verify journal quartile, run similarity check, **submit** | **approve S9** |
-| S10 Revision | response letter, new analyses | decide disagreements; **submit** | – |
+| intake Proposal | lints, critiques, suggests sharper framings | write and decide | – |
+| Literature | protocolled search, snowballing, closest-work table, novelty verdict | read the 3–5 closest papers; judge overlap | **approve literature** |
+| Protocol | drafts the pre-registered analysis plan | check it tests what you care about | **approve protocol** (freezes it) |
+| Data | download scripts, hashes, data card, sanity audit | confirm licenses and any large downloads | – |
+| Analysis | tested pipeline, baselines, robustness | spot-check outputs for plausibility | – |
+| recompute Re-computation | independent second computation | – | – |
+| Figures | scripted, colour-blind safe figures | judge whether each figure carries its message | – |
+| Manuscript | evidence-bound draft in the right order | revise voice, emphasis, interpretation | – |
+| Review | independent reviewer panel, fix loop | read reviews and the diff of fixes | **approve review** |
+| Submission | cover letter, checklist, archive | verify journal quartile, run similarity check, **submit** | **approve submission** |
+| Revision | response letter, new analyses | decide disagreements; **submit** | – |
 
 ## 3. Lifecycle at a glance
 
 ```mermaid
 flowchart LR
-  P[PROPOSAL.md] --> S0[S0 lint]
-  S0 --> S1[S1 literature<br/>& novelty]
-  S1 -->|owner approves| S2[S2 protocol<br/>freeze]
-  S2 -->|owner approves| S3[S3 data<br/>provenance]
-  S3 --> S4[S4 analysis<br/>tested & logged]
-  S4 --> S5[S5 independent<br/>re-computation]
-  S5 --> S6[S6 figures]
-  S6 --> S7[S7 evidence-bound<br/>manuscript]
-  S7 --> S8[S8 adversarial<br/>Q1 review]
-  S8 -->|owner approves| S9[S9 submission<br/>package]
-  S9 -->|owner submits| S10[S10 revision]
-  S8 -. major issue .-> S4
-  S1 -. reframe .-> P
+  P[PROPOSAL.md] --> intake[intake lint]
+  intake --> literature[literature<br/>& novelty]
+  literature -->|owner approves| protocol[protocol<br/>freeze]
+  protocol -->|owner approves| data[data<br/>provenance]
+  data --> analysis[analysis<br/>tested & logged]
+  analysis --> recompute[recompute independent<br/>re-computation]
+  recompute --> figures[figures]
+  figures --> manuscript[manuscript evidence-bound<br/>manuscript]
+  manuscript --> review[review adversarial<br/>Q1 review]
+  review -->|owner approves| submission[submission<br/>package]
+  submission -->|owner submits| revision[revision]
+  review -. major issue .-> analysis
+  literature -. reframe .-> P
 ```
 
 ## 4. Stage by stage: what to check before you approve
 
-### S0: Proposal
+### intake: Proposal
 - Read the agent's critique. Did it challenge a "method-on-region" contribution?
 - Accept or reject each proposed edit; never let the agent silently change your question.
 - Your `PROPOSAL.md` is the steering wheel: see [PROPOSAL_GUIDE.md](PROPOSAL_GUIDE.md).
 
-### S1: Literature and novelty (gate)
-Before `rosctl approve S1`:
+### understanding: you can explain the field (gate)
+Before `rosctl approve understanding`:
+- Write `understanding/UNDERSTANDING.md` → "In my own words" yourself, without the AI open (>= 300 words).
+- Check each core concept against its cited source: is the definition right, and is the source a real review or
+  textbook, not a blog?
+- List at least three things you do not know yet; plan when you will learn them (before the protocol freeze).
+- Ask your supervisor or another independent examiner to question you (>= 5 questions) and record the answers
+  in `review/PRE_REVIEW_understanding.md` with `Verdict: proceed` or `revise`.
+
+### literature: Literature and novelty (gate)
+Before `rosctl approve literature`:
 - Open `literature/CLOSEST_WORK.csv`. Read the three closest papers yourself (at least abstract,
   methods and results).
 - Any `direct` overlap? Then reframe, or justify precisely how you differ.
@@ -75,28 +84,28 @@ Before `rosctl approve S1`:
   already blocks fabricated, mis-titled and retracted entries; skim the registered titles anyway).
 - Red flags: novelty based on "zero search hits"; references you cannot open; a verdict that never
   mentions a competitor.
-- Read `review/PRE_REVIEW_S1.md`: an independent reviewer's verdict on novelty and positioning. Every point
+- Read `review/PRE_REVIEW_literature.md`: an independent reviewer's verdict on novelty and positioning. Every point
   must be addressed before you approve (the gate requires `Verdict: proceed`).
-- Put legal PDFs of the overlapping closest works in `literature/pdfs/` now: the S7 gate blocks citing them
+- Put legal PDFs of the overlapping closest works in `literature/pdfs/` now: the manuscript gate blocks citing them
   from abstracts only.
 
-### S2: Protocol (gate; this freezes the plan)
-Before `rosctl approve S2`:
+### protocol: Protocol (gate; this freezes the plan)
+Before `rosctl approve protocol`:
 - Each hypothesis has a decision rule you would accept even if it goes against you.
 - Validation matches the data (spatial / temporal / grouped). No random K-fold for the headline result.
 - Baselines are strong and tuned with equal effort.
 - Exploratory analyses are labelled as such.
-- Read `review/PRE_REVIEW_S2.md` (independent design review). The pilot's weakest points, baseline parity and
+- Read `review/PRE_REVIEW_protocol.md` (independent design review). The pilot's weakest points, baseline parity and
   confounders, are cheap to fix here and expensive after the freeze.
 - After approval, the protocol's SHA-256 is recorded. Any edit above `## Deviations` fails every
   later gate. Deviations are allowed, but they are dated, justified and reported.
 
-### S3: Data
+### data: Data
 - Glance at `ledgers/DATA_PROVENANCE.csv`: every file has a source URL, license and hash.
 - Read `data/DATA_CARD.md` and the data audit in `results/data_audit/`. Do units and ranges make sense
   to you as a domain expert? (The agent knows statistics; you know what a plausible yield is.)
 
-### S4: Analysis
+### analysis: Analysis
 - Plausibility check: are effect sizes and accuracies physically or biologically believable? Too good
   to be true usually means leakage.
 - `results/splits/` shows which sites/years/groups were held out in each fold; the gate blocks any
@@ -104,22 +113,22 @@ Before `rosctl approve S2`:
 - `ledgers/RUN_LOG.csv` shows every run, including failures. Failures fixed at the root are good
   evidence of rigour; failures papered over are not allowed.
 
-### S5: Re-computation
+### recompute: Re-computation
 - `ledgers/RECOMPUTATION_AUDIT.csv` shows each key statistic computed twice by different methods. A
   mismatch that was found and fixed is a success of the system: note it.
 
-### S6: Figures
+### figures: Figures
 - For each figure, can you state its one message in one sentence without reading the text?
 - Uncertainty shown? Colour-blind safe? Readable at print size?
 
-### S7: Manuscript
+### manuscript: Manuscript
 - Read it as the person who will defend it at a conference. Is the contribution clear in the title,
   abstract and the last paragraph of the Introduction?
 - Revise the voice and the emphasis; that is your job. Every number you add or change needs a
   provenance row (`rosctl check numbers` will tell you).
 
-### S8: Review (gate)
-Before `rosctl approve S8`:
+### review: Review (gate)
+Before `rosctl approve review`:
 - Read every reviewer report in `review/`. Were reviewers independent (fresh sessions)?
 - Every major issue is resolved (with a diff) or justified (with an argument you agree with).
 - Every rubric dimension is ≥ 4 with evidence you find convincing; the scorecard may not exceed the scores
@@ -128,17 +137,17 @@ Before `rosctl approve S8`:
   definition (H27): a number can exist and still mean the wrong thing.
 - `submission/REPORTING_CHECKLIST.md` maps each guideline item to where the paper answers it; spot-check three.
 
-### S9: Submission (gate)
-Before `rosctl approve S9`:
+### submission: Submission (gate)
+Before `rosctl approve submission`:
 - Verify quartile and indexing yourself on SCImago / JCR for the right subject category, and the
   journal's legitimacy. Record it in `submission/JOURNAL_CHECK.csv`.
 - Run the institutional similarity check (Turnitin / iThenticate).
 - Read the cover letter as if you were the editor.
 - **You submit.** The agent never submits.
 
-### S10: Revision
+### revision: Revision
 - Decide where to agree and where to respectfully disagree. Disagreement needs evidence.
-- New analyses requested by reviewers go through S4–S6 again, logged as deviations.
+- New analyses requested by reviewers go through analysis–figures again, logged as deviations.
 
 ## 5. What Q1 means: the 15-dimension rubric
 
@@ -146,7 +155,7 @@ Read [`core/Q1_RUBRIC.md`](../core/Q1_RUBRIC.md). The most frequent reasons stro
 rejected:
 
 1. Significance asserted, not demonstrated ("so what?").
-2. A reviewer knows a paper that already did it (S1 exists to prevent this).
+2. A reviewer knows a paper that already did it (literature exists to prevent this).
 3. Leakage or optimistic validation (random splits on dependent data).
 4. Weak or untuned baselines.
 5. Causal language on correlational evidence.
@@ -197,11 +206,11 @@ abbreviation once.
   Read the "Not verified" part first.
 - **Long tasks:** one stage per session is a good rhythm. Start a fresh session when the context gets
   long; the files carry the memory.
-- **Independence:** for S5 (fresh-session re-implementation) and S8 (reviewers), use a new session or a
+- **Independence:** for recompute (fresh-session re-implementation) and review (reviewers), use a new session or a
   different model on purpose.
 - **When it is stuck:** after 3 failed attempts on the same blocker the agent must stop and ask. Give
   it the missing information or make the decision.
-- **Model choice:** use your strongest model for S1, S2, S7 and S8 (judgement-heavy); faster models
+- **Model choice:** use your strongest model for literature, protocol, manuscript and review (judgement-heavy); faster models
   are fine for downloads, formatting and routine scripts, with the small-model safety net in the
   constitution.
 
@@ -209,15 +218,15 @@ abbreviation once.
 
 | Week | Stages | Your main task |
 |---|---|---|
-| 1 | S0 | Write and sharpen the proposal |
-| 2–3 | S1 | Read the closest papers; approve novelty |
-| 3 | S2 | Approve the protocol |
-| 4 | S3 | Confirm data and licenses |
-| 5–7 | S4–S5 | Plausibility checks |
-| 8 | S6 | Figure review |
-| 9–10 | S7 | Revise the manuscript |
-| 11 | S8 | Read reviews, accept fixes |
-| 12 | S9 | Verify journal, similarity check, submit |
+| 1 | intake | Write and sharpen the proposal |
+| 2–3 | literature | Read the closest papers; approve novelty |
+| 3 | protocol | Approve the protocol |
+| 4 | data | Confirm data and licenses |
+| 5–7 | analysis–recompute | Plausibility checks |
+| 8 | figures | Figure review |
+| 9–10 | manuscript | Revise the manuscript |
+| 11 | review | Read reviews, accept fixes |
+| 12 | submission | Verify journal, similarity check, submit |
 
 ## 10. Learning roadmap (for first-time researchers)
 
@@ -257,16 +266,16 @@ a check or a person decides. **Human** = only the owner can do it; `rosctl` enfo
 
 | Stage | AI-full (verified by code) | AI-partial | Human (enforced) |
 |---|---|---|---|
-| S0 Proposal | lint, hype/leading-question detection | critique, sharper framings | the question, the hypotheses, accepting edits |
-| S1 Literature | `rosctl search` (raw output + log), `add-ref` (registry BibTeX + verification), `fetch-text` (ACCESS-declared text), retraction/metadata/preprint checks | screening, closest-work table, novelty verdict | read closest papers, judge novelty (H01-H05), `approve S1` |
-| S2 Protocol | 24 method-requirement rules, freeze hash | drafting the protocol | design and model choices (H06-H09), `approve S2` |
-| S3 Data | `rosctl fetch` (download, hash, provenance, read-only), schema/unit/date/PII scans | dataset discovery, cleaning code | licence reading, ethics |
-| S4 Analysis | logged runs, output manifest, split leakage audit, code hygiene, dependency verification, test lock | writing analysis code and tests | relocking tests (with reason) |
-| S5 Re-computation | tolerance comparison | independent re-implementation (fresh session) | none |
-| S6 Figures | script/run provenance, dpi, error-bar type | figure design, captions | judging the message |
-| S7 Manuscript | `rosctl provenance --apply` (unique matches), number/citation/quote/p-value/language checks, AI log | drafting text, choosing ambiguous number cells | voice, interpretation |
-| S8 Review | four reports present, reviewer diversity, scorecard rules | the reviews themselves | checklist H10-H21 + random spot-check, `approve S8` |
-| S9 Submission | checklist, guide-for-authors and journal-check presence | cover letter, formatting | journal verification, similarity check, H22-H26, **submitting** |
+| intake Proposal | lint, hype/leading-question detection | critique, sharper framings | the question, the hypotheses, accepting edits |
+| Literature | `rosctl search` (raw output + log), `add-ref` (registry BibTeX + verification), `fetch-text` (ACCESS-declared text), retraction/metadata/preprint checks | screening, closest-work table, novelty verdict | read closest papers, judge novelty (H01-H05), `approve literature` |
+| Protocol | 24 method-requirement rules, freeze hash | drafting the protocol | design and model choices (H06-H09), `approve protocol` |
+| Data | `rosctl fetch` (download, hash, provenance, read-only), schema/unit/date/PII scans | dataset discovery, cleaning code | licence reading, ethics |
+| Analysis | logged runs, output manifest, split leakage audit, code hygiene, dependency verification, test lock | writing analysis code and tests | relocking tests (with reason) |
+| recompute Re-computation | tolerance comparison | independent re-implementation (fresh session) | none |
+| Figures | script/run provenance, dpi, error-bar type | figure design, captions | judging the message |
+| Manuscript | `rosctl provenance --apply` (unique matches), number/citation/quote/p-value/language checks, AI log | drafting text, choosing ambiguous number cells | voice, interpretation |
+| Review | four reports present, reviewer diversity, scorecard rules | the reviews themselves | checklist H10-H21 + random spot-check, `approve review` |
+| Submission | checklist, guide-for-authors and journal-check presence | cover letter, formatting | journal verification, similarity check, H22-H26, **submitting** |
 
 Ledger rows the helpers now write that v1.2 required by hand: every SEARCH_LOG row and raw file, every BibTeX
 entry and verification row, every source-text file with its ACCESS header, every DATA_PROVENANCE row (with hash),

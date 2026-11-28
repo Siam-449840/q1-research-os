@@ -1,4 +1,4 @@
-"""Stage gates S0-S10, cumulative gate runner and human-control loading. Split from rosctl.py in v2 P0 without behaviour change."""
+"""Stage gates (order in core/STAGES.csv), cumulative gate runner and human-control loading. Split from rosctl.py in v2 P0 without behaviour change."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
     return text
 
 
-def stage_s0(root: Path, state: dict) -> Report:
+def stage_intake(root: Path, state: dict) -> Report:
     rep = lint_proposal(root / "PROPOSAL.md")
     rep.extend(_wrap("neutral questions", rosqa.check_neutral_questions(read_text(root / "PROPOSAL.md"))))
     rep.extend(check_claude_settings(root))
@@ -56,8 +56,51 @@ def check_claude_settings(root: Path) -> Report:
     return rep
 
 
-def stage_s1(root: Path, state: dict) -> Report:
-    rep = Report("S1 literature")
+UNDERSTANDING = "understanding/UNDERSTANDING.md"
+MIN_CONCEPTS = 10
+MIN_OWN_WORDS = 300
+MIN_UNKNOWNS = 3
+MIN_EXAM_QUESTIONS = 5
+
+
+def _bullets(body: str) -> List[str]:
+    return [ln for ln in body.splitlines() if re.match(r"^\s*([-*]|\d+[.)]|\|(?![\s:|-]+\|\s*$))", ln)]
+
+
+def stage_understanding(root: Path, state: dict) -> Report:
+    """The owner must understand the field before the study is designed: cited core concepts, an explanation in
+    their own words, honest unknowns, and an independent examiner's questions and verdict. [C81, E136, E132]"""
+    rep = Report("understanding")
+    text = require_file(root, UNDERSTANDING, rep, MIN_OWN_WORDS)
+    if not text:
+        return rep
+    sections = split_sections(text)
+    concepts = [b for b in _bullets(find_section(sections, "core concepts") or "") if CITE_RE.search(b)]
+    if len(concepts) < MIN_CONCEPTS:
+        rep.block(f"{UNDERSTANDING}: '## Core concepts' needs >= {MIN_CONCEPTS} entries, each with a [@citekey] to a "
+                  f"verified source (found {len(concepts)}) [C81]")
+    bib = parse_bib(root / "refs/refs.bib")
+    for key in sorted({k for b in concepts for k in CITE_RE.findall(b)} - set(bib)):
+        rep.block(f"{UNDERSTANDING}: @{key} is not in refs/refs.bib; add it with `rosctl add-ref <DOI>` [C81]")
+    own = find_section(sections, "in my own words") or ""
+    if words(own) < MIN_OWN_WORDS:
+        rep.block(f"{UNDERSTANDING}: '## In my own words' has {words(own)} words (< {MIN_OWN_WORDS}); the owner explains "
+                  f"the problem, the main methods and the open debate without copying [C81]")
+    unknowns = _bullets(find_section(sections, "what i do not know yet") or "")
+    if len(unknowns) < MIN_UNKNOWNS:
+        rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge [C81]")
+    rep.extend(check_pre_review(root, "understanding"))
+    exam = read_text(root / "review/PRE_REVIEW_understanding.md")
+    qs = len(re.findall(r"^\s*\**Q\d*\**\s*[:.]", exam, re.M | re.I))
+    ans = len(re.findall(r"^\s*\**A\d*\**\s*[:.]", exam, re.M | re.I))
+    if exam and min(qs, ans) < MIN_EXAM_QUESTIONS:
+        rep.block(f"review/PRE_REVIEW_understanding.md needs >= {MIN_EXAM_QUESTIONS} examiner questions ('Q:') each answered "
+                  f"by the owner ('A:'); found {qs} Q and {ans} A [C81]")
+    return rep
+
+
+def stage_literature(root: Path, state: dict) -> Report:
+    rep = Report("literature")
     require_file(root, "literature/SEARCH_PROTOCOL.md", rep, 80)
     log = read_csv(root / "ledgers/SEARCH_LOG.csv")
     sources = {r.get("source", "").lower() for r in log if r.get("source")}
@@ -73,7 +116,7 @@ def stage_s1(root: Path, state: dict) -> Report:
         if r.get("citekey") not in bib:
             rep.block(f"CLOSEST_WORK '{r.get('citekey')}' not in refs/refs.bib")
         if r.get("overlap_with_us") == "direct":
-            rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving S1")
+            rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving literature")
     verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():
@@ -81,7 +124,7 @@ def stage_s1(root: Path, state: dict) -> Report:
     _check_search_log(root, log, rep)
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
-    rep.extend(check_pre_review(root, "S1"))
+    rep.extend(check_pre_review(root, "literature"))
     return rep
 
 
@@ -107,8 +150,8 @@ def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> Non
                 rep.block(f"SEARCH_LOG row {i}: hits {r.get('hits')} != total {total} in {r['raw_output']} [E81]")
 
 
-def stage_s2(root: Path, state: dict) -> Report:
-    rep = Report("S2 protocol")
+def stage_protocol(root: Path, state: dict) -> Report:
+    rep = Report("protocol")
     text = require_file(root, "protocol/PROTOCOL.md", rep, 300)
     low_heads = " | ".join(h.lower() for h in re.findall(r"^##\s+(.+)$", text, re.M))
     for sec in PROTOCOL_SECTIONS:
@@ -127,7 +170,7 @@ def stage_s2(root: Path, state: dict) -> Report:
                   "multiplicity) so its execution can be checked [E67,E80]")
     if frozen and frozen != protocol_hash(root):
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
-    rep.extend(check_pre_review(root, "S2"))
+    rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
     return rep
 
@@ -156,7 +199,7 @@ def check_journal_conformance(root: Path) -> Report:
     profile = read_text(root / rosjournal.PROFILE)
     if not profile:
         rep = Report("journal conformance")
-        rep.block(f"{rosjournal.PROFILE} missing (S2) [C72]")
+        rep.block(f"{rosjournal.PROFILE} missing (protocol stage) [C72]")
         return rep
     figures = [r.get("figure_file", "") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")]
     return _wrap("journal conformance", rosjournal.check_conformance(
@@ -168,8 +211,8 @@ def check_style(root: Path) -> Report:
     return _wrap("style", rosqa.check_style("manuscript", "\n".join(strip_code(read_text(p)) for p in manuscript_files(root))))
 
 
-def stage_s3(root: Path, state: dict) -> Report:
-    rep = Report("S3 data")
+def stage_data(root: Path, state: dict) -> Report:
+    rep = Report("data")
     require_file(root, "data/DATA_CARD.md", rep, 120)
     rows = read_csv(root / "ledgers/DATA_PROVENANCE.csv")
     if not rows:
@@ -187,11 +230,26 @@ def stage_s3(root: Path, state: dict) -> Report:
                       f"every file in it [C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
+    if "primary-data" in project_modes(state):
+        rep.extend(check_participant_ethics(root, rows))
     return rep
 
 
-def stage_s4(root: Path, state: dict) -> Report:
-    rep = Report("S4 analysis")
+def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
+    """Human or animal participants: an approval or exemption reference and a consent procedure. [C80, E124]"""
+    rep = Report("participant ethics")
+    for r in rows:
+        if (r.get("origin") or "public") != "public" and not re.match(r"^\s*(approval|approved|exempt)", r.get("ethics", ""), re.I):
+            rep.block(f"{r.get('dataset_id', '?')}: primary-data mode needs an ethics approval or exemption reference, "
+                      f"not '{r.get('ethics', '') or 'empty'}' [C80,E124]")
+    text = require_file(root, "data/ETHICS.md", rep, 120)
+    if text and not re.search(r"\bconsent\b", text, re.I):
+        rep.block("data/ETHICS.md must describe how consent was obtained and recorded (or why it was waived) [C80]")
+    return rep
+
+
+def stage_analysis(root: Path, state: dict) -> Report:
+    rep = Report("analysis")
     frozen_at = state.get("protocol_frozen_at", "")
     runs = [r for r in read_csv(root / "ledgers/RUN_LOG.csv") if r.get("timestamp_utc", "") >= frozen_at]
     if not any(r.get("exit_code") == "0" for r in runs):
@@ -214,12 +272,12 @@ def stage_s4(root: Path, state: dict) -> Report:
     return rep
 
 
-def stage_s5(root: Path, state: dict) -> Report:
+def stage_recompute(root: Path, state: dict) -> Report:
     return check_recompute(root)
 
 
-def stage_s6(root: Path, state: dict) -> Report:
-    rep = Report("S6 figures")
+def stage_figures(root: Path, state: dict) -> Report:
+    rep = Report("figures")
     manifest = {r.get("figure_file", ""): r for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")}
     figs = [p for p in (root / "manuscript/figures").glob("*") if p.suffix.lower() in RASTER_SUFFIXES | {".pdf", ".svg", ".eps"}]
     if not figs:
@@ -265,9 +323,9 @@ def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) ->
         rep.block(f"{rel}: manifest says {declared:g} dpi but the file has {dpi:.0f} [C79]")
 
 
-def stage_s7(root: Path, state: dict) -> Report:
+def stage_manuscript(root: Path, state: dict) -> Report:
     rep = check_manuscript_structure(root)
-    rep.title = "S7 manuscript"
+    rep.title = "manuscript"
     rep.extend(check_numbers(root))
     rep.extend(check_metric_split(root))
     rep.extend(check_execution(root, state))
@@ -361,19 +419,20 @@ def check_metric_split(root: Path) -> Report:
     return rep
 
 
-def stage_s8(root: Path, state: dict) -> Report:
+def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
     return rep
 
 
-PRE_REVIEW_FOCUS = {"S1": "novelty, gap and positioning against the closest work",
-                    "S2": "design, validation strategy, baselines and analysis plan"}
+PRE_REVIEW_FOCUS = {"understanding": "whether the owner understands the field's core concepts, methods and debates",
+                    "literature": "novelty, gap and positioning against the closest work",
+                    "protocol": "design, validation strategy, baselines and analysis plan"}
 
 
 def check_pre_review(root: Path, stage: str) -> Report:
-    """Independent review before the owner approves S1 (novelty) and S2 (design), when changes are still cheap.
-    The pilot's weakest points (positioning, baselines) were only found at S8. [C68, E17, E89]"""
+    """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
+    changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
     rep = Report(f"{stage} pre-review")
     rel = f"review/PRE_REVIEW_{stage}.md"
     text = read_text(root / rel)
@@ -414,8 +473,8 @@ def check_reviewer_diversity(root: Path) -> Report:
     return rep
 
 
-def stage_s9(root: Path, state: dict) -> Report:
-    rep = Report("S9 submission")
+def stage_submission(root: Path, state: dict) -> Report:
+    rep = Report("submission")
     for f in sorted((root / "manuscript").glob("_*.md")):
         rep.block(f"manuscript/{f.name} was never checked (leading underscore): merge it into a checked file or remove it "
                   f"before submission [E39,E1]")
@@ -433,8 +492,8 @@ def stage_s9(root: Path, state: dict) -> Report:
     return rep
 
 
-def stage_s10(root: Path, state: dict) -> Report:
-    rep = Report("S10 rebuttal")
+def stage_revision(root: Path, state: dict) -> Report:
+    rep = Report("revision")
     text = require_file(root, "review/RESPONSE_TO_REVIEWERS.md", rep, 50)
     comments = len(re.findall(r"^\*\*Comment", text, re.M))
     responses = len(re.findall(r"^\*\*Response", text, re.M))
@@ -444,14 +503,11 @@ def stage_s10(root: Path, state: dict) -> Report:
     return rep
 
 
-STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] = {
-    "S0": stage_s0, "S1": stage_s1, "S2": stage_s2, "S3": stage_s3, "S4": stage_s4,
-    "S5": stage_s5, "S6": stage_s6, "S7": stage_s7, "S8": stage_s8, "S9": stage_s9, "S10": stage_s10,
-}
+STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] = {r["id"]: globals()[r["gate"]] for r in STAGE_ROWS}
 
 
 def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
-    """Cumulative: gate N re-checks S0..N so later edits cannot break earlier guarantees."""
+    """Cumulative: a stage's gate re-checks every earlier stage so later edits cannot break earlier guarantees."""
     total = Report(f"gate {upto}")
     for st in STAGES[: STAGES.index(upto) + 1]:
         total.extend(STAGE_CHECKS[st](root, state))

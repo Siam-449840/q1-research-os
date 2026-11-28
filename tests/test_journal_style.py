@@ -79,9 +79,9 @@ class TestJournalProfile(ProjectCase):
         self.assertIn("download the journal's current guide", self.blockers())
 
     def test_s2_gate_requires_journal_profile_before_writing(self):
-        self.assertNotIn("JOURNAL_PROFILE", " ".join(rosctl.stage_s2(self.proj, {}).blockers))
+        self.assertNotIn("JOURNAL_PROFILE", " ".join(rosctl.stage_protocol(self.proj, {}).blockers))
         (self.proj / "submission/JOURNAL_PROFILE.md").unlink()
-        self.assertIn("submission/JOURNAL_PROFILE.md missing", " ".join(rosctl.stage_s2(self.proj, {}).blockers))
+        self.assertIn("submission/JOURNAL_PROFILE.md missing", " ".join(rosctl.stage_protocol(self.proj, {}).blockers))
 
     def test_primary_journal_with_guide_url_is_required(self):
         text = EXAMPLE.read_text()
@@ -208,7 +208,7 @@ class TestExportDocx(ProjectCase):
         code, out = quiet(rosctl.main, ["export-docx", "--draft"])
         self.assertEqual(code, 0, out)
         xml, _ = self.docx_text("submission/out/manuscript_DRAFT.docx")
-        self.assertIn("DRAFT: the S7 gate reports", xml)
+        self.assertIn("DRAFT: the manuscript gate reports", xml)
         self.assertFalse((self.proj / "submission/out/manuscript.docx").exists())
         self.assertFalse((self.proj / "submission/out/_export.md").exists())
 

@@ -88,6 +88,15 @@ def cmd_init(args: argparse.Namespace) -> int:
     if (target / STATE_FILE).exists():
         print(f"error: {target} is already a project")
         return 2
+    modes = [m.strip() for m in args.mode.split(",") if m.strip()]
+    for m in modes:
+        if m in PLANNED_MODES:
+            print(f"error: mode '{m}' is not supported yet: {PLANNED_MODES[m]}. Using the quantitative gates for it "
+                  f"would block or pass the wrong things, so rosctl refuses instead.")
+            return 2
+        if m not in MODES:
+            print(f"error: unknown mode '{m}'. Modes: {', '.join(MODES)} (planned: {', '.join(PLANNED_MODES)})")
+            return 2
     clashes = init_collisions(target)
     if clashes:
         print("error: refusing to overwrite existing files (move or rename them first):")
@@ -103,12 +112,54 @@ def cmd_init(args: argparse.Namespace) -> int:
     for skills_dir in (".claude/skills", ".agents/skills", ".agent/skills"):
         shutil.copytree(FRAMEWORK_ROOT / "skills", target / skills_dir, dirs_exist_ok=True)
         copy_extra_skills(args.extra_skills, target / skills_dir)
-    save_state(target, {"version": 1, "framework_version": VERSION, "domain": args.domain,
-                        "created": now_utc(), "passed": {}, "approvals": {}})
+    save_state(target, {"version": STATE_VERSION, "framework_version": VERSION, "domain": args.domain,
+                        "modes": modes, "created": now_utc(), "passed": {}, "approvals": {}})
     if not git(["rev-parse", "--git-dir"], target):
         git(["init", "-q"], target)
-    print(f"Created project at {target} (domain: {args.domain}).")
+    print(f"Created project at {target} (domain: {args.domain}; modes: {', '.join(modes)}).")
     print("Next: write PROPOSAL.md (see docs/PROPOSAL_GUIDE.md), then `rosctl lint-proposal`.")
+    return 0
+
+
+PRE_REVIEW_RENAMES = {"PRE_REVIEW_S1.md": "PRE_REVIEW_literature.md", "PRE_REVIEW_S2.md": "PRE_REVIEW_protocol.md"}
+
+
+def migrate_state(state: dict) -> dict:
+    """v1 (S0-S10) -> v2 (named stages). Passes and approvals keep their records under the new name; the new
+    understanding stage starts open, so every later gate waits for it."""
+    new = dict(state)
+    for key in ("passed", "approvals"):
+        new[key] = {LEGACY_STAGE_IDS.get(k, k): v for k, v in state.get(key, {}).items()}
+        unknown = [k for k in new[key] if k not in STAGES]
+        if unknown:
+            raise SystemExit(f"error: cannot migrate unknown stage keys {unknown}; fix .ros/state.json by hand")
+    new.update(version=STATE_VERSION, framework_version=VERSION, modes=state.get("modes") or ["quantitative"],
+               migrated_from=state.get("framework_version", "1.x"), migrated_at=now_utc())
+    return new
+
+
+def cmd_migrate(args: argparse.Namespace) -> int:
+    root = find_root(Path.cwd())
+    path = root / STATE_FILE
+    state = json.loads(path.read_text(encoding="utf-8"))
+    if state.get("version", 1) >= STATE_VERSION:
+        print("Already on the v2 stage registry; nothing to do.")
+        return 0
+    new = migrate_state(state)
+    backup = path.with_name("state.v1.json")
+    if not backup.exists():
+        backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    for old, newname in PRE_REVIEW_RENAMES.items():
+        src, dst = root / "review" / old, root / "review" / newname
+        if src.exists() and not dst.exists():
+            src.rename(dst)
+            print(f"renamed review/{old} -> review/{newname}")
+    shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
+    save_state(root, new)
+    print(f"Migrated to v2 (backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
+    print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
+    print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
+    print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
     return 0
 
 
@@ -122,13 +173,14 @@ def cmd_lint_proposal(args: argparse.Namespace) -> int:
 def cmd_status(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     state = load_state(root)
-    print(f"Project: {root}  domain={state.get('domain')}  framework={state.get('framework_version')}")
-    for st in STAGES:
+    print(f"Project: {root}  domain={state.get('domain')}  modes={','.join(project_modes(state))}  "
+          f"framework={state.get('framework_version')}")
+    for pos, st in enumerate(STAGES):
         mark = "PASS" if st in state.get("passed", {}) else "...."
         appr = ""
         if st in APPROVAL_STAGES:
             appr = "  [approved]" if st in state.get("approvals", {}) else "  [needs owner approval]"
-        print(f"  {mark}  {st:<4} {STAGE_NAMES[st]}{appr}")
+        print(f"  {mark}  {pos:>2}. {st:<13} {STAGE_NAMES[st]}{appr}")
     print(f"Current stage: {current_stage(state)}")
     return 0
 
@@ -136,17 +188,17 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_gate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     state = load_state(root)
-    stage = (args.stage or current_stage(state)).upper()
-    if stage not in STAGES:
-        print(f"error: stage must be one of {', '.join(STAGES)}")
-        return 2
+    if not args.stage and current_stage(state) == "DONE":
+        print("All stages passed.")
+        return 0
+    stage = stage_id(args.stage or current_stage(state))
     rep = run_stage_checks(root, state, stage)
     if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
     rep.print()
     if rep.ok:
         state.setdefault("passed", {})[stage] = {"at": now_utc(), "commit": git_commit(root)}
-        if stage == "S4" and not state.get("tests_lock"):
+        if stage == "analysis" and not state.get("tests_lock"):
             state["tests_lock"] = test_files(root)
             print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
         save_state(root, state)
@@ -161,9 +213,9 @@ def cmd_gate(args: argparse.Namespace) -> int:
 def cmd_approve(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     state = load_state(root)
-    stage = args.stage.upper()
+    stage = stage_id(args.stage)
     if stage not in APPROVAL_STAGES:
-        print(f"error: only {sorted(APPROVAL_STAGES)} need approval")
+        print(f"error: only {', '.join(s for s in STAGES if s in APPROVAL_STAGES)} need approval")
         return 2
     refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
     if refusal:
@@ -179,7 +231,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if checklist is None:
         print("Not approved: every checklist item must be confirmed.")
         return 1
-    spots = spot_check_sample(root) if stage == "S8" else []
+    spots = spot_check_sample(root) if stage == "review" else []
     for item in spots:
         print(f"  SPOT-CHECK: {item}")
         if input("    Open the source yourself. Type 'checked' if it is correct: ").strip().lower() != "checked":
@@ -244,7 +296,7 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
         "at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
         "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or [],
     }
-    if stage == "S2":
+    if stage == "protocol":
         state["protocol_hash"] = protocol_hash(root)
         state["protocol_frozen_at"] = now_utc()
         print("Protocol frozen. Future changes go ONLY under '## Deviations'.")
@@ -631,7 +683,7 @@ def cmd_add_data(args: argparse.Namespace) -> int:
         print(f"saved {row['path']} ({row['size_bytes']} bytes, sha256 {row['sha256'][:12]}...), provenance row added, "
               f"files set read-only")
         if args.origin == "owner-collected" and words(read_text(root / "data/COLLECTION_PROTOCOL.md")) < 150:
-            print("next: describe how the data were collected in data/COLLECTION_PROTOCOL.md (>= 150 words); S3 needs it")
+            print("next: describe how the data were collected in data/COLLECTION_PROTOCOL.md (>= 150 words); the data stage needs it")
     return code
 
 
@@ -727,13 +779,13 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     if not files:
         print("no manuscript/*.md to export")
         return 1
-    rep = run_stage_checks(root, load_state(root), "S7")
+    rep = run_stage_checks(root, load_state(root), "manuscript")
     if not rep.ok and not args.draft:
         rep.print()
-        print(f"refusing to export: the S7 gate has {len(rep.blockers)} blocker(s). Fix them, or use --draft for a "
+        print(f"refusing to export: the manuscript gate has {len(rep.blockers)} blocker(s). Fix them, or use --draft for a "
               "marked review copy.")
         return 1
-    banner = f"DRAFT: the S7 gate reports {len(rep.blockers)} blocker(s); not for submission." if not rep.ok else ""
+    banner = f"DRAFT: the manuscript gate reports {len(rep.blockers)} blocker(s); not for submission." if not rep.ok else ""
     out_dir = root / "submission/out"
     out_dir.mkdir(parents=True, exist_ok=True)
     src = out_dir / "_export.md"
@@ -753,7 +805,7 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
         return 1
     for line in proc.stderr.strip().splitlines():
         print(f"pandoc: {line}")
-    print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'S7 gate passed'})")
+    print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'manuscript gate passed'})")
     print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
           f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}")
     return 0
@@ -766,6 +818,8 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("init", help="create a new research project")
     s.add_argument("dir")
     s.add_argument("--domain", default="_template", help="domain pack (e.g. agriculture)")
+    s.add_argument("--mode", default="quantitative",
+                   help="research mode(s), comma-separated: quantitative (default), primary-data")
     s.add_argument("--extra-skills", default=os.environ.get("ROS_EXTRA_SKILLS", ""),
                    help="folder of extra skills to install (default: $ROS_EXTRA_SKILLS; set by install.sh --with-extras)")
     s.set_defaults(fn=cmd_init)
@@ -776,7 +830,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("gate", help="run the gate for a stage (default: current)")
     s.add_argument("stage", nargs="?")
     s.set_defaults(fn=cmd_gate)
-    s = sub.add_parser("approve", help="HUMAN ONLY: approve S1/S2/S8/S9")
+    s = sub.add_parser("approve", help="HUMAN ONLY: approve understanding/literature/protocol/review/submission")
     s.add_argument("stage")
     s.add_argument("--note", default="")
     s.set_defaults(fn=cmd_approve)
@@ -847,8 +901,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("file")
     s.set_defaults(fn=cmd_ack_injection)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
+    sub.add_parser("migrate", help="convert a v1 project (S0-S10) to the v2 named stages; backs up the state").set_defaults(
+        fn=cmd_migrate)
     s = sub.add_parser("export-docx", help="build submission/out/manuscript.docx from the checked manuscript (pandoc)")
-    s.add_argument("--draft", action="store_true", help="export even if the S7 gate fails; the file is marked DRAFT")
+    s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
     s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
     s.set_defaults(fn=cmd_export_docx)
     return p

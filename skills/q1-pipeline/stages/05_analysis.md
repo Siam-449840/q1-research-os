@@ -1,4 +1,4 @@
-# S4: Analysis pipeline (tested, logged, leakage-free)
+# analysis: Analysis pipeline (tested, logged, leakage-free)
 
 **Goal:** production-quality research code that implements the frozen protocol exactly, is tested,
 and regenerates every result with one command.
@@ -36,7 +36,7 @@ and regenerates every result with one command.
    farm, genotype family ...). `rosctl` blocks the gate if any group appears in both train and test of
    the same fold. For designs without folds (e.g. causal panel models), write
    `results/splits/NOT_APPLICABLE.md` (≥ 40 words) explaining how independence is ensured instead.
-10. `rosctl gate S4`.
+10. `rosctl gate analysis`.
 
 ## Domain specifics
 
@@ -60,7 +60,7 @@ standard methods, the expected baselines and the leakage traps of the field.
   and annotated `# ros: allow-random <reason>` [E100,E101].
 - Numeric-coded treatments/blocks/years declared `coded_numeric=yes` in the schema must be wrapped as factors
   in model formulas (`C(treatment)`, `factor(block)`) [E115].
-- When S4 passes, `analysis/tests/` and `analysis/eval/` are locked. If a test fails later, fix the code, not
+- When analysis passes, `analysis/tests/` and `analysis/eval/` are locked. If a test fails later, fix the code, not
   the test; only the owner can run `rosctl relock-tests --reason ...` [E99].
 
 ## v1.4 requirement (enforced, C64)

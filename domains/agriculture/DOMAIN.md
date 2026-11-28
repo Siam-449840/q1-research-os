@@ -7,12 +7,12 @@ standards apply. Files:
 
 | File | Use it in |
 |---|---|
-| `DOMAIN.md` (this) | S0–S1: framing, subfield map, search vocabulary |
-| `DATASETS.md` | S0, S3: open data sources by subfield |
-| `METHODS.md` | S2, S4: standard methods and expected baselines |
-| `PITFALLS.md` | S2, S4, S8: leakage and validity traps reviewers look for |
-| `REPORTING.md` | S2, S7, S8: reporting guidelines and checklists |
-| `JOURNALS.md` | S0, S9: venue map (quartiles must be re-verified) |
+| `DOMAIN.md` (this) | intake–literature: framing, subfield map, search vocabulary |
+| `DATASETS.md` | intake, data: open data sources by subfield |
+| `METHODS.md` | protocol, analysis: standard methods and expected baselines |
+| `PITFALLS.md` | protocol, analysis, review: leakage and validity traps reviewers look for |
+| `REPORTING.md` | protocol, manuscript, review: reporting guidelines and checklists |
+| `JOURNALS.md` | intake, submission: venue map (quartiles must be re-verified) |
 
 ## Subfield map
 

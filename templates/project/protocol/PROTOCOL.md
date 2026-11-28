@@ -1,14 +1,14 @@
 # Pre-registered Analysis Protocol
 
-<!-- Drafted by the agent in S2 from PROPOSAL.md + S1 findings. Approved and FROZEN by the owner with
-`rosctl approve S2`. After freezing, edit ONLY the "Deviations" section at the bottom. -->
+<!-- Drafted by the agent in protocol from PROPOSAL.md + literature findings. Approved and FROZEN by the owner with
+`rosctl approve protocol`. After freezing, edit ONLY the "Deviations" section at the bottom. -->
 
 - **Version / date:** <v1, YYYY-MM-DD>
 - **Linked proposal commit:** <git commit hash>
 
 ## 1. Research Questions
 
-<RQ1, RQ2 ... exactly as in PROPOSAL.md, refined by S1 findings>
+<RQ1, RQ2 ... exactly as in PROPOSAL.md, refined by literature findings>
 
 ## 2. Hypotheses
 

@@ -53,7 +53,7 @@ class TestErrorMatrixIntegrity(unittest.TestCase):
 
 
 class TestStrictProposal(unittest.TestCase):
-    """C67: a proposal passes S0 only with evidence for the gap, falsifiable hypotheses and a defensible design."""
+    """C67: a proposal passes intake only with evidence for the gap, falsifiable hypotheses and a defensible design."""
 
     def lint_without(self, *pairs):
         import tempfile
@@ -283,7 +283,7 @@ class TestExecutionControls(ProjectCase):
         state["tests_lock"] = rosctl.test_files(self.proj)
         self.assertEqual(rosctl.check_test_lock(self.proj, state).blockers, [])
         self.write("analysis/tests/test_x.py", "assert True  # threshold relaxed\n")
-        self.assertIn("modified after the S4 test lock", blockers(rosctl.check_test_lock(self.proj, state)))
+        self.assertIn("modified after the analysis-stage test lock", blockers(rosctl.check_test_lock(self.proj, state)))
         code, out = quiet(rosctl.main, ["relock-tests", "--reason", "agent wants to relax the threshold now"])
         self.assertEqual(code, 3)
 
@@ -323,7 +323,7 @@ class TestManuscriptControls(ProjectCase):
         quiet(rosctl.main, ["run", "--", sys.executable, "analysis/fig.py"])
         self.write("ledgers/FIGURE_MANIFEST.csv", "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"
                    "manuscript/figures/f.svg,analysis/fig.py,r,msg,yes,,\n")
-        self.assertIn("error_bars must be declared", blockers(rosctl.stage_s6(self.proj, {})))
+        self.assertIn("error_bars must be declared", blockers(rosctl.stage_figures(self.proj, {})))
         self.write("manuscript/figures/borrowed.png", "png")  # third-party image with no script/run
         self.assertIn("borrowed.png was not produced", blockers(rosctl.check_outputs(self.proj)))
 
@@ -387,7 +387,7 @@ class TestProtocolExecution(ProjectCase):
 
     def test_unfrozen_protocol_without_analysis_ids_is_blocked(self):
         self.write("protocol/PROTOCOL.md", "## 2. Hypotheses\nH1 Decision rule: x\n## 11. Deviations\n")
-        self.assertIn("label every pre-registered analysis", blockers(rosctl.stage_s2(self.proj, {})))
+        self.assertIn("label every pre-registered analysis", blockers(rosctl.stage_protocol(self.proj, {})))
 
 
 class TestReviewAndSubmissionControls(ProjectCase):
@@ -409,17 +409,17 @@ class TestReviewAndSubmissionControls(ProjectCase):
         self.assertEqual(code, 3)  # agents cannot acknowledge
 
     def test_submission_requires_downloaded_guide_for_authors(self):
-        self.assertIn("[E72]", blockers(rosctl.stage_s9(self.proj, {})))
+        self.assertIn("[E72]", blockers(rosctl.stage_submission(self.proj, {})))
         self.write("submission/GUIDE_FOR_AUTHORS.txt", "Guide for authors. " * 80)
-        self.assertNotIn("[E72]", blockers(rosctl.stage_s9(self.proj, {})))
+        self.assertNotIn("[E72]", blockers(rosctl.stage_submission(self.proj, {})))
 
     def test_rebuttal_claiming_absent_change_is_blocked(self):
         self.write("manuscript/manuscript.md", "## Results\nWe added a leave-year-out validation of all models.\n")
         resp = "**Comment R1.1:** validate\n**Response:** done\n**Change:** Results now say \"{}\"\n"
         self.write("review/RESPONSE_TO_REVIEWERS.md", resp.format("We added a leave-year-out validation of all models") + "x " * 40)
-        self.assertNotIn("[E127]", blockers(rosctl.stage_s10(self.proj, {})))
+        self.assertNotIn("[E127]", blockers(rosctl.stage_revision(self.proj, {})))
         self.write("review/RESPONSE_TO_REVIEWERS.md", resp.format("We added a soil-moisture covariate to every model") + "x " * 40)
-        self.assertIn("[E127]", blockers(rosctl.stage_s10(self.proj, {})))
+        self.assertIn("[E127]", blockers(rosctl.stage_revision(self.proj, {})))
 
     def test_claude_code_settings_deny_protected_paths_and_human_commands(self):
         self.assertEqual(rosctl.check_claude_settings(self.proj).blockers, [])
@@ -431,14 +431,14 @@ class TestReviewAndSubmissionControls(ProjectCase):
     def test_approval_checklist_and_spot_check_are_recorded(self):
         self.write("PROPOSAL.md", EXAMPLE.read_text())
         state = rosctl.load_state(self.proj)
-        rosctl.record_approval(self.proj, state, "S1", "t", checklist=["H01"])  # stale/partial checklist
-        self.assertIn("predates the current human checklist", blockers(rosctl.run_stage_checks(self.proj, state, "S2")))
-        rosctl.record_approval(self.proj, state, "S1", "t", checklist=rosctl.human_controls(self.proj, "S1"))
-        self.assertNotIn("predates", blockers(rosctl.run_stage_checks(self.proj, state, "S2")))
+        rosctl.record_approval(self.proj, state, "literature", "t", checklist=["H01"])  # stale/partial checklist
+        self.assertIn("predates the current human checklist", blockers(rosctl.run_stage_checks(self.proj, state, "protocol")))
+        rosctl.record_approval(self.proj, state, "literature", "t", checklist=rosctl.human_controls(self.proj, "literature"))
+        self.assertNotIn("predates", blockers(rosctl.run_stage_checks(self.proj, state, "protocol")))
         self.write("ledgers/NUMBER_PROVENANCE.csv", "number_id,value,manuscript_location,results_file,locator,script,notes\n"
                    + "".join(f"n{i},{i}.5,R,r.csv,line:{i},a.py,\n" for i in range(1, 8)))
         self.assertEqual(len(rosctl.spot_check_sample(self.proj)), 3)
-        self.assertEqual(len(rosctl.human_controls(self.proj, "S8")), 13)  # H10-H21 + H27
+        self.assertEqual(len(rosctl.human_controls(self.proj, "review")), 13)  # H10-H21 + H27
 
 
 if __name__ == "__main__":

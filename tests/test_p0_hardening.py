@@ -64,7 +64,7 @@ class TestOwnData(ProjectCase):
         return quiet(rosctl.main, args)
 
     def s3(self):
-        return " | ".join(rosctl.stage_s3(self.proj, {}).blockers)
+        return " | ".join(rosctl.stage_data(self.proj, {}).blockers)
 
     def test_owner_collected_data_passes_s3_without_url_but_needs_protocol_and_ethics(self):
         code, out = self.add()
@@ -151,7 +151,7 @@ class TestFigureResolution(ProjectCase):
         (self.proj / "manuscript/figures/fig1.png").write_bytes(data)
         self.write("ledgers/FIGURE_MANIFEST.csv", "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"
                    f"manuscript/figures/fig1.png,analysis/fig1.py,results/m.json,gap,yes,{declared},none\n")
-        return " | ".join(rosctl.stage_s6(self.proj, {}).blockers)
+        return " | ".join(rosctl.stage_figures(self.proj, {}).blockers)
 
     def test_figure_dpi_is_measured_from_the_file_not_the_manifest(self):
         self.assertEqual(self.figure(png(300), declared="300"), "")

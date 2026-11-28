@@ -1,6 +1,6 @@
 # Q1 Rubric: what top-quartile editors and reviewers actually check
 
-Scores are 1–5. **Every dimension must reach ≥ 4 with written evidence before S8 can pass.**
+Scores are 1–5. **Every dimension must reach ≥ 4 with written evidence before review can pass.**
 Each row in `review/Q1_SCORECARD.csv` uses the exact `dimension` id below.
 
 | id | Dimension | 3 = "major revision" | 5 = "accept" |
@@ -36,7 +36,7 @@ paper is desk-rejected if any answer is "no":
 ## Common reasons Q1 papers are rejected (check each)
 
 - "So what?": significance asserted but not demonstrated.
-- Novelty claim contradicted by a paper the reviewer knows (S1 exists to prevent this).
+- Novelty claim contradicted by a paper the reviewer knows (literature exists to prevent this).
 - Data leakage or optimistic validation (random splits on spatial, temporal or grouped data).
 - Weak baselines or untuned competitors.
 - Overclaiming causality from observational data.

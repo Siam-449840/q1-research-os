@@ -40,7 +40,7 @@ Check it: `rosctl lint-proposal` · Get coaching: ask the agent to use the `q1-p
 |---|---|---|
 | 0 Metadata | Domain pack set; 2–3 ranked journals with a one-line fit reason; the primary target journal with its guide-for-authors URL (the paper is written for it); limits; communication language; realistic time budget | No journals ("decide later") → the agent cannot match scope or format |
 | 1 Contribution | ≤ 60 words; names the question, evidence and why it matters | "We apply X to Y" (method-on-region) |
-| 2 Problem & significance | Who is affected, what decision depends on it, magnitude (to be verified in S1) | Generic "food security is important" |
+| 2 Problem & significance | Who is affected, what decision depends on it, magnitude (to be verified in literature) | Generic "food security is important" |
 | 3 Knowledge & gap | Known / contested / missing; gap typed and stated as a checkable claim; closest works you know | "No one has studied this" without a search |
 | 4 RQs & hypotheses | 1–3 RQs; each H with rival, discriminating prediction, measurement, decision rule, smallest effect of interest | Questions without hypotheses; untestable claims |
 | 5 Data | Table with URL, version, license, coverage, unit, issues, access status | "Satellite data" with no product, version or license |
@@ -78,13 +78,13 @@ Check it: `rosctl lint-proposal` · Get coaching: ask the agent to use the `q1-p
 
 | Section | Used in stages |
 |---|---|
-| Contribution, gap | S1 novelty search; S7 Introduction; S9 cover letter |
-| RQs and hypotheses | S2 protocol (frozen); S5 re-computation coverage; S7 Results structure |
-| Data | S3 downloads, provenance and licenses |
-| Methods and validation | S2 protocol; S4 code; S8 methods review |
-| Figures | S6 storyboard |
-| Threats | S2 controls; S7 Limitations; S8 review |
-| Journals | S0 fit check; S7 format; S9 package |
+| Contribution, gap | literature novelty search; manuscript Introduction; submission cover letter |
+| RQs and hypotheses | protocol (frozen); recompute re-computation coverage; manuscript Results structure |
+| Data | data downloads, provenance and licenses |
+| Methods and validation | protocol; analysis code; review methods review |
+| Figures | figures storyboard |
+| Threats | protocol controls; manuscript Limitations; review |
+| Journals | intake fit check; manuscript format; submission package |
 | Constraints and owner decisions | every stage (when to stop and ask) |
 
 ## 5. Pre-flight checklist (before you hand over to the agent)

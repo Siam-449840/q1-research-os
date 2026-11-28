@@ -1,4 +1,4 @@
-# S8: Adversarial Q1 review
+# review: Adversarial Q1 review
 
 **Goal:** find every reason a Q1 journal could reject the paper, and fix it before submission.
 
@@ -18,25 +18,25 @@
    and the `reviewer` role that gave it; `self`/`author` are rejected as not independent).
 5. Run the literature audit tools (see `q1-verify`): `academic-refchecker`, `bibvet`, and an
    adversarial PaperQA2 query "What evidence contradicts our main claims?" if allowed.
-6. Fix loop: address each major issue (new analysis → back to S4/S5/S6 with deviations logged; text →
-   S7). Mark `resolved` with a note, or `justified` with a written argument. Re-review the changed parts
+6. Fix loop: address each major issue (new analysis → back to analysis/recompute/figures with deviations logged; text →
+   manuscript). Mark `resolved` with a note, or `justified` with a written argument. Re-review the changed parts
    with a fresh reviewer.
-7. Repeat until every dimension ≥ 4 and no major issue is open. Then `rosctl gate S8`.
+7. Repeat until every dimension ≥ 4 and no major issue is open. Then `rosctl gate review`.
 
 ## Human gate
 
-The owner reads the reviews, the scorecard and the diff of changes, and runs `rosctl approve S8`.
+The owner reads the reviews, the scorecard and the diff of changes, and runs `rosctl approve review`.
 Honest note for the owner: this is an internal standard; real reviewers may still disagree.
 
 ## v1.2 requirements (enforced)
 
 Each `REVIEW_*.md` contains `Reviewer: <model id or human name>`; at least one reviewer must be a human or a
-model other than the drafting model in `AI_USAGE_LOG.csv` [E89,E135]. At `rosctl approve S8` the owner answers
+model other than the drafting model in `AI_USAGE_LOG.csv` [E89,E135]. At `rosctl approve review` the owner answers
 checklist items H10-H21 and personally verifies a random sample of 3 numbers and 3 claims [E133].
 
 ## v1.5 requirements (enforced)
 
 - Each reviewer writes `SCORE|<dimension>|<1-5>|<evidence>` lines for the rubric dimensions they assess.
   Copy them into `review/Q1_SCORECARD.csv`; a scorecard value above the lowest reviewer score for that
-  dimension, or a dimension no reviewer scored, blocks S8 (C71).
+  dimension, or a dimension no reviewer scored, blocks review (C71).
 - Remind the owner of H27: open the code for each `PROTOCOL_EXECUTION` row before approving.

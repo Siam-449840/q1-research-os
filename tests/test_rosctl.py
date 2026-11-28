@@ -112,7 +112,7 @@ class TestInitLayout(ProjectCase):
         for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
             self.assertIn("Absolute rules", (self.proj / name).read_text())
         for d in (".claude/skills", ".agents/skills", ".agent/skills"):
-            self.assertTrue((self.proj / d / "q1-pipeline/stages/S7_manuscript.md").is_file())
+            self.assertTrue((self.proj / d / "q1-pipeline/stages/08_manuscript.md").is_file())
         self.assertTrue((self.proj / ".ros/domain/PITFALLS.md").is_file())
         self.assertEqual(self.state()["domain"], "agriculture")
 
@@ -212,32 +212,32 @@ class TestRecompute(ProjectCase):
 
 class TestGatesAndApprovals(ProjectCase):
     def test_gate_s0_fails_on_blank_template_and_passes_on_good_proposal(self):
-        code, _ = quiet(rosctl.main, ["gate", "S0"])
+        code, _ = quiet(rosctl.main, ["gate", "intake"])
         self.assertEqual(code, 1)
         self.write("PROPOSAL.md", EXAMPLE.read_text())
-        code, out = quiet(rosctl.main, ["gate", "S0"])
+        code, out = quiet(rosctl.main, ["gate", "intake"])
         self.assertEqual(code, 0, out)
-        self.assertIn("S0", self.state()["passed"])
+        self.assertIn("intake", self.state()["passed"])
 
     def test_failed_gate_clears_its_own_and_all_later_passes_so_status_never_lies(self):
         self.write("PROPOSAL.md", EXAMPLE.read_text())
-        quiet(rosctl.main, ["gate", "S0"])
+        quiet(rosctl.main, ["gate", "intake"])
         state = self.state()
-        state["passed"]["S1"] = {"at": "x", "commit": "y"}
+        state["passed"]["literature"] = {"at": "x", "commit": "y"}
         rosctl.save_state(self.proj, state)
         self.write("PROPOSAL.md", "# broken\n")
-        code, _ = quiet(rosctl.main, ["gate", "S0"])
+        code, _ = quiet(rosctl.main, ["gate", "intake"])
         self.assertEqual(code, 1)
         self.assertEqual(self.state()["passed"], {})
 
     def test_later_gate_requires_earlier_owner_approvals(self):
         self.write("PROPOSAL.md", EXAMPLE.read_text())
-        code, out = quiet(rosctl.main, ["gate", "S3"])
+        code, out = quiet(rosctl.main, ["gate", "data"])
         self.assertEqual(code, 1)
-        self.assertIn("rosctl approve S1", out)
+        self.assertIn("rosctl approve understanding", out)
 
     def test_approve_refuses_non_interactive_callers_so_agents_cannot_self_approve(self):
-        code, out = quiet(rosctl.main, ["approve", "S1"])
+        code, out = quiet(rosctl.main, ["approve", "literature"])
         self.assertEqual(code, 3)
         self.assertIn("REFUSED", out)
 
@@ -248,9 +248,9 @@ class TestGatesAndApprovals(ProjectCase):
         state["protocol_hash"] = rosctl.protocol_hash(self.proj)
         rosctl.save_state(self.proj, state)
         self.write("protocol/PROTOCOL.md", body + "2026-12-01 | changed split | reason | none\n")
-        self.assertFalse(any("changed after freeze" in b for b in rosctl.stage_s2(self.proj, state).blockers))
+        self.assertFalse(any("changed after freeze" in b for b in rosctl.stage_protocol(self.proj, state).blockers))
         self.write("protocol/PROTOCOL.md", body.replace("H1", "H1 (edited)"))
-        self.assertTrue(any("changed after freeze" in b for b in rosctl.stage_s2(self.proj, state).blockers))
+        self.assertTrue(any("changed after freeze" in b for b in rosctl.stage_protocol(self.proj, state).blockers))
 
     def test_modified_raw_data_is_detected_by_hash(self):
         f = self.write("data/raw/d1/yield.csv", "a,b\n1,2\n")
@@ -258,9 +258,9 @@ class TestGatesAndApprovals(ProjectCase):
         self.write("ledgers/DATA_PROVENANCE.csv",
                    "dataset_id,name,source_url,version_or_access_date,license,path,sha256,size_bytes,notes\n"
                    f"D1,yield,https://x.org,2026-11-14,CC-BY-4.0,data/raw/d1/yield.csv,{sha},8,\n")
-        self.assertFalse(any("sha256" in b for b in rosctl.stage_s3(self.proj, {}).blockers))
+        self.assertFalse(any("sha256" in b for b in rosctl.stage_data(self.proj, {}).blockers))
         f.write_text("a,b\n1,3\n")
-        self.assertTrue(any("sha256 mismatch" in b for b in rosctl.stage_s3(self.proj, {}).blockers))
+        self.assertTrue(any("sha256 mismatch" in b for b in rosctl.stage_data(self.proj, {}).blockers))
 
     def test_run_logs_failures_and_propagates_exit_code(self):
         code, out = quiet(rosctl.main, ["run", "--", sys.executable, "-c", "raise SystemExit(3)"])

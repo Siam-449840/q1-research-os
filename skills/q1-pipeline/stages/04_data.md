@@ -1,4 +1,4 @@
-# S3: Data acquisition and provenance
+# data: Data acquisition and provenance
 
 **Goal:** every byte of input data is legally obtained, documented, hashed and read-only, so anyone can
 reproduce the study and nobody (including you) can silently change the inputs.
@@ -27,7 +27,7 @@ reproduce the study and nobody (including you) can silently change the inputs.
    `results/data_audit/` (row counts, missingness, ranges, duplicates, outliers, unit checks,
    spatial/temporal coverage maps). Look for impossible values (negative yields, rainfall > records,
    dates out of season). Record issues in DATA_CARD.
-8. `rosctl gate S3`.
+8. `rosctl gate data`.
 
 ## Failure modes
 
@@ -63,5 +63,5 @@ with `origin` and `ethics`, logs the run and makes the files read-only. Own data
 `data/COLLECTION_PROTOCOL.md` (>= 150 words: who, when, where, instrument, sampling, consent, quality control)
 (C77). Never invent a URL for data that has none.
 
-A dataset folder is hashed over every file it contains, so a changed, added or removed file fails S3 (C78).
+A dataset folder is hashed over every file it contains, so a changed, added or removed file fails data (C78).
 `rosctl hash <folder>` prints the folder hash.

@@ -1,7 +1,7 @@
 # Research Proposal: When can satellite-and-weather rice yield models be trusted outside the region they were trained in? A leave-zone-out study in Bangladesh
 
 > Worked example for Q1 Research OS. It passes `rosctl lint-proposal`. It contains **no citations or
-> statistics on purpose**: in the real pipeline these are found and verified in S1, never written from memory.
+> statistics on purpose**: in the real pipeline these are found and verified in literature, never written from memory.
 
 ## 0. Metadata
 
@@ -13,8 +13,8 @@
   1. Field Crops Research: publishes yield-estimation and transferability studies with agronomic interpretation
   2. Computers and Electronics in Agriculture: strong fit for ML validation methodology in agriculture
   3. European Journal of Agronomy: accepts modelling studies with clear agronomic relevance
-- **Primary target journal:** Field Crops Research; guide for authors: https://www.sciencedirect.com/journal/field-crops-research/publish/guide-for-authors (downloaded and turned into `submission/JOURNAL_PROFILE.md` in S2, before any writing)
-- **Article type and limits:** Research article, about 8,000 words, abstract up to 250 words (to confirm from the guide in S2)
+- **Primary target journal:** Field Crops Research; guide for authors: https://www.sciencedirect.com/journal/field-crops-research/publish/guide-for-authors (downloaded and turned into `submission/JOURNAL_PROFILE.md` in protocol, before any writing)
+- **Article type and limits:** Research article, about 8,000 words, abstract up to 250 words (to confirm from the guide in protocol)
 - **Owner(s):** first author (agriculture background), supervisor as senior author
 - **Communication language (agent → owner):** বাংলা for explanations, English for the manuscript
 - **Deadline / time budget:** 12 weeks, about 15 hours per week
@@ -35,7 +35,7 @@ but most evaluate with random splits of district-years. Neighbouring districts a
 other years share climate, soils and management, so random splits let the model see near-copies of the
 test data. If these models are then used in zones or years unlike their training data, users may trust
 estimates that are much worse than reported. Agencies and insurers need to know (a) how large this
-optimism is and (b) whether they can detect, before deployment, where a model will fail. S1 will
+optimism is and (b) whether they can detect, before deployment, where a model will fail. literature will
 quantify how common random-split evaluation is in the published literature and the policy uses of
 district yield estimates, with verified citations.
 
@@ -49,13 +49,13 @@ or temporal hold-out, but evidence for South Asian smallholder rice systems is l
 systematic comparison of random, leave-year-out and leave-zone-out validation for the same models and
 data in Bangladesh, and a test of whether environmental dissimilarity (for example an area-of-
 applicability style dissimilarity index) predicts where transfer fails. Closest works known so far
-(to be verified and expanded in S1): spatial validation exposing over-optimistic mapping models
+(to be verified and expanded in literature): spatial validation exposing over-optimistic mapping models
 (doi:10.1038/s41467-020-18321-y); machine-learning yield forecasting with small data
 (doi:10.1016/j.agrformet.2021.108555); nested leave-two-out selection of crop yield models
 (doi:10.5194/gmd-15-3519-2022); spatial cross-validation for tuning and assessment
 (doi:10.1016/j.ecolmodel.2019.06.002); spatial versus random cross-validation in an environmental
 prediction task (doi:10.3390/w15122278). Gap types: evidence gap and
-transferability gap. Checkable gap statement for S1: "No study has compared random, leave-year-out
+transferability gap. Checkable gap statement for literature: "No study has compared random, leave-year-out
 and leave-zone-out validation of satellite-and-weather rice yield models across Bangladesh's
 agro-ecological zones and tested dissimilarity as a predictor of transfer error."
 
@@ -84,17 +84,17 @@ leave-one-zone-out and leave-one-year-out validation?
 
 | ID | Dataset | URL | Version / date | License | Coverage (space, time) | Unit | Known issues | Access status |
 |---|---|---|---|---|---|---|---|---|
-| D1 | BBS district Boro rice area, production and yield | https://bbs.gov.bd/ | Yearbooks of Agricultural Statistics, years to be fixed in S3 | Government publication; terms to be recorded in S3 | 64 districts, about 2001 onward | district-year | district boundary changes, possible revisions, some values may be modelled | published PDFs; tables must be digitised and double-entered |
-| D2 | MODIS MOD13Q1 NDVI/EVI | https://lpdaac.usgs.gov/ | Collection 6.1, accessed in S3 | NASA open data policy, recorded in S3 | Bangladesh, 2001 onward, 250 m, 16-day | pixel to district aggregate | cloud contamination in monsoon, mixed pixels | API / Google Earth Engine |
-| D3 | CHIRPS daily rainfall | https://www.chc.ucsb.edu/data/chirps | v2.0, accessed in S3 | as stated by provider, recorded in S3 | 0.05 degree, 1981 onward | grid to district | gauge density varies | direct download |
-| D4 | NASA POWER daily temperature and radiation | https://power.larc.nasa.gov/ | API version in S3 | NASA open data, recorded in S3 | 0.5 degree, 1981 onward | grid to district | coarse resolution | REST API, tested |
-| D5 | SoilGrids soil properties | https://soilgrids.org/ | 2.0 | stated by ISRIC, recorded in S3 | 250 m global | grid to district | prediction uncertainty in floodplains | WCS download |
-| D6 | Agro-ecological zone boundaries of Bangladesh | source to be confirmed in S1/S3 | to be confirmed | to be confirmed | 30 zones | polygon | must find an openly licensed digital version | not yet accessed (risk) |
+| D1 | BBS district Boro rice area, production and yield | https://bbs.gov.bd/ | Yearbooks of Agricultural Statistics, years to be fixed in data | Government publication; terms to be recorded in data | 64 districts, about 2001 onward | district-year | district boundary changes, possible revisions, some values may be modelled | published PDFs; tables must be digitised and double-entered |
+| D2 | MODIS MOD13Q1 NDVI/EVI | https://lpdaac.usgs.gov/ | Collection 6.1, accessed in data | NASA open data policy, recorded in data | Bangladesh, 2001 onward, 250 m, 16-day | pixel to district aggregate | cloud contamination in monsoon, mixed pixels | API / Google Earth Engine |
+| D3 | CHIRPS daily rainfall | https://www.chc.ucsb.edu/data/chirps | v2.0, accessed in data | as stated by provider, recorded in data | 0.05 degree, 1981 onward | grid to district | gauge density varies | direct download |
+| D4 | NASA POWER daily temperature and radiation | https://power.larc.nasa.gov/ | API version in data | NASA open data, recorded in data | 0.5 degree, 1981 onward | grid to district | coarse resolution | REST API, tested |
+| D5 | SoilGrids soil properties | https://soilgrids.org/ | 2.0 | stated by ISRIC, recorded in data | 250 m global | grid to district | prediction uncertainty in floodplains | WCS download |
+| D6 | Agro-ecological zone boundaries of Bangladesh | source to be confirmed in literature/data | to be confirmed | to be confirmed | 30 zones | polygon | must find an openly licensed digital version | not yet accessed (risk) |
 
 ## 6. Methods and Validation
 
 - **Primary analysis:** gradient boosting (LightGBM) and random forest predicting detrended district Boro yield from seasonal composites of NDVI/EVI (D2), cumulative rainfall (D3), growing degree days, extreme-heat degree days and radiation (D4), and static soil covariates (D5). Yields are detrended per district with a linear trend fitted only on training years within each fold.
-- **Baselines:** (1) trend-only model (district trend extrapolation); (2) linear mixed model with weather covariates and district random intercepts; (3) the common published practice: random forest evaluated with random K-fold, reproduced exactly as reported in the closest work found in S1.
+- **Baselines:** (1) trend-only model (district trend extrapolation); (2) linear mixed model with weather covariates and district random intercepts; (3) the common published practice: random forest evaluated with random K-fold, reproduced exactly as reported in the closest work found in literature.
 - **Validation strategy:** for every learner, compare random 10-fold cross-validation, leave-one-year-out, and leave-one-zone-out cross-validation (zones from D6, or physiographic divisions if D6 is unavailable, recorded as a deviation). Hyperparameters are tuned with nested cross-validation inside each outer training fold using the same split type.
 - **Uncertainty:** zone-block bootstrap (2,000 resamples) for RMSE gaps and correlations; repeat each model with 5 seeds.
 - **Robustness and sensitivity:** alternative detrending (none, quadratic); alternative zone definitions; feature ablations (weather only, satellite only); a different dissimilarity metric; excluding districts with boundary changes.
@@ -119,14 +119,14 @@ leave-one-zone-out and leave-one-year-out validation?
 
 ## 9. Ethics, Licensing and Data Sharing
 
-No human subjects or personal data. All datasets are public; each license is recorded in S3 and
+No human subjects or personal data. All datasets are public; each license is recorded in data and
 determines what can be redistributed. Code will be released under the MIT license; processed
 district-level features will be shared if licenses allow, otherwise download scripts will be shared.
 The archive will receive a Zenodo DOI. Generative AI use will be declared as required by the journal.
 
 ## 10. Definition of Done
 
-All rosctl gates S0 to S9 pass; both hypotheses evaluated exactly as pre-registered; every figure
+All rosctl gates intake to submission pass; both hypotheses evaluated exactly as pre-registered; every figure
 regenerated by one command from raw data; manuscript within the journal limit; reproducibility archive
 ready for the owner to upload.
 
