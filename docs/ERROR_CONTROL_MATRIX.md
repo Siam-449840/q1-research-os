@@ -136,14 +136,14 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22, C77, C80 | fail-closed gate + human gate | medium |
 | 125 | Domain | Subtle equation errors | H15, C93 | mandatory human gate | high |
 | 126 | Domain | Misleading figures | C45, H12, C79, C92, C93 | fail-closed gate + human gate | medium |
-| 127 | Publication | False claims in the rebuttal | C52 | fail-closed gate | low |
+| 127 | Publication | False claims in the rebuttal | C52, C96 | fail-closed gate | low |
 | 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
 | 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
 | 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81 | fail-closed gate + human gate | high |
-| 133 | Human | Automation bias | C56, H10 | fail-closed gate + human gate | medium |
-| 134 | Human | Blind trust in checking tools | H26 | mandatory human gate | high |
+| 133 | Human | Automation bias | C56, H10, C95, C97 | fail-closed gate + human gate | medium |
+| 134 | Human | Blind trust in checking tools | H26, C97 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
 | 136 | Human | Loss of own expertise | H21, H28, C81, H29 | fail-closed gate + human gate | high |
 
@@ -245,6 +245,9 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C92 | auto | figures | `check_figure_width` | each figure's printed width is measured from the file (raster pixels/dpi, SVG width units, PDF MediaBox, EPS BoundingBox) and must be one of the journal's figure widths; the generating script must use a colour-blind-safe palette (no jet/rainbow, only Okabe-Ito/Tol colours or viridis-family maps) and set no font below the journal's minimum |
 | C93 | auto | manuscript | `check_presentation` | every figure in the manifest is embedded with a caption of at least 8 words, every embedded image exists, every table has a caption line and every display equation has paired $$, balanced braces, matched \\left/\\right and \\begin/\\end |
 | C94 | auto | submission | `check_render_report` | rosctl render turns the DOCX into a PDF (LibreOffice, or a PDF saved from Word), renders every page and writes submission/RENDER_REPORT.md: a requirement-by-requirement compliance matrix and one row per page; blank pages, ink at the page edge, unresolved references, raw citation keys, source tags, draft banners and placeholders are flagged; the submission gate needs a report of the current manuscript and PDF that lists every page with nothing flagged or failing |
+| C95 | auto | intake | `check_checklist_overrides` | Project checklist overrides go only through `rosctl checklist`: anyone may add an item to an approval checklist; removing one is owner-only and needs a reason of >= 8 words; every override is hash-logged in STAGE_MANIFEST and listed in every review packet and `rosctl status`; a row edited by hand changes nothing and blocks the gate |
+| C96 | auto | revision | `clarification_problems` | Clarification protocol: an ambiguous reviewer comment is marked '**Clarification:**' with >= 2 readings and a decision (the owner chose a listed reading, or the editor was asked a specific question); it is never answered on a guess |
+| C97 | auto | understanding | `packet_refusal` | `rosctl approve` needs a current review/PACKET_<stage>.md from `rosctl packet`: the decision, gate evidence, files judged, open risks (gate warnings, HYPOTHESIS/UNKNOWN gaps, unresolved issues), likely reviewer questions with an answer template, the checklist and all overrides, in English and Bangla |
 | H29 | human | understanding | `rosctl approve understanding` | I wrote 'In my own words' myself, answered the examiner's questions without AI help, and can explain the core concepts, main methods and open debates of my topic. |
 | H01 | human | literature | `rosctl approve literature` | I read the three closest papers in full text myself (not only abstracts or AI summaries). |
 | H02 | human | literature | `rosctl approve literature` | Novelty rests on evidence, not on missing search hits; the contrary evidence was examined; the method is not an old one renamed. |

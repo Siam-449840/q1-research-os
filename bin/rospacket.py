@@ -1,0 +1,168 @@
+"""Human review packets (v2 P6): what the owner decides at each approval, the evidence, the open risks, the questions a
+journal reviewer is likely to ask with an answer template, and the project's checklist overrides. English and Bangla."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+from rosstages import *  # noqa: F401,F403  (layered: ... <- stages <- packet <- rosctl)
+
+PACKET_FP_RE = re.compile(r"<!-- packet-fingerprint: ([0-9a-f]{64}) -->")
+OPEN_LABEL_RE = re.compile(r"\[(HYPOTHESIS|UNKNOWN)\]")
+
+DECISION: Dict[str, Tuple[str, str]] = {
+    "understanding": (
+        "You confirm that you understand the field well enough to direct this study: its core concepts, main methods "
+        "and open debates, explained in your own words and checked by an independent examiner.",
+        "আপনি নিশ্চিত করছেন যে এই গবেষণা পরিচালনার মতো করে বিষয়টি আপনি বোঝেন: মূল ধারণা, প্রধান পদ্ধতি আর চলমান "
+        "বিতর্ক আপনি নিজের ভাষায় ব্যাখ্যা করেছেন, আর একজন স্বাধীন examiner তা যাচাই করেছেন।"),
+    "literature": (
+        "You accept the search, the closest work and the novelty verdict. Everything after this builds on the claim "
+        "that the gap is real.",
+        "আপনি literature search, সবচেয়ে কাছের গবেষণাগুলো আর novelty-র রায় মেনে নিচ্ছেন। এর পরের সব কাজ এই দাবির "
+        "ওপর দাঁড়াবে যে gap-টি সত্যিই আছে।"),
+    "protocol": (
+        "You freeze the protocol: hypotheses, design, data, analysis plan and decision rules. After approval it can "
+        "change only under '## Deviations', and every deviation is reported.",
+        "আপনি protocol স্থির (freeze) করছেন: hypothesis, design, data, analysis plan আর decision rule। Approval-এর "
+        "পর এটি শুধু '## Deviations' অংশে বদলানো যাবে, আর প্রতিটি পরিবর্তন রিপোর্ট করতে হবে।"),
+    "review": (
+        "You accept that the manuscript survived the adversarial review: every major issue is resolved or justified, "
+        "and you checked sampled numbers and claims against their sources yourself.",
+        "আপনি মেনে নিচ্ছেন যে manuscript কঠোর review পার হয়েছে: প্রতিটি major issue সমাধান বা যুক্তিসহ ব্যাখ্যা করা "
+        "হয়েছে, আর নমুনা হিসেবে বাছাই করা সংখ্যা ও দাবি আপনি নিজে মূল source-এর সাথে মিলিয়ে দেখেছেন।"),
+    "submission": (
+        "You confirm the package can go to the journal under your name: statements are true, the journal is verified, "
+        "every rendered page is clean, and the AI declaration is accurate. You submit it yourself.",
+        "আপনি নিশ্চিত করছেন যে এই package আপনার নামে journal-এ পাঠানো যায়: সব বিবৃতি সত্য, journal যাচাই করা, "
+        "render করা প্রতিটি page পরিষ্কার, আর AI ব্যবহারের ঘোষণা সঠিক। Submit আপনি নিজে করবেন।"),
+}
+
+QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
+    "understanding": [
+        ("What is the central debate in this field, and where does your study stand in it?",
+         "এই ক্ষেত্রের মূল বিতর্ক কী, আর আপনার গবেষণা তার কোন দিকে দাঁড়ায়?"),
+        ("Why is the method you plan to use the standard (or a justified alternative) for this question?",
+         "এই প্রশ্নের জন্য আপনার পরিকল্পিত পদ্ধতি কেন প্রচলিত পদ্ধতি (বা যুক্তিসঙ্গত বিকল্প)?"),
+        ("Which key terms could a reader from a neighbouring field misread?",
+         "পাশের কোনো ক্ষেত্রের পাঠক কোন মূল শব্দগুলো ভুল বুঝতে পারেন?"),
+    ],
+    "literature": [
+        ("What exactly is new compared with the three closest papers?",
+         "সবচেয়ে কাছের তিনটি paper-এর তুলনায় ঠিক কোন জিনিসটি নতুন?"),
+        ("Could the gap be an artefact of the search (missing databases, languages, grey literature)?",
+         "Gap-টি কি search-এর ঘাটতির ফল হতে পারে (বাদ পড়া database, ভাষা, grey literature)?"),
+        ("Which published evidence argues against your idea, and how do you answer it?",
+         "প্রকাশিত কোন প্রমাণ আপনার ধারণার বিপক্ষে যায়, আর তার উত্তর কী?"),
+    ],
+    "protocol": [
+        ("Why does this design answer the question, and which confounders remain?",
+         "এই design কেন প্রশ্নটির উত্তর দেয়, আর কোন confounder এখনো থেকে যায়?"),
+        ("How was the sample size justified, and what is the experimental unit?",
+         "Sample size কীভাবে ঠিক করা হলো, আর experimental unit কী?"),
+        ("Which result would count as a failure of the main hypothesis?",
+         "কোন ফলাফল পেলে মূল hypothesis ব্যর্থ বলে ধরা হবে?"),
+    ],
+    "review": [
+        ("Do the conclusions go beyond what the data and design support?",
+         "সিদ্ধান্তগুলো কি data আর design যতটুকু সমর্থন করে তার বাইরে চলে গেছে?"),
+        ("Were all analyses, including failed and exploratory ones, disclosed?",
+         "ব্যর্থ ও exploratory analysis-সহ সব analysis কি প্রকাশ করা হয়েছে?"),
+        ("Can an independent group reproduce every number from the shared code and data?",
+         "শেয়ার করা code আর data থেকে একটি স্বাধীন দল কি প্রতিটি সংখ্যা আবার বের করতে পারবে?"),
+        ("How do the limitations change the interpretation of the main result?",
+         "Limitation-গুলো মূল ফলাফলের ব্যাখ্যাকে কীভাবে বদলায়?"),
+    ],
+    "submission": [
+        ("Why is this journal the right venue, and does the paper meet every author guideline?",
+         "এই journal কেন সঠিক জায়গা, আর paper কি প্রতিটি author guideline মানে?"),
+        ("Are the ethics, data-availability, funding and AI-use statements complete and true?",
+         "Ethics, data availability, funding আর AI ব্যবহারের বিবৃতিগুলো কি সম্পূর্ণ ও সত্য?"),
+        ("Is any text, figure or table too close to previously published work?",
+         "কোনো লেখা, figure বা table কি আগে প্রকাশিত কাজের খুব কাছাকাছি?"),
+    ],
+}
+
+
+def packet_rel(stage: str) -> str:
+    return f"review/PACKET_{stage}.md"
+
+
+def packet_fingerprint(root: Path, stage: str) -> str:
+    """Changes whenever anything the packet reports on changes: the approved inputs, the checklist, overrides, issues."""
+    def sha(rel: str) -> str:
+        return sha256_file(root / rel) if (root / rel).is_file() else ""
+    body = {"inputs": fingerprint(root, approval_window(stage)), "checklist": effective_checklist(root, stage),
+            "overrides": sha(OVERRIDES), "issues": sha("review/ISSUES.csv")}
+    return hashlib.sha256(json.dumps(body, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def packet_refusal(root: Path, stage: str) -> str:
+    """'' when the packet exists and matches the current project; otherwise why approval must wait. [C95]"""
+    m = PACKET_FP_RE.search(read_text(root / packet_rel(stage)))
+    if not m:
+        return f"{packet_rel(stage)} is missing: run `rosctl packet {stage}` and read it before approving"
+    if m.group(1) != packet_fingerprint(root, stage):
+        return f"{packet_rel(stage)} is out of date (the project changed since): run `rosctl packet {stage}` again"
+    return ""
+
+
+def risk_lines(root: Path, stage: str, rep: Report) -> List[str]:
+    out = [f"Gate warning: {w}" for w in rep.warnings]
+    for st in approval_window(stage):
+        rel = f"review/GAP_HUNT_{st}.md"
+        out += [f"Open gap ({rel}): {line.strip()}" for line in read_text(root / rel).splitlines()
+                if OPEN_LABEL_RE.search(line)]
+    if stage in {"review", "submission"}:
+        out += [f"Issue {r.get('issue_id')} ({r.get('severity')}, {r.get('status')}): {r.get('issue', '')[:120]}"
+                for r in read_csv(root / "review/ISSUES.csv") if r.get("status", "").lower() != "resolved"]
+    return out
+
+
+def override_lines(root: Path) -> List[str]:
+    """Every checklist override of the project, valid or not; packets and the final report show all of them."""
+    valid, problems = checklist_overrides(root)
+    out = [f"{r['timestamp_utc']} {r['by']} {r['action'].upper()} {r['item_id']} ({r['stage']}): "
+           + (f"\"{r['text']}\"" if r["action"] == "add" else f"reason: \"{r['reason']}\"") for r in valid]
+    return out + [f"INVALID (ignored, blocks the gate): {p}" for p in problems]
+
+
+def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
+    rep = run_stage_checks(root, state, stage)
+    en, bn = DECISION[stage]
+    fp = fingerprint(root, approval_window(stage))
+    lines = [f"# Review packet: {stage} ({STAGE_NAMES[stage]})", "",
+             f"<!-- packet-fingerprint: {packet_fingerprint(root, stage)} -->",
+             f"Generated {now_utc()} by `rosctl packet {stage}`. Do not edit; re-generate it after any change.", "",
+             "## 1. The decision / সিদ্ধান্ত", "", en, "", bn, "",
+             "## 2. Evidence / প্রমাণ", "",
+             f"Gate `{stage}`: **{'PASS' if rep.ok else 'FAIL: not ready for approval'}** "
+             f"({len(rep.blockers)} blockers, {len(rep.warnings)} warnings).", ""]
+    lines += [f"- BLOCKER: {b}" for b in rep.blockers]
+    lines += ["", f"Files this approval judges ({len(fp)}; stages {', '.join(approval_window(stage))}):", ""]
+    lines += [f"- `{rel}` sha256 {h[:12]}" for rel, h in sorted(fp.items())]
+    risks = risk_lines(root, stage, rep)
+    lines += ["", "## 3. Risks still open / যে ঝুঁকি এখনো খোলা", ""]
+    lines += [f"- {r}" for r in risks] or ["- None recorded. Ask yourself what a hostile reviewer would attack first."]
+    lines += ["", "## 4. Questions a reviewer is likely to ask / reviewer-এর সম্ভাব্য প্রশ্ন", "",
+              "Answer each in your own words, with the file and line that proves it. / প্রতিটির উত্তর নিজের ভাষায় "
+              "লিখুন, সাথে প্রমাণের file ও line দিন।", ""]
+    for n, (q_en, q_bn) in enumerate(QUESTIONS[stage], 1):
+        lines += [f"{n}. {q_en}", f"   {q_bn}", "   - Answer / উত্তর:", "   - Evidence (file#line) / প্রমাণ:", ""]
+    lines += ["## 5. Checklist you will confirm / যে checklist আপনি নিশ্চিত করবেন", ""]
+    lines += [f"- [{cid}] {text}" for cid, text in effective_checklist(root, stage)]
+    lines += ["", "## 6. Checklist overrides in this project / এই project-এর checklist পরিবর্তন", ""]
+    lines += [f"- {o}" for o in override_lines(root)] or ["- None."]
+    return "\n".join(lines) + "\n", rep
+
+
+def write_packet(root: Path, state: dict, stage: str) -> Report:
+    text, rep = packet_text(root, state, stage)
+    path = root / packet_rel(stage)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return rep

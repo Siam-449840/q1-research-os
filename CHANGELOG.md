@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: v2.0 phase P6 (human review and flexibility)
+
+- C97 `rosctl packet <stage>` writes `review/PACKET_<stage>.md` for every approval stage: the decision, gate
+  evidence and the files judged, open risks, likely reviewer questions with an answer template, the checklist and
+  all overrides, in English and Bangla. `rosctl approve` refuses while the packet is missing or out of date.
+- C95 `rosctl checklist list/add/remove`: anyone may add a project checklist item; removing one is owner-only with
+  a reason of >= 8 words. Overrides are hash-logged in STAGE_MANIFEST, shown in every packet and `rosctl status`;
+  a hand-edited row changes nothing and blocks the gate.
+- C96 clarification protocol in the revision stage: an ambiguous reviewer comment needs >= 2 readings and the
+  owner's choice or a specific question to the editor.
+- Tests 212 -> 225; P6 mutants 31/31 killed.
+
 ## Unreleased: v2.0 phase P5 (presentation)
 
 **Breaking:** the journal profile needs `Figure widths (mm)` and `Minimum font size (pt)`; figures, captions and

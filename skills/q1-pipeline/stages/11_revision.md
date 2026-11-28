@@ -11,6 +11,20 @@
    **Change:** <section, line or figure; quote the new text>
    ```
 
+   **Clarification protocol (C96).** If a comment can reasonably mean more than one thing (vague "improve the
+   discussion", no location, two reviewers asking for opposite changes), do not guess. Add, right after it:
+
+   ```
+   **Clarification:** ambiguous
+   - Reading A: <one reading>
+   - Reading B: <another reading>
+   - Decision: owner chose Reading A        (or)   - Decision: asked the editor: <specific question>
+   ```
+
+   Ask the owner which reading to answer, or draft a question to the editor for the owner to send. Only the owner
+   decides; the gate blocks a block with fewer than two readings or no decision. Detecting ambiguity is your
+   judgement: the gate cannot tell that an unmarked comment was ambiguous.
+
 3. Classify each: text fix / new analysis / new data / disagreement. New analyses go through analysis–figures
    with a `## Deviations` entry ("added at reviewer request") and new provenance rows.
 4. Disagree only with evidence (data, citations with CLAIM_SUPPORT rows), never with tone.

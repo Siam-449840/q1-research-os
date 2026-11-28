@@ -709,11 +709,43 @@ def stage_revision(root: Path, state: dict) -> Report:
     responses = len(re.findall(r"^\*\*Response", text, re.M))
     if comments == 0 or responses < comments:
         rep.block(f"every '**Comment' needs a '**Response' ({responses}/{comments})")
+    for p in clarification_problems(text):
+        rep.block(f"{p} [C96]")
     rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
     return rep
 
 
-STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] = {r["id"]: globals()[r["gate"]] for r in STAGE_ROWS}
+READING_RE = re.compile(r"^\s*[-*]\s*Reading\s+([A-Z])\s*:\s*(\S.*)$", re.M)
+DECISION_RE = re.compile(r"^\s*[-*]\s*Decision\s*:\s*(.*)$", re.M)
+CHOSE_RE = re.compile(r"^owner chose reading ([A-Z])\b", re.I)
+ASKED_RE = re.compile(r"^asked the editor\s*:\s*(.+)$", re.I)
+MIN_EDITOR_QUESTION_WORDS = 6
+
+
+def clarification_problems(text: str) -> List[str]:
+    """Clarification protocol: an ambiguous reviewer comment is never answered on a guess. Its block lists >= 2
+    readings and a decision: the owner chose one, or the editor was asked a question. [C96]"""
+    out = []
+    for block in re.split(r"(?m)^(?=\*\*Comment)", text):
+        if not re.search(r"^\*\*Clarification", block, re.M):
+            continue
+        m = re.match(r"\*\*Comment\s*([^:*]*)", block)
+        name = f"clarification for comment {m.group(1).strip() if m else '?'}"
+        readings = {m.group(1) for m in READING_RE.finditer(block)}
+        decision = DECISION_RE.search(block)
+        chose = CHOSE_RE.match(decision.group(1).strip()) if decision else None
+        asked = ASKED_RE.match(decision.group(1).strip()) if decision else None
+        if len(readings) < 2:
+            out.append(f"{name}: list >= 2 possible readings as '- Reading A: ...', '- Reading B: ...'")
+        if chose and chose.group(1).upper() not in readings:
+            out.append(f"{name}: the owner chose Reading {chose.group(1)}, which is not listed")
+        elif not chose and not (asked and words(asked.group(1)) >= MIN_EDITOR_QUESTION_WORDS):
+            out.append(f"{name}: needs '- Decision: owner chose Reading <X>' or '- Decision: asked the editor: "
+                       f"<question of >= {MIN_EDITOR_QUESTION_WORDS} words>'; never answer an ambiguous comment on a guess")
+    return out
+
+
+STAGE_CHECKS: Dict[str, Callable[[Path, dict], Report]] ={r["id"]: globals()[r["gate"]] for r in STAGE_ROWS}
 
 
 # --------------------------------------------------------------------------- change impact and stage manifest (v2 P1b)
@@ -868,6 +900,7 @@ def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
                 total.block(f"{st} approval predates the current human checklist (missing {missing}); owner must re-run "
                             f"`rosctl approve {st}`")
     total.extend(check_approval_integrity(root, state, upto, entries, {}))
+    total.extend(check_checklist_overrides(root))
     return total
 
 
@@ -879,8 +912,57 @@ def load_controls(root: Path) -> List[Dict[str, str]]:
     return []
 
 
+OVERRIDES = "ledgers/CHECKLIST_OVERRIDES.csv"
+OVERRIDE_HEADER = ["timestamp_utc", "by", "action", "stage", "item_id", "text", "reason", "manifest"]
+MIN_OVERRIDE_REASON_WORDS = 8
+MIN_ITEM_WORDS = 6
+
+
+def _override_logged(entries: List[dict], row: Dict[str, str]) -> bool:
+    return any(e.get("event") == f"checklist-{row.get('action')}" and e.get("hash") == row.get("manifest")
+               and all(e.get(k, "") == row.get(k, "") for k in ("stage", "item_id", "text", "reason")) for e in entries)
+
+
+def checklist_overrides(root: Path) -> Tuple[List[Dict[str, str]], List[str]]:
+    """Valid project checklist overrides in order, and why any row is invalid. A row typed into the CSV by hand has
+    no matching STAGE_MANIFEST entry, so it changes nothing and blocks the gate. [C95]"""
+    entries, _ = read_manifest(root)
+    valid, problems = [], []
+    for n, row in enumerate(read_csv(root / OVERRIDES), 2):
+        where = f"{OVERRIDES} line {n} ({row.get('action')} {row.get('item_id')})"
+        if not _override_logged(entries, row):  # also rejects any action other than add/remove
+            problems.append(f"{where} has no matching {MANIFEST} entry: overrides go only through `rosctl checklist`")
+        elif row["action"] == "remove" and words(row.get("reason", "")) < MIN_OVERRIDE_REASON_WORDS:
+            problems.append(f"{where}: removing a checklist item needs a reason of >= {MIN_OVERRIDE_REASON_WORDS} words")
+        else:
+            valid.append(row)
+    return valid, problems
+
+
+def effective_checklist(root: Path, stage: str) -> List[Tuple[str, str]]:
+    """(id, text) the owner confirms at `rosctl approve <stage>`: core human controls plus project additions, minus
+    reasoned removals. Invalid override rows are ignored, so a hand edit can never drop an item. [C95]"""
+    items = {r["control_id"]: r["description"] for r in load_controls(root)
+             if r.get("kind") == "human" and r.get("stage") == stage}
+    for row in checklist_overrides(root)[0]:
+        if row["stage"] != stage:
+            continue
+        if row["action"] == "add":
+            items[row["item_id"]] = row["text"]
+        else:
+            items.pop(row["item_id"], None)
+    return list(items.items())
+
+
 def human_controls(root: Path, stage: str) -> List[str]:
-    return [r["control_id"] for r in load_controls(root) if r.get("kind") == "human" and r.get("stage") == stage]
+    return [cid for cid, _ in effective_checklist(root, stage)]
+
+
+def check_checklist_overrides(root: Path) -> Report:
+    rep = Report("checklist overrides")
+    for p in checklist_overrides(root)[1]:
+        rep.block(f"{p} [C95]")
+    return rep
 
 
 def spot_check_sample(root: Path, k: int = 3) -> List[str]:

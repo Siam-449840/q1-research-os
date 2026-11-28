@@ -33,6 +33,7 @@ from roschecks import *  # noqa: E402,F401,F403
 from rosknow import *  # noqa: E402,F401,F403
 from rosstages import *  # noqa: E402,F401,F403
 from rosstages import _check_search_log  # noqa: E402,F401  (used by tests through rosctl)
+from rospacket import *  # noqa: E402,F401,F403
 
 
 # --------------------------------------------------------------------------- commands
@@ -321,6 +322,11 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` groups them by command).")
     if stale:
         print(f"Inputs changed since pass/approval: {', '.join(stale)}. Run `rosctl change --reason \"<why>\"`.")
+    overrides = override_lines(root)
+    if overrides:
+        print(f"Checklist overrides ({len(overrides)}, see {OVERRIDES}):")
+        for line in overrides:
+            print(f"  - {line}")
     return 0
 
 
@@ -457,6 +463,11 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if not rep.ok:
         print("Cannot approve: stage checks fail.")
         return 1
+    stale = packet_refusal(root, stage)
+    if stale:
+        print(f"Cannot approve: {stale}.")
+        return 1
+    print(f"Review packet: {packet_rel(stage)} (decision, evidence, risks, likely reviewer questions).")
     checklist = confirm_checklist(root, stage)
     if checklist is None:
         print("Not approved: every checklist item must be confirmed.")
@@ -508,16 +519,16 @@ def approval_refusal(env: Dict[str, str], ancestry: List[str], is_tty: bool) -> 
 
 
 def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
-    """Mandatory human-review items for this stage (core/CONTROLS.csv kind=human). Returns confirmed ids or None."""
-    rows = [r for r in load_controls(root) if r.get("kind") == "human" and r.get("stage") == stage]
+    """Mandatory human-review items for this stage (core human controls plus project overrides). Confirmed ids or None."""
+    rows = effective_checklist(root, stage)
     print(f"Human checklist for {stage} ({len(rows)} items). Type the full word 'yes' only if you personally verified it.")
-    for r in rows:
-        answer = input(f"  [{r['control_id']}] {r['description']} (type yes or no): ").strip().lower()
+    for cid, text in rows:
+        answer = input(f"  [{cid}] {text} (type yes or no): ").strip().lower()
         if answer != "yes":
             hint = " (type the full word 'yes' to confirm)" if answer in {"y", "ye", "ok"} else ""
-            print(f"  [{r['control_id']}] not confirmed{hint}. Nothing was recorded; do the check, then run approve again.")
+            print(f"  [{cid}] not confirmed{hint}. Nothing was recorded; do the check, then run approve again.")
             return None
-    return [r["control_id"] for r in rows]
+    return [cid for cid, _ in rows]
 
 
 def record_approval(root: Path, state: dict, stage: str, note: str,
@@ -532,6 +543,67 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
         state["protocol_frozen_at"] = now_utc()
         print("Protocol frozen. Future changes go ONLY under '## Deviations'.")
     save_state(root, state)
+
+
+def cmd_packet(args: argparse.Namespace) -> int:
+    root = find_root(Path.cwd())
+    stage = stage_id(args.stage)
+    if stage not in APPROVAL_STAGES:
+        print(f"error: packets are for approval stages: {', '.join(s for s in STAGES if s in APPROVAL_STAGES)}")
+        return 2
+    rep = write_packet(root, load_state(root), stage)
+    print(f"Wrote {packet_rel(stage)}: gate {'PASS' if rep.ok else 'FAIL'} ({len(rep.blockers)} blockers). "
+          + ("Show it to the owner; they read it, then run `rosctl approve " + stage + "`." if rep.ok
+             else "Fix the blockers first (`rosctl next`), then regenerate the packet."))
+    return 0 if rep.ok else 1
+
+
+def cmd_checklist(args: argparse.Namespace) -> int:
+    """List, add to (anyone) or remove from (owner only, with a reason) the human approval checklist. [C95]"""
+    root = find_root(Path.cwd())
+    stages = [s for s in STAGES if s in APPROVAL_STAGES]
+    if args.action == "list":
+        for st in [stage_id(args.target)] if args.target else stages:
+            for cid, text in effective_checklist(root, st):
+                print(f"  {st:<13} [{cid}] {text}")
+        for line in override_lines(root):
+            print(f"  override: {line}")
+        return 0
+    if not args.target:
+        print(f"error: `rosctl checklist {args.action}` needs a {'stage' if args.action == 'add' else 'item id'}")
+        return 2
+    problems = checklist_overrides(root)[1]
+    if problems:
+        print(f"error: {problems[0]}. Restore {OVERRIDES} from git first.")
+        return 2
+    if args.action == "add":
+        stage = stage_id(args.target)
+        if stage not in stages or words(args.text or "") < MIN_ITEM_WORDS:
+            print(f"error: add needs an approval stage ({', '.join(stages)}) and --text of >= {MIN_ITEM_WORDS} words")
+            return 2
+        n = 1 + sum(r["action"] == "add" for r in read_csv(root / OVERRIDES))
+        row = {"action": "add", "stage": stage, "item_id": f"P{n:02d}", "text": args.text.strip(), "reason": ""}
+    else:
+        stage = next((s for s in stages if args.target in human_controls(root, s)), "")
+        if not stage:
+            print(f"error: {args.target} is not on any current checklist (`rosctl checklist list`)")
+            return 2
+        if words(args.reason or "") < MIN_OVERRIDE_REASON_WORDS:
+            print(f"REFUSED: removing a checklist item needs --reason of >= {MIN_OVERRIDE_REASON_WORDS} words; it is "
+                  f"logged and shown in every review packet and the final report.")
+            return 2
+        refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+        if refusal:
+            print(f"REFUSED: {refusal}")
+            print("AI agents: STOP here; only the owner may remove a checklist item.")
+            return 3
+        row = {"action": "remove", "stage": stage, "item_id": args.target, "text": "", "reason": args.reason.strip()}
+    row["manifest"] = append_manifest(root, f"checklist-{row['action']}", stage, item_id=row["item_id"],
+                                      text=row["text"], reason=row["reason"])
+    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": getpass.getuser(), **row})
+    print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}. Approvals of {stage} must now confirm "
+          f"the new checklist; regenerate its packet.")
+    return 0
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -1210,6 +1282,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
     s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
     s.set_defaults(fn=cmd_export_docx)
+    s = sub.add_parser("packet", help="write review/PACKET_<stage>.md for the owner before an approval")
+    s.add_argument("stage")
+    s.set_defaults(fn=cmd_packet)
+    s = sub.add_parser("checklist", help="list / add an approval checklist item; HUMAN ONLY: remove one with --reason")
+    s.add_argument("action", choices=["list", "add", "remove"])
+    s.add_argument("target", nargs="?", help="stage (list, add) or item id (remove)")
+    s.add_argument("--text", help="the new item, phrased as something the owner personally verified")
+    s.add_argument("--reason", help="why this project may skip the item (>= 8 words; logged and reported)")
+    s.set_defaults(fn=cmd_checklist)
     s = sub.add_parser("render", help="DOCX -> PDF -> page images; check every page and the journal requirements")
     s.add_argument("--pdf", help="a PDF saved from Word (use when LibreOffice is not installed)")
     s.set_defaults(fn=cmd_render)
