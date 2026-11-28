@@ -18,7 +18,8 @@ Ask in short rounds (max 4 questions per round), in the owner's language:
 4. **Competition:** Which 3 papers are closest? What did they not do?
 5. **Method:** What is the strongest current method? What simple baseline must be beaten?
 6. **Validation:** Will results need to work in a new place, a new year, a new population?
-7. **Venue:** Which 2–3 journals publish papers like this? Have you read a recent one?
+7. **Venue:** Which 2–3 journals publish papers like this? Which ONE is the primary target, and where is
+   its guide for authors (URL)? Have you read two recent papers in it?
 8. **Constraints:** Budget, hardware, deadline, tools you cannot use?
 
 Then fill `PROPOSAL.md` section by section from the answers, marking anything you inferred with
@@ -37,7 +38,10 @@ Then fill `PROPOSAL.md` section by section from the answers, marking anything yo
    - **Baselines:** strongest published + simple reference?
    - **Data feasibility:** URLs, licenses, sizes, access verified?
    - **Figures:** do the planned figures tell the story without text?
-   - **Venue fit:** do the target journals publish this design?
+   - **Venue fit:** do the target journals publish this design? Is the primary target journal named with
+     its guide-for-authors URL (the manuscript will be written for it from S2 on)?
+   - **Evidence density:** does the gap section cite >= 5 prior works by DOI, and does each one say what it
+     did not do? A proposal that cites nothing produces a paper positioned against nothing.
 3. Present edits as a numbered list (old → new). Apply only those the owner accepts.
 
 ## Contribution sharpening patterns

@@ -24,10 +24,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
 import rosauto  # noqa: E402  (sibling stdlib-only modules)
+import rosjournal  # noqa: E402
 import rosqa  # noqa: E402
 import rosrefs  # noqa: E402
 import rosstats  # noqa: E402
@@ -303,10 +304,14 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
     meta = find_section(sections, "metadata") or ""
     if "target journal" not in meta.lower():
         rep.block("Metadata must list 'Target journals' (ranked, >= 2)")
+    if not PRIMARY_JOURNAL_RE.search(meta):
+        rep.block("Metadata must name the 'Primary target journal' with the URL of its guide for authors on the same line; "
+                  "the manuscript is written for that journal [C67,C72]")
     if "domain pack" not in meta.lower():
         rep.block("Metadata must name the 'Domain pack' (e.g. agriculture)")
 
 
+PRIMARY_JOURNAL_RE = re.compile(r"primary target journal[^\n]*https?://\S+", re.I)
 GAP_TYPES = ("evidence gap", "method gap", "data gap", "coverage gap", "contradiction", "transferability gap")
 MIN_PROPOSAL_REFS = 5
 
@@ -1119,7 +1124,44 @@ def stage_s2(root: Path, state: dict) -> Report:
     if frozen and frozen != protocol_hash(root):
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
     rep.extend(check_pre_review(root, "S2"))
+    rep.extend(check_journal_profile(root))
     return rep
+
+
+def check_journal_profile(root: Path) -> Report:
+    """Journal requirements are fixed from the official guide before the manuscript is written. [C72]"""
+    rep = Report("journal profile")
+    text = require_file(root, rosjournal.PROFILE, rep, 80)
+    guides = [g for g in (root / "submission").glob(GUIDE_GLOB) if g.stat().st_size > 1000]
+    if not text:
+        return rep
+    rep.extend(_wrap("journal profile", rosjournal.check_profile(text, read_text(root / "PROPOSAL.md"), bool(guides))))
+    readable = [g for g in guides if g.suffix.lower() in (".txt", ".html", ".htm", ".md")]
+    if readable:
+        guide_text = re.sub(r"<[^>]+>", " ", "\n".join(read_text(g) for g in readable))
+        for msg in rosjournal.limits_missing_from_guide(text, guide_text):
+            rep.block(msg)
+    elif guides:
+        rep.warn("the guide for authors is a PDF, so profile limits cannot be cross-checked; also save it as "
+                 "submission/GUIDE_FOR_AUTHORS.txt or .html [C72]")
+    return rep
+
+
+def check_journal_conformance(root: Path) -> Report:
+    """The manuscript meets the target journal's formal limits (sections, words, abstract, keywords, ...). [C73]"""
+    profile = read_text(root / rosjournal.PROFILE)
+    if not profile:
+        rep = Report("journal conformance")
+        rep.block(f"{rosjournal.PROFILE} missing (S2) [C72]")
+        return rep
+    figures = [r.get("figure_file", "") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")]
+    return _wrap("journal conformance", rosjournal.check_conformance(
+        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS), figures))
+
+
+def check_style(root: Path) -> Report:
+    """No chatbot residue, truncated sections or stock LLM phrasing in the manuscript. [C74, C75]"""
+    return _wrap("style", rosqa.check_style("manuscript", "\n".join(strip_code(read_text(p)) for p in manuscript_files(root))))
 
 
 def stage_s3(root: Path, state: dict) -> Report:
@@ -1204,6 +1246,8 @@ def stage_s7(root: Path, state: dict) -> Report:
     rep.extend(check_citations(root))
     rep.extend(check_stats(root))
     rep.extend(check_language(root))
+    rep.extend(check_style(root))
+    rep.extend(check_journal_conformance(root))
     rep.extend(check_ai_log(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
@@ -2005,7 +2049,13 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "cleaning": check_cleaning_log, "quotes": check_participant_quotes, "metric-split": check_metric_split,
     "reviewers": check_reviewer_diversity, "permissions": check_claude_settings,
     "execution": lambda root: check_execution(root, load_state(root)),
+    "journal": lambda root: _merge(check_journal_profile(root), check_journal_conformance(root)), "style": check_style,
 }
+
+
+def _merge(first: Report, second: Report) -> Report:
+    first.extend(second)
+    return first
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -2042,6 +2092,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         ("academic-refchecker", False, "uv tool install academic-refchecker"),
         ("bibvet", False, "uv tool install git+https://github.com/dipta007/bibvet"),
         ("zotero-mcp", False, "uv tool install zotero-mcp-server"),
+        ("pandoc", False, "brew install pandoc  (or https://pandoc.org/installing.html); needed by export-docx"),
     ]
     for name, required, hint in tools:
         found = shutil.which(name)
@@ -2049,6 +2100,69 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         print(f"  {name:<20} {tag:<20} {found or hint}")
         ok = ok and (bool(found) or not required)
     return 0 if ok else 1
+
+
+def _csl_file(root: Path) -> Optional[Path]:
+    """submission/style.csl, downloaded once from the official CSL repository when the profile names a style."""
+    path = root / "submission/style.csl"
+    if path.is_file():
+        return path
+    name = rosjournal.csl_name(read_text(root / rosjournal.PROFILE))
+    if not name:
+        return None
+    try:
+        data = _fetch_bytes(2)(rosjournal.CSL_URL.format(name))
+    except (OSError, RuntimeError) as exc:
+        print(f"warning: CSL style '{name}' not downloaded ({exc}); using pandoc's default citation style")
+        return None
+    if not rosjournal.valid_csl(data):
+        print(f"warning: '{name}' is not a CSL style; using pandoc's default citation style")
+        return None
+    path.write_bytes(data)
+    return path
+
+
+def cmd_export_docx(args: argparse.Namespace) -> int:
+    """Word file for the owner, supervisor or journal, built only from the checked Markdown. [C76, E128]"""
+    root = find_root(Path.cwd())
+    pandoc = shutil.which("pandoc")
+    if not pandoc:
+        print("pandoc is required: brew install pandoc  (or https://pandoc.org/installing.html)")
+        return 2
+    files = manuscript_files(root)
+    if not files:
+        print("no manuscript/*.md to export")
+        return 1
+    rep = run_stage_checks(root, load_state(root), "S7")
+    if not rep.ok and not args.draft:
+        rep.print()
+        print(f"refusing to export: the S7 gate has {len(rep.blockers)} blocker(s). Fix them, or use --draft for a "
+              "marked review copy.")
+        return 1
+    banner = f"DRAFT: the S7 gate reports {len(rep.blockers)} blocker(s); not for submission." if not rep.ok else ""
+    out_dir = root / "submission/out"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src = out_dir / "_export.md"
+    src.write_text(rosjournal.export_markdown("\n\n".join(read_text(p) for p in files), args.with_sources, banner),
+                   encoding="utf-8")
+    out = out_dir / ("manuscript_DRAFT.docx" if banner else "manuscript.docx")
+    bib = root / "refs/refs.bib"
+    csl = _csl_file(root)
+    ref_doc = root / "submission/reference.docx"
+    cmd = rosjournal.pandoc_command(pandoc, str(src), str(out), str(bib) if bib.is_file() else None,
+                                    str(csl) if csl else None, str(ref_doc) if ref_doc.is_file() else None,
+                                    os.pathsep.join([str(root / "manuscript"), str(root)]))
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    src.unlink()
+    if proc.returncode != 0:
+        print(f"pandoc failed ({proc.returncode}):\n{proc.stderr.strip()}")
+        return 1
+    for line in proc.stderr.strip().splitlines():
+        print(f"pandoc: {line}")
+    print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'S7 gate passed'})")
+    print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
+          f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}")
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2130,6 +2244,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("file")
     s.set_defaults(fn=cmd_ack_injection)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
+    s = sub.add_parser("export-docx", help="build submission/out/manuscript.docx from the checked manuscript (pandoc)")
+    s.add_argument("--draft", action="store_true", help="export even if the S7 gate fails; the file is marked DRAFT")
+    s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
+    s.set_defaults(fn=cmd_export_docx)
     return p
 
 
