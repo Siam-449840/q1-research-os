@@ -10,12 +10,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install pandoc (the Word-export tests are skipped without it)
+        run: sudo apt-get update -q && sudo apt-get install -y -q pandoc && pandoc --version | head -1
       - name: Unit, control and end-to-end tests (3.12)
         run: python -m unittest discover -s tests -v
+      - name: Word-export tests ran (not skipped)
+        run: python -m unittest tests.test_journal_style -v 2>&1 | tee export.log; ! grep -q "skipped 'pandoc not installed'" export.log
       - name: Worked example passes the proposal linter
         run: python bin/rosctl.py lint-proposal examples/agriculture-rice-yield-transfer/PROPOSAL.md
       # Ubuntu runner images no longer ship 3.9; uv provides the interpreters reproducibly.
-      - name: Oldest and newest supported Python (3.9, 3.13) via uv
+      - name: Oldest and newest supported Python (3.9, 3.13, 3.14) via uv
         run: |
-          python -m pip install "uv==0.5.11"
-          for v in 3.9 3.13; do uv run --no-project --python "$v" python -m unittest discover -s tests; done
+          python -m pip install "uv==0.11.25"
+          for v in 3.9 3.13 3.14; do uv run --no-project --python "$v" python -m unittest discover -s tests; done

@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import struct
 import sys
 import time
 from datetime import datetime, timezone
@@ -28,6 +29,7 @@ VERSION = "1.6.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
 import rosauto  # noqa: E402  (sibling stdlib-only modules)
+import rosfig  # noqa: E402
 import rosjournal  # noqa: E402
 import rosqa  # noqa: E402
 import rosrefs  # noqa: E402
@@ -1170,17 +1172,17 @@ def stage_s3(root: Path, state: dict) -> Report:
     rows = read_csv(root / "ledgers/DATA_PROVENANCE.csv")
     if not rows:
         rep.block("ledgers/DATA_PROVENANCE.csv has no rows")
+    protocol_words = words(read_text(root / "data/COLLECTION_PROTOCOL.md"))
     for r in rows:
         did = r.get("dataset_id", "?")
         path = root / r.get("path", "")
-        if not r.get("source_url", "").startswith("http"):
-            rep.block(f"{did}: source_url must be an http(s) URL")
-        if not r.get("license"):
-            rep.block(f"{did}: license is empty")
+        for msg in rosauto.provenance_problems(r, protocol_words):
+            rep.block(msg)
         if not r.get("path", "").startswith("data/raw/") or not path.exists():
             rep.block(f"{did}: path '{r.get('path')}' must exist under data/raw/")
-        elif path.is_file() and r.get("sha256") != sha256_file(path):
-            rep.block(f"{did}: sha256 mismatch - raw data was modified (raw data is read-only)")
+        elif r.get("sha256") != rosauto.dataset_hash(path, sha256_file):
+            rep.block(f"{did}: sha256 mismatch - raw data was modified (raw data is read-only); a folder's hash covers "
+                      f"every file in it [C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
     return rep
@@ -1217,7 +1219,7 @@ def stage_s5(root: Path, state: dict) -> Report:
 def stage_s6(root: Path, state: dict) -> Report:
     rep = Report("S6 figures")
     manifest = {r.get("figure_file", ""): r for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")}
-    figs = [p for p in (root / "manuscript/figures").glob("*") if p.suffix.lower() in {".png", ".pdf", ".svg", ".tif", ".tiff", ".jpg", ".eps"}]
+    figs = [p for p in (root / "manuscript/figures").glob("*") if p.suffix.lower() in RASTER_SUFFIXES | {".pdf", ".svg", ".eps"}]
     if not figs:
         rep.block("manuscript/figures/ has no figures")
     for p in figs:
@@ -1230,11 +1232,35 @@ def stage_s6(root: Path, state: dict) -> Report:
             rep.block(f"{rel}: generating script '{row.get('script')}' not found")
         if row.get("colorblind_safe", "").lower() != "yes":
             rep.block(f"{rel}: colorblind_safe must be 'yes'")
-        if p.suffix.lower() in {".png", ".tif", ".tiff", ".jpg"} and (to_float(row.get("dpi", "")) or 0) < 300:
-            rep.block(f"{rel}: raster figures need dpi >= 300")
+        if p.suffix.lower() in RASTER_SUFFIXES:
+            _check_raster_dpi(p, rel, row, rep)
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
     return rep
+
+
+RASTER_SUFFIXES = {".png", ".tif", ".tiff", ".jpg", ".jpeg"}
+MIN_DPI = 300
+DPI_TOLERANCE = 1.0  # pHYs stores pixels per metre, so 300 dpi reads back as 299.9994
+
+
+def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) -> None:
+    """Resolution is measured from the file header; the manifest's dpi must agree with it. [C79, E126]"""
+    try:
+        width, _h, dpi = rosfig.image_info(path)
+    except (OSError, struct.error, IndexError, ZeroDivisionError):
+        width, dpi = None, None
+    if width is None:  # no pixel size means the header could not be parsed (truncated or not an image)
+        rep.block(f"{rel}: image header unreadable; re-save the figure from its script [C79]")
+        return
+    if dpi is None:
+        rep.block(f"{rel}: the file records no resolution; save it with dpi (e.g. savefig(..., dpi=600)) [C79]")
+        return
+    if dpi + DPI_TOLERANCE < MIN_DPI:
+        rep.block(f"{rel}: measured {dpi:.0f} dpi (< {MIN_DPI}); re-render at higher resolution [C79]")
+    declared = to_float(row.get("dpi", ""))
+    if declared is not None and abs(declared - dpi) > DPI_TOLERANCE:
+        rep.block(f"{rel}: manifest says {declared:g} dpi but the file has {dpi:.0f} [C79]")
 
 
 def stage_s7(root: Path, state: dict) -> Report:
@@ -1789,7 +1815,8 @@ NEXT_HINTS = [
     ("STALE", "re-run the producing script: rosctl run -- <script>"),
     ("rosctl verify-deps", "rosctl verify-deps"),
     ("AI_USAGE_LOG", "rosctl log-ai --tool <tool> --model <model> --purpose <what it did>"),
-    ("DATA_PROVENANCE.csv has no rows", "rosctl fetch <URL> --id D1 --license \"<license from source page>\""),
+    ("DATA_PROVENANCE.csv has no rows", "rosctl fetch <URL> --id D1 --license \"<license from source page>\"  (your own "
+                                         "data: rosctl add-data <path> --id D1 --origin owner-collected ...)"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("waiting for owner", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("predates the current human checklist", "OWNER: re-run rosctl approve <stage>"),
@@ -2034,11 +2061,32 @@ def cmd_hash(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     w = csv.writer(sys.stdout, lineterminator="\n")
     for p in args.paths:
-        path = Path(p).resolve()
-        files = [path] if path.is_file() else sorted(q for q in path.rglob("*") if q.is_file())
-        for f in files:
-            w.writerow([str(f.relative_to(root)), sha256_file(f), f.stat().st_size])
+        path = Path(p).resolve()  # a folder gives ONE row: the folder hash that DATA_PROVENANCE needs
+        w.writerow([str(path.relative_to(root)), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
     return 0
+
+
+def cmd_add_data(args: argparse.Namespace) -> int:
+    """Your own or restricted data: copy into data/raw/<id>/, hash, provenance row, read-only. [C77]"""
+    root = find_root(Path.cwd())
+    start = time.time()
+    try:
+        row = rosauto.add_local_dataset(root, Path(args.src).expanduser().resolve(), args.id, args.origin, args.license,
+                                        args.ethics, args.source, args.name, sha256_file)
+        code = 0
+    except (OSError, RuntimeError) as exc:
+        print(f"ADD-DATA REFUSED: {exc}")
+        row, code = None, 1
+    rosauto.append_row(root / "ledgers/RUN_LOG.csv", ["timestamp_utc", "command", "git_commit", "exit_code", "duration_s", "notes"],
+                       {"timestamp_utc": now_utc(), "command": f"rosctl add-data {Path(args.src).name} --id {args.id}",
+                        "git_commit": git_commit(root), "exit_code": str(code), "duration_s": f"{time.time() - start:.1f}",
+                        "notes": f"local data ({args.origin})"})
+    if row:
+        print(f"saved {row['path']} ({row['size_bytes']} bytes, sha256 {row['sha256'][:12]}...), provenance row added, "
+              f"files set read-only")
+        if args.origin == "owner-collected" and words(read_text(root / "data/COLLECTION_PROTOCOL.md")) < 150:
+            print("next: describe how the data were collected in data/COLLECTION_PROTOCOL.md (>= 150 words); S3 needs it")
+    return code
 
 
 CHECKS: Dict[str, Callable[[Path], Report]] = {
@@ -2219,6 +2267,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--name", default="")
     s.add_argument("--max-mb", type=float, default=2048)
     s.set_defaults(fn=cmd_fetch)
+    s = sub.add_parser("add-data", help="add YOUR OWN or restricted data: copy to data/raw/<id>/, hash, provenance")
+    s.add_argument("src", help="file or folder to add (it is copied; the original is not touched)")
+    s.add_argument("--id", required=True)
+    s.add_argument("--origin", required=True, choices=list(rosauto.ORIGINS))
+    s.add_argument("--license", required=True, help="terms of use, e.g. 'owner; CC-BY-4.0 on publication'")
+    s.add_argument("--source", required=True, help="where it came from: campaign, instrument, agreement reference or URL")
+    s.add_argument("--ethics", default="", help="'approval <committee ref>', 'exempt: <reason>' or 'not applicable: <reason>'")
+    s.add_argument("--name", default="")
+    s.set_defaults(fn=cmd_add_data)
     s = sub.add_parser("provenance", help="find results cells for unprovenanced manuscript numbers")
     s.add_argument("--apply", action="store_true", help="write rows for unique, >= 3-significant-digit matches")
     s.set_defaults(fn=cmd_provenance)

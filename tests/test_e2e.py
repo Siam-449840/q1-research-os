@@ -83,8 +83,9 @@ import csv, unittest
 class TestSplits(unittest.TestCase):
     def test_no_site_in_train_and_test_of_same_fold(self):
         seen = {}
-        for r in csv.DictReader(open("results/splits/leave_site_out.csv")):
-            seen.setdefault((r["fold"], r["split"]), set()).add(r["group"])
+        with open("results/splits/leave_site_out.csv") as fh:
+            for r in csv.DictReader(fh):
+                seen.setdefault((r["fold"], r["split"]), set()).add(r["group"])
         for (fold, split), groups in seen.items():
             if split == "test":
                 self.assertFalse(groups & seen.get((fold, "train"), set()))

@@ -50,3 +50,18 @@ reproduce the study and nobody (including you) can silently change the inputs.
 `rosctl fetch <URL> --id <D#> --license "<license text from the source page>" [--max-mb N]` downloads into
 `data/raw/<D#>/`, hashes the file, adds the DATA_PROVENANCE row, logs the run and makes the file read-only.
 Use download scripts (via `rosctl run`) only for multi-file or API-paginated sources.
+
+## Your own or restricted data (v2 P0, enforced)
+
+Data that has no public URL (your field trial, survey, lab measurements, or a collaborator's data under an
+agreement) is added with:
+
+`rosctl add-data <file-or-folder> --id <D#> --origin owner-collected|restricted --license "<terms>" --source "<campaign, instrument or agreement reference>" --ethics "approval <committee ref>" | "exempt: <reason>" | "not applicable: <reason>"`
+
+It copies the data into `data/raw/<D#>/` (the original is not touched), hashes it, writes the provenance row
+with `origin` and `ethics`, logs the run and makes the files read-only. Own data also needs
+`data/COLLECTION_PROTOCOL.md` (>= 150 words: who, when, where, instrument, sampling, consent, quality control)
+(C77). Never invent a URL for data that has none.
+
+A dataset folder is hashed over every file it contains, so a changed, added or removed file fails S3 (C78).
+`rosctl hash <folder>` prints the folder hash.

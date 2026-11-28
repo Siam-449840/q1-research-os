@@ -20,7 +20,11 @@ import rosrefs
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
 SEARCH_HEADER = ["date", "source", "query", "filters", "purpose", "hits", "screened", "included", "raw_output", "notes"]
-PROV_HEADER = ["dataset_id", "name", "source_url", "version_or_access_date", "license", "path", "sha256", "size_bytes", "notes"]
+PROV_HEADER = ["dataset_id", "name", "source_url", "version_or_access_date", "license", "path", "sha256", "size_bytes", "notes",
+               "origin", "ethics"]  # origin/ethics appended in v2 so v1 ledgers keep their column positions
+ORIGINS = ("public", "owner-collected", "restricted")
+ETHICS_RE = re.compile(r"^\s*(approval|approved|exempt(ion)?|waiver|not applicable)\b\s*[:\-]?\s*\S.{4,}", re.I)
+IGNORED_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # OS metadata, not data
 NUM_HEADER = ["number_id", "value", "manuscript_location", "results_file", "locator", "script", "notes"]
 AI_HEADER = ["timestamp_utc", "tool", "model", "model_version", "purpose", "prompt_ref", "output_ref", "notes"]
 
@@ -32,11 +36,101 @@ def today() -> str:
 def append_row(path: Path, header: List[str], row: Dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     new = not path.exists() or path.stat().st_size == 0
+    if not new:
+        header = _upgrade_header(path, header)
     with path.open("a", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
         if new:
             w.writeheader()
         w.writerow({k: row.get(k, "") for k in header})
+
+
+def _upgrade_header(path: Path, header: List[str]) -> List[str]:
+    """A ledger written by an older version gains the new columns (appended, values kept) before a row is added."""
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        old = list(reader.fieldnames or [])
+        rows = list(reader)
+    missing = [c for c in header if c not in old]
+    if not missing:
+        return old
+    full = old + missing
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=full, lineterminator="\n", extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    return full
+
+
+def dataset_files(path: Path) -> List[Path]:
+    return sorted(f for f in path.rglob("*") if f.is_file() and f.name not in IGNORED_FILES) if path.is_dir() else [path]
+
+
+def dataset_hash(path: Path, sha256: Callable[[Path], str]) -> str:
+    """sha256 of a file, or of a folder's sorted 'relative-path TAB file-sha256' lines (so any changed, added or
+    removed file changes the hash)."""
+    if path.is_file():
+        return sha256(path)
+    import hashlib
+    lines = "".join(f"{f.relative_to(path).as_posix()}\t{sha256(f)}\n" for f in dataset_files(path))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
+
+
+def dataset_size(path: Path) -> int:
+    return sum(f.stat().st_size for f in dataset_files(path))
+
+
+def provenance_problems(row: Dict[str, str], protocol_words: int) -> List[str]:
+    """Origin-specific requirements of one DATA_PROVENANCE row (an empty origin means a v1 row: public). [C77]"""
+    did = row.get("dataset_id", "?")
+    origin = (row.get("origin") or "public").strip().lower()
+    src, ethics = row.get("source_url", "").strip(), row.get("ethics", "").strip()
+    out = []
+    if origin not in ORIGINS:
+        return [f"{did}: origin must be one of {', '.join(ORIGINS)}"]
+    if not row.get("license", "").strip():
+        out.append(f"{did}: license is empty (owner data: state the terms, e.g. 'owner, CC-BY-4.0 on publication')")
+    if origin == "public" and not src.startswith(("http://", "https://")):
+        out.append(f"{did}: a public dataset needs its http(s) source_url; your own data uses origin=owner-collected")
+    if origin != "public":
+        if not src:
+            out.append(f"{did}: source_url must say where the data came from (collection campaign, agreement reference)")
+        if not ETHICS_RE.match(ethics):
+            out.append(f"{did}: ethics must be 'approval <committee and reference>', 'exempt: <reason>' or "
+                       f"'not applicable: <reason>' [C77,E124]")
+    if origin == "owner-collected" and protocol_words < 150:
+        out.append(f"{did}: data/COLLECTION_PROTOCOL.md needs >= 150 words (who collected what, when, where, with which "
+                   f"instrument, sampling, consent, quality control) [C77]")
+    return out
+
+
+def add_local_dataset(root: Path, src: Path, dataset_id: str, origin: str, license_: str, ethics: str, source: str,
+                      name: str, sha256: Callable[[Path], str]) -> Dict[str, str]:
+    """Copy the researcher's own or restricted data into data/raw/<id>/, hash it, record provenance, make files
+    read-only. Nothing is overwritten. [C77]"""
+    if not src.exists():
+        raise RuntimeError(f"{src} does not exist")
+    if not re.match(r"^[A-Za-z][\w-]{0,30}$", dataset_id):
+        raise RuntimeError("--id must be a short identifier such as D1")
+    target = root / "data/raw" / dataset_id / src.name
+    if target.exists():
+        raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
+    row = {"dataset_id": dataset_id, "name": name or src.name, "source_url": source, "origin": origin,
+           "version_or_access_date": f"added {today()}", "license": license_, "ethics": ethics,
+           "path": str(target.relative_to(root)), "notes": "added by rosctl add-data"}
+    problems = [m for m in provenance_problems(row, 150) if "COLLECTION_PROTOCOL" not in m]
+    if problems:
+        raise RuntimeError("; ".join(problems))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_dir():
+        shutil.copytree(src, target, symlinks=False)
+    else:
+        shutil.copy2(src, target)
+    row.update(sha256=dataset_hash(target, sha256), size_bytes=str(dataset_size(target)))
+    append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
+    for f in dataset_files(target):
+        f.chmod(0o444)
+    return row
 
 
 def slug(text: str, n: int = 40) -> str:
@@ -138,7 +232,10 @@ def add_reference(root: Path, doi: str, fetch: Fetch, key: str = "") -> Tuple[st
 
 def upsert_ledger(root: Path, row: Dict[str, str]) -> None:
     path = root / rosrefs.LEDGER
-    rows = [r for r in (csv.DictReader(path.open(encoding="utf-8")) if path.exists() else []) if r.get("citekey") != row["citekey"]]
+    rows: List[Dict[str, str]] = []
+    if path.exists():
+        with path.open(encoding="utf-8") as fh:
+            rows = [r for r in csv.DictReader(fh) if r.get("citekey") != row["citekey"]]
     rows.append(row)
     rosrefs.write_ledger(root, [{c: r.get(c, "") for c in rosrefs.COLUMNS} for r in rows])
 
@@ -203,7 +300,7 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
         raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(fetch_bytes(url))
-    row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url,
+    row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url, "origin": "public",
            "version_or_access_date": f"accessed {today()}", "license": license_,
            "path": str(target.relative_to(root)), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
            "notes": "downloaded by rosctl fetch"}
@@ -234,7 +331,8 @@ def locator_candidates(root: Path, value: str, matches: Callable[[str, str], boo
 
 def _csv_candidates(f: Path, rel: str, value: str, matches) -> List[Tuple[str, str]]:
     delim = "\t" if f.suffix.lower() == ".tsv" else ","
-    rows = list(csv.DictReader(f.open(newline="", encoding="utf-8"), delimiter=delim))
+    with f.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh, delimiter=delim))
     if not rows:
         return []
     key_col = next(iter(rows[0]))

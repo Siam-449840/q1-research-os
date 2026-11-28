@@ -25,8 +25,10 @@ def blockers(rep):
 
 class TestErrorMatrixIntegrity(unittest.TestCase):
     def test_error_matrix_covers_all_136_errors_with_existing_controls_and_tests(self):
-        errors = list(csv.DictReader((CORE / "ERROR_CONTROLS.csv").open()))
-        controls = {r["control_id"]: r for r in csv.DictReader((CORE / "CONTROLS.csv").open())}
+        with (CORE / "ERROR_CONTROLS.csv").open() as fh:
+            errors = list(csv.DictReader(fh))
+        with (CORE / "CONTROLS.csv").open() as fh:
+            controls = {r["control_id"]: r for r in csv.DictReader(fh)}
         self.assertEqual([int(r["error_id"]) for r in errors], list(range(1, 137)))
         loader = unittest.defaultTestLoader
         suite_names = set()

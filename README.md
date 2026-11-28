@@ -289,6 +289,7 @@ review with another (which is exactly what S8 needs).
 | `rosctl add-ref <DOI> [<DOI> ...]` | gets the official BibTeX, gives it a stable citekey, verifies it immediately | the DOI does not resolve (never added) |
 | `rosctl fetch-text <citekey> ...` | saves the source text with an honest `ACCESS:` line (full text from your legal PDF in `literature/pdfs/<key>.pdf`, otherwise the abstract) | no text is legally available |
 | `rosctl fetch <URL> --id D1 --license "..." [--max-mb N]` | downloads into `data/raw/D1/`, hashes it, records provenance, makes it read-only | licence missing, file exists, file too large |
+| `rosctl add-data <path> --id D1 --origin owner-collected --license "..." --source "..." --ethics "..."` | adds YOUR OWN or restricted data (no URL needed): copies it into `data/raw/D1/`, hashes the file or the whole folder, records origin and ethics, makes it read-only | ethics or source missing, a "public" dataset without URL, target exists |
 | `rosctl provenance [--apply]` | finds which results cell each manuscript number came from; `--apply` records only unambiguous matches | ambiguous (`CHOOSE`) or no source (`MISSING`) |
 | `rosctl cite-number <value> <file> <locator> --at <place>` | records a chosen number source after checking it | locator or rounding does not match |
 | `rosctl log-ai --tool --model --purpose` | records AI assistance for the disclosure statement | — |
@@ -374,7 +375,7 @@ If an editor questions a result, these files are your answer.
 ## 14. Evidence: tests, pilot, platforms
 
 - **Tests:** 135 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
-  export), green on Python 3.9 and 3.14 locally and in CI. Targeted mutation testing of the v1.4-v1.6 rules:
+  export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
