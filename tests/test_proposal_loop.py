@@ -59,7 +59,8 @@ class LoopCase(test_e2e.TestEndToEnd):
         return "\n".join(rep.blockers)
 
     def findings(self) -> str:
-        return "\n".join(rosloop.proposal_findings(self.proj)[0].blockers)
+        return "\n".join(rosloop.proposal_findings(self.proj, rosctl.load_state(self.proj),
+                                                   rosctl.read_manifest(self.proj)[0])[0].blockers)
 
     def rounds(self):
         return read_rows(self.proj / rosloop.ROUNDS)
@@ -146,6 +147,12 @@ class TestApprovalLock(LoopCase):
             code, out = quiet(rosctl.main, ["approve", "proposal"])
             self.assertEqual(code, 1)
             self.assertIn("before the literature stage is approved", out)
+            state["approvals"]["literature"] = {"at": "x"}
+            self.write("PROPOSAL.md", EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A"))
+            rosctl.save_state(self.proj, state)
+            code, out = quiet(rosctl.main, ["approve", "proposal"])
+            self.assertEqual(code, 1, out)
+            self.assertIn("but this project is Track B", out)
 
 
 class TestSuggestions(LoopCase):
@@ -158,7 +165,7 @@ class TestSuggestions(LoopCase):
         self.round_b(HEAD + "S1,BLOCKER,gap,Drop claim,Already done,,,INFERRED,accept,the gap claim goes\n"
                      "S2,MAJOR,method,Add arm,Confounded,,,INFERRED,accept,added a year arm\n"
                      "S3,MINOR,impact,Name users,Editors ask,,,HYPOTHESIS,,\n")
-        rep, pending = rosloop.proposal_findings(self.proj)
+        rep, pending = rosloop.proposal_findings(self.proj, rosctl.load_state(self.proj), rosctl.read_manifest(self.proj)[0])
         self.assertEqual((rep.blockers, pending), ([], ["S3"]))
         self.assertIn("1 MINOR suggestion(s) have no decision", self.lock())
         self.approve_proposal(minor=["S3", "S1"])  # a BLOCKER id slipped into the bulk list is ignored

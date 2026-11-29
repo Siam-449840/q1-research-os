@@ -232,18 +232,19 @@ def _check_suggestion(root: Path, where: str, r: Dict[str, str], bib: Dict[str, 
         pending.append(r.get("id", "") or where)
 
 
-def proposal_findings(root: Path) -> Tuple[Report, List[str]]:
-    """Track-specific checks before approval, and the MINOR rows `rosctl approve proposal` may acknowledge."""
+def proposal_findings(root: Path, state: dict, entries: List[dict]) -> Tuple[Report, List[str]]:
+    """Track integrity and the track's checks before approval, and the MINOR rows `rosctl approve proposal` may
+    acknowledge. The gate and the approval both call this, so neither can run on a conflicting track."""
     rep, pending = Report("proposal loop"), []
-    track = project_track(load_state(root))
+    for p in track_problems(root, state, entries):
+        rep.block(p)
+    track = project_track(state)
     if track == "A":
         rep.extend(check_track_a(root))
     elif track == "B":
         rep.extend(check_report(root))
         rows, pending = suggestion_rows(root)
         rep.extend(rows)
-    else:
-        rep.block(f"no proposal track recorded ({'; '.join(f'{k} = {v}' for k, v in TRACKS.items())}) [C102]")
     return rep, pending
 
 
@@ -275,9 +276,7 @@ def approval_problems(root: Path, state: dict, entries: List[dict]) -> List[str]
 def check_proposal_lock(root: Path, state: dict, entries: List[dict]) -> Report:
     """Protocol (and every later gate) needs the approved, unchanged proposal. [C101, C102]"""
     rep = Report("proposal lock")
-    for p in track_problems(root, state, entries):
-        rep.block(p)
-    findings, pending = proposal_findings(root)
+    findings, pending = proposal_findings(root, state, entries)
     rep.extend(findings)
     if pending:
         rep.block(f"{len(pending)} MINOR suggestion(s) have no decision ({', '.join(pending[:5])}): the owner "

@@ -520,7 +520,7 @@ def approve_proposal(args: argparse.Namespace) -> int:
     if "literature" not in state.get("approvals", {}):
         print("Cannot approve the proposal before the literature stage is approved: the suggestions rest on it.")
         return 1
-    rep, pending = rosloop.proposal_findings(root)
+    rep, pending = rosloop.proposal_findings(root, state, read_manifest(root)[0])
     rep.print()
     if not rep.ok:
         print("Cannot approve: fix the blockers (`rosctl proposal status`).")
