@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosaccess
 import rosrefs
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
@@ -248,30 +249,24 @@ def abstract_from_openalex(work: dict) -> str:
     return " ".join(w for _, w in pos)
 
 
-def fetch_text(root: Path, key: str, fetch: Fetch) -> str:
-    """Save literature/text/<key>.txt with an honest ACCESS header. Full text only from a local PDF via pdftotext."""
+def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> str:
+    """Save literature/text/<key>.txt with an honest ACCESS header after climbing the legal access ladder
+    (rosaccess); the OpenAlex abstract is the last resort. Every attempt is logged in literature/ACCESS_LOG.csv."""
     bib = (root / "refs/refs.bib").read_text(encoding="utf-8")
     m = re.search(rf"@\w+\s*\{{\s*{re.escape(key)}\s*,(.*?)(?=\n@\w+\s*\{{|\Z)", bib, re.S)
     if not m:
         raise RuntimeError(f"'{key}' is not in refs/refs.bib (add it with rosctl add-ref first)")
+    doi = rosrefs.norm_doi(rosrefs.bib_fields(m.group(1)).get("doi", ""))
+    level, work = rosaccess.run(root, key, doi, fetch, get_bytes, env)
+    if level:
+        return level
+    if not doi:
+        raise RuntimeError(f"'{key}' has no DOI and no local PDF at literature/pdfs/{key}.pdf")
+    abstract = abstract_from_openalex(work)
+    if not abstract:
+        raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}")
     out = root / "literature/text" / f"{key}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
-    pdf = root / "literature/pdfs" / f"{key}.pdf"
-    if pdf.is_file() and shutil.which("pdftotext"):
-        txt = subprocess.run(["pdftotext", "-layout", str(pdf), "-"], capture_output=True, text=True, timeout=300).stdout
-        pages = txt.count("\f")
-        if len(txt.split()) > 1500:
-            out.write_text(f"ACCESS: full-text\nSOURCE: {pdf.relative_to(root)} ({pages} pages, pdftotext)\n\n{txt}", encoding="utf-8")
-            return "full-text"
-        out.write_text(f"ACCESS: partial\nSOURCE: {pdf.relative_to(root)} (only {len(txt.split())} words extracted)\n\n{txt}", encoding="utf-8")
-        return "partial"
-    doi = rosrefs.norm_doi(rosrefs.bib_fields(m.group(1)).get("doi", ""))
-    if not doi:
-        raise RuntimeError(f"'{key}' has no DOI and no local PDF at {pdf.relative_to(root)}")
-    status, body = fetch(f"https://api.openalex.org/works/doi:{urllib.parse.quote(doi)}", {"Accept": "application/json"})
-    abstract = abstract_from_openalex(json.loads(body)) if status == 200 else ""
-    if not abstract:
-        raise RuntimeError(f"no abstract available for '{key}' and no local PDF; obtain the paper legally first")
     out.write_text(f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\n\n{abstract}\n", encoding="utf-8")
     return "abstract-only"
 

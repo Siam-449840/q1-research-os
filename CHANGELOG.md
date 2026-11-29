@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased: v3.0 phase P11 (legal full-text access ladder)
+
+- `rosctl fetch-text` (C100) climbs a legal ladder before falling back to the abstract:
+  1. your PDF in `literature/pdfs/`;
+  2. your local Zotero library (read-only, if configured);
+  3. OpenAlex open-access locations (version recorded in `SOURCE:`);
+  4. Semantic Scholar;
+  5. Europe PMC full-text XML;
+  6. Unpaywall and CORE (only with a user-configured email or key).
+- Shadow libraries are refused by host. A short extraction is kept as `partial` and never saved as the paper's copy.
+- Every attempt is one row in `literature/ACCESS_LOG.csv`, with emails and keys redacted. When no legal copy is found, the command prints the next human steps: your institution's login, Research4Life if eligible, or asking the author.
+- `rosctl config show|set|unset`: per-user settings in `~/.config/q1-research-os/config.json` (mode 0600, `$XDG_CONFIG_HOME` respected) or environment variables. Nothing personal enters a project or the repository, and an unconfigured route is logged as `skipped`.
+- Publisher TDM keys are reserved; their route waits until it can be tested with a real token.
+- Tests isolate themselves from the developer's own config. New mutation set `p11` (25 mutants).
+- `docs/AUDIT_AND_PLAN_v3.0.md`: the v3.0 audit and the approved plan.
+- Tests 256 -> 278.
+
 ## Unreleased: verification hardening
 
 - `tests/mutation/`: one versioned mutation harness for v1.5-P9 (310 mutants) replacing ad-hoc scripts. It tests a

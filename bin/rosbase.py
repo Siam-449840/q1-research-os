@@ -24,6 +24,8 @@ OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the 
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
 
 import rosauto  # noqa: E402  (sibling stdlib-only modules)
+import rosaccess  # noqa: E402,F401
+import rosconfig  # noqa: E402,F401
 import rosfig  # noqa: E402
 import rosjournal  # noqa: E402
 import rosqa  # noqa: E402
