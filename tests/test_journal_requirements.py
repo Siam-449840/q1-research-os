@@ -89,9 +89,10 @@ class TestRequirementRules(RequirementsCase):
             self.assertIn("verbatim quote of >= 3 words", self.only(f"R1,highlights,{status},{PAGE},Highlights,,agent"))
             self.assertIn("verbatim quote of >= 3 words", self.only(f"R1,highlights,{status},{PAGE},,,agent"))
         # typographic quotes, dashes and line breaks in the saved page do not break an exact quote
-        page = {PAGE: POLICY.replace("must not exceed", "must\nnot exceed")}
-        rows = list(csv.DictReader((HEAD + f'R1,highlights,required,{PAGE},"must not exceed 85 characters",,a\n').splitlines()))
-        self.assertFalse([p for p in rosreq.check_requirements(rows, page, [], {}, self.elements) if "line 2" in p])
+        page = {PAGE: POLICY.replace("must not exceed", "must\nnot\u00a0exceed") + "Give the authors\u2019 roles \u2013 one per line. "}
+        for q in ("must not exceed 85 characters", "Give the authors' roles - one per line"):
+            rows = list(csv.DictReader((HEAD + f'R1,highlights,required,{PAGE},"{q}",,a\n').splitlines()))
+            self.assertFalse([p for p in rosreq.check_requirements(rows, page, [], {}, self.elements) if "line 2" in p], q)
         self.assertIn("status must be one of", self.only(f'R1,highlights,mandatory,{PAGE},"{quote}",,agent'))
         self.assertIn("checked_by is empty", self.only(f'R1,highlights,required,{PAGE},"{quote}",,'))
         self.assertIn("rule_id is empty or repeated",
