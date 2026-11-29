@@ -107,12 +107,16 @@ The `VERSION:` line of each saved text is `preprint`, `accepted`, `published` or
 
 ## Proposal loop after the literature approval (v3.0 P13)
 
-`Proposal track` in the PROPOSAL.md Metadata decides the path. Either way the owner approves the proposal with
-`rosctl approve proposal` before protocol can start.
+The project's track (`rosctl track show`; chosen at `rosctl init --track`) decides the path. Either way the owner
+approves the proposal with `rosctl approve proposal` before protocol can start.
 
-- **Track A (no proposal yet):** run this stage first (search protocol, closest works, verdict). Then draft PROPOSAL.md
-  from the gap map. Every `[@citekey]` in its gap section carries a verbatim quote from
-  `literature/text/<citekey>.txt` on the same line (`"..."`, >= 20 characters). A paraphrase is not a quote.
+- **Track A (no proposal yet):** this stage runs on the brief (`proposal/BRIEF.md`); the gap-grounding check
+  waits for the draft. After the literature approval, draft PROPOSAL.md from the gap map with `Proposal track: A`.
+  - It must pass the full `rosctl lint-proposal`.
+  - Every gap claim cites a `[@citekey]` that is in `refs/refs.bib` (a bare DOI is refused), with a verbatim quote
+    from `literature/text/<citekey>.txt` on the same line (`"..."`, >= 20 characters). A paraphrase is not a quote.
+  - Revising the draft before approval does not void the understanding or literature approvals: the draft is
+    guarded by these checks and by the SHA-256 lock at `rosctl approve proposal` instead.
 - **Track B (the researcher's proposal):** run an independent second review. Use new queries, not the proposal's own
   references, plus `counter-evidence` searches. Then write two files:
   - `proposal/SUGGESTION_REPORT_rN.md`, with these sections:

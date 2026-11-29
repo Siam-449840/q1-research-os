@@ -2,9 +2,16 @@
 
 ## Unreleased: v3.0 phase P13 (proposal loop, approval lock, dataset discovery)
 
-- **Two tracks.** PROPOSAL.md declares `Proposal track: A | B`; the linter blocks without it.
-  - Track A (no proposal yet): the agent drafts the proposal after the literature stage. Every citation in its gap
-    section carries a verbatim quote found in the saved source text (C102).
+- **Two tracks.** The owner chooses the track at `rosctl init --track A|B`. It is chained into STAGE_MANIFEST, and
+  only the owner switches it (`rosctl track set`, TTY only; a switch resets every pass and approval) (C104).
+  - Intake blocks on any conflict: a hand-edited state, a PROPOSAL.md Metadata track that disagrees, or a brief in
+    a Track B project.
+  - Track A (no proposal yet): intake checks only `proposal/BRIEF.md`, so no gap claim is written before the
+    literature stage. The brief is the intake input, so editing it makes later stages stale.
+  - Track A, after the literature approval, the agent drafts PROPOSAL.md. Revisions before approval do not void the
+    understanding or literature approvals. Instead the draft must pass the full proposal lint, and every gap
+    citation must be a `[@citekey]` in refs.bib with a verbatim quote found in the saved source text (C102). The
+    SHA-256 lock applies at approval.
   - Track B (your proposal): an independent second review writes `proposal/SUGGESTION_REPORT_rN.md` and
     `proposal/SUGGESTIONS.csv`.
     - The report has five sections: already studied, gap check, alternatives, dataset availability, and
@@ -36,7 +43,7 @@
   - The literature playbook covers author-request drafts and an interlibrary-loan list for `human-handoff, pending`
     papers.
   - `FINAL_REPORT.md` lists a finding once when it reached the report through two checks.
-- New mutation set `p13` (46 mutants; 381 in total). Tests 278 -> 303.
+- New mutation set `p13` (70 mutants; 405 in total). Tests 278 -> 309. Control C104.
 
 ## Unreleased: v3.0 phase P11 (legal full-text access ladder)
 

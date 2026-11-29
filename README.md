@@ -284,7 +284,7 @@ review with another (which is exactly what review needs).
 
 | Command | What it does |
 |---|---|
-| `rosctl init <dir> --domain D [--mode quantitative,primary-data]` | create a project (never overwrites existing files); `primary-data` = you collect data from people or animals (ethics approval and consent enforced) |
+| `rosctl init <dir> --domain D --track A\|B [--mode quantitative,primary-data]` | `--track`: A = no proposal yet (you start from `proposal/BRIEF.md`; the literature stage comes before the proposal), B = you have a proposal (an independent review suggests changes). Then: create a project (never overwrites existing files); `primary-data` = you collect data from people or animals (ethics approval and consent enforced) |
 | `rosctl status` | which stage you are in, pending approvals, STALE stages whose inputs changed, and the saved BLOCKED reason with how to resume |
 | `rosctl next` | current blockers grouped by the exact command that fixes them |
 | `rosctl gate [STAGE]` | run all checks up to that stage; record a pass or clear stale passes |
@@ -302,6 +302,7 @@ review with another (which is exactly what review needs).
 | `rosctl add-ref <DOI> [<DOI> ...]` | gets the official BibTeX, gives it a stable citekey, verifies it immediately | the DOI does not resolve (never added) |
 | `rosctl fetch-text <citekey> ...` | climbs a legal full-text ladder and saves the source text with an honest `ACCESS:` line: your PDF in `literature/pdfs/<key>.pdf`, your local Zotero library (if configured), OpenAlex open-access locations (publisher, repository or preprint; the text's `VERSION:` line says preprint, accepted, published or unknown, and a registry's own term is marked source-reported), Semantic Scholar, Europe PMC full text, Unpaywall and CORE (each only if you configured an email or key), otherwise the abstract. Shadow libraries are refused. Every attempt goes to `literature/ACCESS_LOG.csv`, emails and keys redacted; when no legal copy is found it prints the next human steps (your institution's login, Research4Life if eligible, asking the author) | no text is legally available |
 | `rosctl search-data "<query>" [--source datacite\|zenodo\|dataverse]` | finds candidate datasets in DataCite, Zenodo and a Dataverse installation (Harvard by default; yours with `rosctl config set dataverse_url https://...`), keeps every raw answer in `data/search_raw/`, logs each source in `ledgers/DATA_SEARCH_LOG.csv` and lists candidates with their licence in `data/DATA_CANDIDATES.csv`; when nothing is found it prints how to plan your own data collection. A candidate is a lead: read its licence on the landing page before `rosctl fetch` | every source fails (each failure is still logged) |
+| `rosctl track show` | the project's proposal track and any conflict (hand-edited state, a PROPOSAL.md Metadata line naming the other track, a brief in a Track B project) | — |
 | `rosctl proposal status` | the proposal loop: track (A = drafted from the literature, B = your proposal with a suggestion report), suggestion counts by severity, BLOCKER/MAJOR rows you have not decided, rounds in `proposal/PROPOSAL_ROUNDS.csv`, and whether your approval still matches PROPOSAL.md byte for byte | exits 1 while protocol would be blocked |
 | `rosctl config show\|set\|unset [key] [value]` | per-user settings that never enter a project or the repository: `unpaywall_email`, `core_api_key`, `zotero_data_dir`, `dataverse_url` and reserved publisher TDM keys. Stored in `~/.config/q1-research-os/config.json` (only you can read it; `$XDG_CONFIG_HOME` respected); each key can also come from an environment variable (`ROS_UNPAYWALL_EMAIL`, `CORE_API_KEY`, `ROS_ZOTERO_DATA_DIR`, …). `show` masks secrets | unknown key or invalid value |
 | `rosctl fetch <URL> --id D1 --license "..." [--max-mb N]` | downloads into `data/raw/D1/`, hashes it, records provenance, makes it read-only | licence missing, file exists, file too large |
@@ -335,6 +336,7 @@ review with another (which is exactly what review needs).
 | Command | What it does |
 |---|---|
 | `rosctl approve understanding\|literature\|protocol\|review\|submission [--note]` | your approval, with a short checklist; needs a current review packet; protocol freezes the protocol; review shows a random spot-check |
+| `rosctl track set A\|B --reason "..."` | choose or switch the proposal track; a switch resets every pass and approval and is logged in the hash chain |
 | `rosctl approve proposal [--note]` | after the literature approval: you acknowledge the undecided MINOR suggestions in one step (BLOCKER and MAJOR rows need your own decision and note first) and type the first 12 characters of the PROPOSAL.md SHA-256. One changed byte later voids the approval and opens a new round; protocol waits for it |
 | `rosctl checklist remove <id> --reason "..."` | drop a checklist item that does not apply to this project (reason of >= 8 words; logged and shown in every packet) |
 | `rosctl relock-tests --reason "..."` | accept changed tests after analysis |
@@ -366,7 +368,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 103 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 104 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -408,9 +410,9 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 303 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 309 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing (`python3 tests/mutation/run.py`):
-  381 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
+  405 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
   mutant killed, with no target skipped (a CI test keeps every target locatable).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
@@ -545,7 +547,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        303 tests (incl. red-team; mutation/ holds the mutation harness)
+├── tests/        309 tests (incl. red-team; mutation/ holds the mutation harness)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

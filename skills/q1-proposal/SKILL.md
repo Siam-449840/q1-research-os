@@ -48,10 +48,11 @@ Then fill `PROPOSAL.md` section by section from the answers, marking anything yo
 
 ## Tracks and the approval loop (v3.0 P13)
 
-- Ask which track applies and write it in the Metadata: `Proposal track: A` (no proposal yet: you draft it from the
-  approved literature stage, and every gap citation carries a verbatim quote) or `Proposal track: B` (the owner's
-  proposal: an independent second review writes `proposal/SUGGESTION_REPORT_rN.md` and `proposal/SUGGESTIONS.csv`;
-  see the literature stage playbook).
+- The track is the owner's choice, made at `rosctl init --track A|B` (`rosctl track show`); never switch it yourself.
+  Track A: Mode A fills `proposal/BRIEF.md` first; after the literature approval you draft PROPOSAL.md with
+  `Proposal track: A`, every gap citation a `[@citekey]` with a verbatim quote. Track B: the owner's proposal; an
+  independent second review writes `proposal/SUGGESTION_REPORT_rN.md` and `proposal/SUGGESTIONS.csv` (see the
+  literature stage playbook). The Metadata line must match the project's track.
 - Never change PROPOSAL.md on your own after a suggestion round: present the suggestions, and the owner decides
   every BLOCKER and MAJOR row with a note.
 - The owner's `rosctl approve proposal` binds the exact bytes of PROPOSAL.md. Any later edit voids it and needs

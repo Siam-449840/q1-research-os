@@ -202,22 +202,134 @@ class TestSuggestions(LoopCase):
         self.round_b(data_log="")
         self.assertIn("rosctl search-data", self.findings())
 
-    def test_track_a_draft_quotes_the_source_for_every_gap_claim(self):
-        text = EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A")
-        heading = next(ln for ln in text.splitlines() if ln.startswith("## ") and "gap" in ln.lower())
-        claim = "\n\n- Random splits overstate skill [@work00]{q}\n"
-        self.write("PROPOSAL.md", text.replace(heading, heading + claim.format(q="")))
-        self.assertIn("has no verbatim quote", self.findings())
-        self.write("PROPOSAL.md", text.replace(heading, heading + claim.format(q=f': "{QUOTE}"')))
-        self.assertIn("misquotation or wrong source", self.findings())
-        self.write("literature/text/work00.txt", f"ACCESS: full-text\nSOURCE: test\n\nModels {QUOTE}.\n")
-        self.assertEqual(self.findings(), "")
-
-    def test_missing_track_is_a_lint_blocker_and_a_loop_blocker(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text().replace("- **Proposal track:** B\n", ""))
-        self.assertIn("Proposal track: A | B", self.findings())
-        self.assertIn("Proposal track: A", "\n".join(rosctl.lint_proposal(self.proj / "PROPOSAL.md").blockers))
+    def test_track_conflicts_are_rejected_so_files_cannot_switch_the_rules(self):
+        self.assertFalse((self.proj / rosloop.BRIEF).exists(), "a Track B project gets no brief template")
+        self.write(rosloop.BRIEF, BRIEF_TEXT)
+        self.assertIn("exists but this is a Track B project", self.gate_out("intake"))
+        (self.proj / rosloop.BRIEF).unlink()
+        self.write("PROPOSAL.md", EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A"))
+        self.assertIn("says 'Proposal track: A' but this project is Track B", self.gate_out("intake"))
+        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        state = rosctl.load_state(self.proj)
+        state["track"] = "A"  # hand edit: no STAGE_MANIFEST entry
+        rosctl.save_state(self.proj, state)
+        self.assertIn("has no matching STAGE_MANIFEST entry", self.gate_out("intake"))
+        state.pop("track")
+        rosctl.save_state(self.proj, state)
+        self.assertIn("no proposal track recorded", self.gate_out("intake"))
+        self.assertIn("Proposal track: A", "\n".join(rosctl.lint_proposal(self._no_track()).blockers))
         self.assertEqual(rosctl.lint_proposal(EXAMPLE).blockers, [])
+
+    def _no_track(self):
+        return self.write("proposal/no_track.md", EXAMPLE.read_text().replace("- **Proposal track:** B\n", ""))
+
+    def gate_out(self, stage):
+        return quiet(rosctl.main, ["gate", stage])[1]
+
+    def test_only_the_owner_switches_tracks_and_a_switch_resets_every_pass_and_approval(self):
+        code, out = quiet(rosctl.main, ["track", "set", "A", "--reason", "no proposal after all"])
+        self.assertEqual(code, 3, out)  # the test runner has no TTY: agents are refused
+        self.round_b()
+        self.approve_proposal()
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            code, out = quiet(rosctl.main, ["track", "set", "A", "--reason", "no proposal after all"])
+        self.assertEqual(code, 0, out)
+        state = rosctl.load_state(self.proj)
+        self.assertEqual((state["track"], state["approvals"], state["passed"]), ("A", {}, {}))
+        self.assertNotIn("proposal_approval", state)
+        entry = [e for e in rosctl.read_manifest(self.proj)[0] if e["event"] == "track"][-1]
+        self.assertEqual((entry["track"], entry["previous"]), ("A", "B"))
+        self.assertEqual(quiet(rosctl.main, ["track", "set", "C", "--reason", "x y z"])[0], 2)
+
+
+A_QUOTES = ["random cross-validation overestimated map accuracy in every spatial setting tested",
+            "yield forecasts trained on few seasons lost skill when moved to new districts",
+            "nested selection exposed optimism that single splits concealed in crop models",
+            "spatial blocking changed the tuned hyperparameters and the error estimates",
+            "random splits reported errors well below those of the spatial hold-out"]
+BRIEF_TEXT = ("# Research brief\n\n## Topic and why it matters\n\n" + "I want to know whether rice yield models "
+              "built from satellite and weather data in one part of Bangladesh still work in other agro-ecological "
+              "zones, because extension services reuse such models across districts without checking. " * 3
+              + "\n\n## Question idea\n\nHow much accuracy is lost when a model moves to a new zone?\n")
+
+
+def track_a_draft():
+    """The example proposal as a Track A draft: its gap cites [@citekey] with verbatim quotes, not bare DOIs."""
+    text = EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A")
+    start = text.index("Closest works known so far")
+    end = text.index("Gap types:")
+    lines = "".join(f"\n- Closest work {i}: [@work{i:02d}]: \"{q}\"" for i, q in enumerate(A_QUOTES))
+    return text[:start] + "Closest works verified in the literature stage:\n" + lines + "\n\n" + text[end:]
+
+
+class TestTrackA(LoopCase):
+    """Track A end to end: brief -> intake -> understanding -> literature -> drafted PROPOSAL.md -> approve proposal
+    -> protocol, with the draft guarded by the full lint, the quotes and the SHA-256 lock instead of intake."""
+
+    TRACK = "A"
+
+    def setUp(self):
+        test_e2e.TestEndToEnd.setUp(self)  # skip LoopCase.setUp: Track A starts from the brief, not PROPOSAL.md
+        self.assertTrue((self.proj / rosloop.BRIEF).is_file(), "init --track A must copy the brief template")
+        self.write(rosloop.BRIEF, BRIEF_TEXT)
+
+    def texts(self):
+        for i, q in enumerate(A_QUOTES):
+            self.write(f"literature/text/work{i:02d}.txt", f"ACCESS: full-text\nSOURCE: test\n\nThe authors found {q}.\n")
+
+    def test_brief_passes_intake_without_any_proposal_and_the_draft_never_voids_earlier_approvals(self):
+        self.assert_gate("intake")  # PROPOSAL.md is still the blank template
+        self.s_understanding(); self.approve("understanding")
+        self.s1_literature(); self.approve("literature")
+        self.texts()
+        self.write("PROPOSAL.md", track_a_draft())  # drafted after the literature approval
+        self.assertEqual(rosctl.stale_stages(self.proj, rosctl.load_state(self.proj)), [])
+        self.assert_gate("literature")
+        self.write("PROPOSAL.md", track_a_draft() + "\nOne more sentence of revision.\n")  # rounds before approval
+        self.assertEqual(rosctl.stale_stages(self.proj, rosctl.load_state(self.proj)), [])
+        code, out = quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "revised the drafted gap wording"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(rosctl.load_state(self.proj)["approvals"]), ["literature", "understanding"])
+        self.assertIn("PROPOSAL.md is not approved", self.lock())
+        self.assertEqual(self.approve_proposal(minor=()), 1)
+        self.assertEqual(self.lock(), "")
+        self.s2_protocol(); self.approve("protocol")
+        self.assertIn("protocol", rosctl.load_state(self.proj)["approvals"])
+
+    def test_draft_must_pass_the_full_lint_and_quote_every_gap_citation(self):
+        self.s_understanding(); self.approve("understanding")
+        self.s1_literature(); self.approve("literature")
+        self.assertIn("placeholder text left", self.findings())  # the blank template is no proposal
+        draft = track_a_draft()
+        self.write("PROPOSAL.md", draft.replace(f': "{A_QUOTES[0]}"', ""))
+        self.assertIn("has no verbatim quote", self.findings())
+        self.write("PROPOSAL.md", draft)
+        self.assertIn("misquotation or wrong source", self.findings())  # no saved texts yet
+        self.texts()
+        self.assertEqual(self.findings(), "")
+        self.write("PROPOSAL.md", draft.replace("Gap types:", "Also (doi:10.1000/xyz). Gap types:"))
+        self.assertIn("cites by DOI only", self.findings())
+        self.write("PROPOSAL.md", draft.replace("[@work00]", "[@ghost2020]"))
+        self.assertIn("@ghost2020, which is not in refs/refs.bib", self.findings())
+
+    def test_editing_the_brief_after_intake_makes_later_stages_stale(self):
+        self.s_understanding(); self.approve("understanding")
+        self.write(rosloop.BRIEF, BRIEF_TEXT + "\nThe question now covers aman rice only.\n")
+        self.assertIn("understanding", rosctl.stale_stages(self.proj, rosctl.load_state(self.proj)))
+        code, out = quiet(rosctl.main, ["change", rosloop.BRIEF, "--reason", "narrowed the question to aman rice"])
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("understanding", rosctl.load_state(self.proj)["approvals"])
+
+    def test_a_track_a_project_cannot_be_relabelled_b_in_the_proposal(self):
+        self.write("PROPOSAL.md", track_a_draft().replace("**Proposal track:** A", "**Proposal track:** B"))
+        self.assertIn("says 'Proposal track: B' but this project is Track A", quiet(rosctl.main, ["gate", "intake"])[1])
+
+    def test_untouched_or_missing_brief_blocks_intake(self):
+        (self.proj / rosloop.BRIEF).write_text((rosctl.FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE).read_text())
+        out = quiet(rosctl.main, ["gate", "intake"])[1]
+        self.assertIn("placeholder", out)
+        (self.proj / rosloop.BRIEF).unlink()
+        self.assertIn("Track A starts from proposal/BRIEF.md", quiet(rosctl.main, ["gate", "intake"])[1])
 
 
 SEARCH_ROUTES = {

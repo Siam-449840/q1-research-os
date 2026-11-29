@@ -12,6 +12,7 @@ proposal/PROPOSAL_ROUNDS.csv.
 from __future__ import annotations
 
 from roschecks import *  # noqa: F401,F403  (helpers from rosbase/rosproposal/roschecks)
+from roschecks import _wrap  # private names are not star-exported
 import rosdata
 
 PROPOSAL = "PROPOSAL.md"
@@ -38,12 +39,66 @@ REPORT_SECTIONS = (("already", "## Already well studied"),
                    ("dataset", "## Dataset availability"),
                    ("counter-evidence", "## Counter-evidence (outside the proposal's references)"))
 NONE_FOUND = "none found"
+BRIEF = "proposal/BRIEF.md"
+BRIEF_TEMPLATE = "templates/brief/BRIEF.md"
+MIN_BRIEF_WORDS = 60
+# A Track A project's draft PROPOSAL.md is guarded by the full lint, the gap-quote check and the SHA-256 lock at
+# `rosctl approve proposal`, so it is not an intake input there; its intake input is the brief. Track B is the reverse.
+TRACK_EXCLUDED_INPUTS = {"A": {PROPOSAL}, "B": {BRIEF}}
+TRACK_EVENT = "track"
 QUOTE_RE = re.compile(r"\"([^\"]{20,})\"|“([^”]{20,})”")
 
 
 def proposal_track(text: str) -> str:
     m = TRACK_RE.search(find_section(split_sections(text), "metadata") or "")
     return m.group(1).upper() if m else ""
+
+
+def project_track(state: dict) -> str:
+    return state.get("track", "")
+
+
+def excluded_inputs(root: Path) -> set:
+    """Registered stage inputs that do not count for this project's track (see TRACK_EXCLUDED_INPUTS)."""
+    state = load_state(root) if (root / STATE_FILE).exists() else {}
+    return TRACK_EXCLUDED_INPUTS.get(project_track(state), set())
+
+
+def track_problems(root: Path, state: dict, entries: List[dict]) -> List[str]:
+    """The track is chosen once (`rosctl init --track`, or the owner's `rosctl track set`), chained into STAGE_MANIFEST,
+    and every file must agree with it: a dropped brief or an edited Metadata line cannot switch the rules. [C102]"""
+    track = project_track(state)
+    if track not in TRACKS:
+        return ["no proposal track recorded: create projects with `rosctl init --track A|B`; for an existing project "
+                "the owner runs `rosctl track set A|B --reason \"...\"` in a real terminal [C102]"]
+    logged = [e for e in entries if e.get("event") == TRACK_EVENT]
+    out = []
+    if not logged or logged[-1].get("track") != track:
+        out.append(f"the recorded track {track} has no matching STAGE_MANIFEST entry (state edited by hand): the owner "
+                   f"runs `rosctl track set A|B --reason \"...\"` [C102]")
+    declared = proposal_track(read_text(root / PROPOSAL))
+    if declared and declared != track:
+        out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: tracks change "
+                   f"only through the owner's `rosctl track set` [C102]")
+    if track == "B" and (root / BRIEF).exists():
+        out.append(f"{BRIEF} exists but this is a Track B project (the researcher's proposal is the intake input): "
+                   f"remove it, or the owner switches tracks with `rosctl track set A` [C102]")
+    return out
+
+
+def check_brief(root: Path) -> Report:
+    """Track A intake: a short brief, no gap claims yet (they come from the literature stage). [C102]"""
+    rep = Report("brief")
+    text = read_text(root / BRIEF)
+    if not text:
+        rep.block(f"Track A starts from {BRIEF} (topic, question idea, data idea, journal idea): copy "
+                  f"{BRIEF_TEMPLATE} from the framework or ask the agent to interview you [C102]")
+        return rep
+    if words(text) < MIN_BRIEF_WORDS:
+        rep.block(f"{BRIEF} has {words(text)} words (< {MIN_BRIEF_WORDS}): say what you want to find out and why")
+    for ph in placeholders(text):
+        rep.block(f"{BRIEF}: placeholder {ph!r}")
+    return rep
 
 
 def file_sha(path: Path) -> str:
@@ -60,12 +115,24 @@ def source_has_quote(root: Path, key: str, quote: str) -> bool:
 
 
 def check_track_a(root: Path) -> Report:
-    """Every citation in the drafted gap section is backed by a verbatim quote from the saved source. [C102]"""
+    """The draft passes the full proposal lint, and every citation in its gap section is a [@citekey] backed by a
+    verbatim quote from the saved source. [C67, C102]"""
     rep = Report("proposal track A")
-    gap = find_section(split_sections(read_text(root / PROPOSAL)), "gap") or ""
+    text = read_text(root / PROPOSAL)
+    rep.extend(lint_proposal(root / PROPOSAL))
+    rep.extend(_wrap("neutral questions", rosqa.check_neutral_questions(text)))
+    if proposal_paths(text)[0] == "own" and words(read_text(root / OWNER_METHOD)) < MIN_OWNER_METHOD_WORDS:
+        rep.block(f"Method source is own: {OWNER_METHOD} needs >= {MIN_OWNER_METHOD_WORDS} words [C84]")
+    gap = find_section(split_sections(text), "gap") or ""
+    registered = set(parse_bib(root / "refs/refs.bib"))
+    for key in sorted(set(CITE_RE.findall(gap)) - registered):
+        rep.block(f"the draft's gap cites @{key}, which is not in refs/refs.bib (`rosctl add-ref <DOI>`) [C85]")
     for line in (ln.strip() for ln in gap.splitlines()):
         keys = CITE_RE.findall(line)
         if not keys:
+            if re.search(r"\b10\.\d{4,9}/", line):
+                rep.block("a Track A gap claim cites by DOI only: cite it as [@citekey] with a verbatim quote so the "
+                          "quote can be checked against the saved text [C102]")
             continue
         quotes = [a or b for a, b in QUOTE_RE.findall(line)]
         if not quotes:
@@ -168,7 +235,7 @@ def _check_suggestion(root: Path, where: str, r: Dict[str, str], bib: Dict[str, 
 def proposal_findings(root: Path) -> Tuple[Report, List[str]]:
     """Track-specific checks before approval, and the MINOR rows `rosctl approve proposal` may acknowledge."""
     rep, pending = Report("proposal loop"), []
-    track = proposal_track(read_text(root / PROPOSAL))
+    track = project_track(load_state(root))
     if track == "A":
         rep.extend(check_track_a(root))
     elif track == "B":
@@ -176,7 +243,7 @@ def proposal_findings(root: Path) -> Tuple[Report, List[str]]:
         rows, pending = suggestion_rows(root)
         rep.extend(rows)
     else:
-        rep.block(f"PROPOSAL.md Metadata must say 'Proposal track: A | B' ({'; '.join(f'{k} = {v}' for k, v in TRACKS.items())}) [C102]")
+        rep.block(f"no proposal track recorded ({'; '.join(f'{k} = {v}' for k, v in TRACKS.items())}) [C102]")
     return rep, pending
 
 
@@ -208,6 +275,8 @@ def approval_problems(root: Path, state: dict, entries: List[dict]) -> List[str]
 def check_proposal_lock(root: Path, state: dict, entries: List[dict]) -> Report:
     """Protocol (and every later gate) needs the approved, unchanged proposal. [C101, C102]"""
     rep = Report("proposal lock")
+    for p in track_problems(root, state, entries):
+        rep.block(p)
     findings, pending = proposal_findings(root)
     rep.extend(findings)
     if pending:
@@ -266,8 +335,7 @@ def acknowledge_minor(root: Path, ids: List[str], rnd: int) -> None:
 
 
 def status_lines(root: Path, state: dict, entries: List[dict]) -> List[str]:
-    text = read_text(root / PROPOSAL)
-    track = proposal_track(text)
+    track = project_track(state)
     rows = read_csv(root / SUGGESTIONS)
     rounds = read_csv(root / ROUNDS)
     open_major = [r.get("id", "") for r in rows if r.get("severity") in NEEDS_OWNER_NOTE
