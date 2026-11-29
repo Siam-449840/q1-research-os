@@ -73,7 +73,7 @@ error_id,category,error,controls,enforcement,residual_risk
 72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94,fail-closed gate + human gate,low
 73,Submission,Fabricated journal facts,C50;H23,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
-75,Submission,Wrong AI-disclosure policy,C43;H23;H28,fail-closed gate + human gate,low
+75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99,fail-closed gate + human gate,low
 76,Agent,Claiming everything was verified,C57;C88,fail-closed gate,low
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
 78,Agent,Not separating assumption from fact,C44;H11;C88;C91,fail-closed gate + human gate,high
@@ -122,7 +122,7 @@ error_id,category,error,controls,enforcement,residual_risk
 121,Statistics traps,Survey analysis errors,C24;H18,fail-closed gate + human gate,medium
 122,Statistics traps,Fabricated qualitative themes and quotes,C48,fail-closed gate,low
 123,Domain,GitHub mining without bot/fork/duplicate filtering,C24;H18,fail-closed gate + human gate,medium
-124,Domain,Claiming ethics approval is not needed,C24;C28;H22;C77;C80,fail-closed gate + human gate,medium
+124,Domain,Claiming ethics approval is not needed,C24;C28;H22;C77;C80;C99,fail-closed gate + human gate,medium
 125,Domain,Subtle equation errors,H15;C93,mandatory human gate,high
 126,Domain,Misleading figures,C45;H12;C79;C92;C93,fail-closed gate + human gate,medium
 127,Publication,False claims in the rebuttal,C52;C96,fail-closed gate,low

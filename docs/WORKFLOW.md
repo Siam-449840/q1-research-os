@@ -244,13 +244,15 @@ You do: read the reviews, answer the checklist and the random spot-check, then `
 ```
 Stage submission. Write submission/COVER_LETTER.md, fill submission/SUBMISSION_CHECKLIST.md and
 submission/JOURNAL_CHECK.csv, build the Word file with `rosctl export-docx`, render and check every page
-with `rosctl render`, then run `rosctl gate submission` and stop.
+with `rosctl render`, run `rosctl gate submission`, then `rosctl report` and show me its Failed and
+Unverified lists. Stop there.
 ```
 
 Expected output:
 - `submission/COVER_LETTER.md`, `submission/SUBMISSION_CHECKLIST.md`, `submission/JOURNAL_CHECK.csv`
 - `submission/out/manuscript.docx` (uses `submission/reference.docx` if you added your Word template)
 - `submission/RENDER_REPORT.md` and page images in `submission/out/pages/`
+- `submission/FINAL_REPORT.md`: passed, failed, unverified and human action
 - Gate: **NEEDS APPROVAL**
 
 You do: verify the journal, run your institution's similarity check, confirm you revised the text yourself,
