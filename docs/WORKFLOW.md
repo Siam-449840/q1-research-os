@@ -129,14 +129,17 @@ You do: read the 3 closest papers yourself, then `rosctl approve literature` or 
 
 ```
 Stage protocol. Draft protocol/PROTOCOL.md as a pre-registered plan: label every analysis A1, A2, ...,
-give each hypothesis its decision rule. Save the journal's guide for authors to
-submission/GUIDE_FOR_AUTHORS.txt and build submission/JOURNAL_PROFILE.md from it. Get an independent
-design pre-review, then run `rosctl gate protocol` and stop.
+give each hypothesis its decision rule. Run `rosctl journal discover "<journal>"`, save the guide pages
+(`rosctl journal save <url> --to guide --name <page>`) and >= 2 exemplar articles, then build
+submission/JOURNAL_PROFILE.md and submission/REQUIREMENTS.csv from them (every rule quoted from the guide).
+Get an independent design pre-review, then run `rosctl gate protocol` and stop.
 ```
 
 Expected output:
 - `protocol/PROTOCOL.md` with every analysis labelled and every decision rule
-- `submission/GUIDE_FOR_AUTHORS.txt` and `submission/JOURNAL_PROFILE.md` (limits taken from the guide)
+- the guide pages in `submission/guide/` (or `submission/GUIDE_FOR_AUTHORS.txt`) and
+  `submission/JOURNAL_PROFILE.md` (limits taken from the guide)
+- `submission/REQUIREMENTS.csv`: every rule quoted verbatim from a guide page, or verified absent
 - `review/PRE_REVIEW_protocol.md` with `Verdict: proceed`
 - Gate: **NEEDS APPROVAL**
 

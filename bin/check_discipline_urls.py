@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Fetch every source_url in core/DISCIPLINES.csv and record the HTTP status and date (stdlib only).
+"""Fetch every URL of a registry and record the HTTP status and date (stdlib only).
 
-Maintainers run this before a release: python3 bin/check_discipline_urls.py
+Maintainers run this before a release:
+  python3 bin/check_discipline_urls.py                                  # core/DISCIPLINES.csv, column source_url
+  python3 bin/check_discipline_urls.py core/GUIDELINES.csv official_url # reporting-guideline registry (C106)
 A status of 200-399 means the URL resolved. 401/403 means the server answered but refuses automated
-clients (open it in a browser); 0 means no answer (DNS, TLS or timeout). Failures are recorded, never hidden.
+clients (open it in a browser); 0 means no answer (DNS, TLS or timeout). Failures are recorded, never hidden,
+and make the exit code 1.
 """
 
 import csv
@@ -16,21 +19,28 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 from rosrefs import http_fetch  # noqa: E402
 
-REGISTRY = ROOT / "core/DISCIPLINES.csv"
 WORKERS = 8
+STATUS_COLUMNS = {"source_url": ("url_status", "url_checked"), "official_url": ("url_status", "url_checked")}
 
 
-def main() -> int:
-    with REGISTRY.open(newline="", encoding="utf-8") as fh:
+def main(argv: list) -> int:
+    registry = ROOT / (argv[0] if argv else "core/DISCIPLINES.csv")
+    column = argv[1] if len(argv) > 1 else "source_url"
+    with registry.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         header, rows = reader.fieldnames, list(reader)
-    urls = sorted({r["source_url"] for r in rows})
+    if column not in header:
+        print(f"{registry.name} has no column {column!r}")
+        return 2
+    status_col, date_col = STATUS_COLUMNS.get(column, ("url_status", "url_checked"))
+    urls = sorted({r[column] for r in rows if r[column]})
     with ThreadPoolExecutor(WORKERS) as pool:
         status = dict(zip(urls, pool.map(lambda u: http_fetch(u, {})[0], urls)))
     today = date.today().isoformat()
     for r in rows:
-        r["url_status"], r["url_checked"] = str(status[r["source_url"]]), today
-    with REGISTRY.open("w", newline="", encoding="utf-8") as fh:
+        if r[column]:
+            r[status_col], r[date_col] = str(status[r[column]]), today
+    with registry.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
@@ -38,8 +48,8 @@ def main() -> int:
     print(f"{len(urls) - len(bad)}/{len(urls)} URLs resolved")
     for s, u in bad:
         print(f"  {s or 'no answer'}: {u}")
-    return 0
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

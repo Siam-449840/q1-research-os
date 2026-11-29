@@ -7,7 +7,7 @@ data,4,Data acquisition and provenance,no,stage_data,04_data.md,S3,data/DATA_CAR
 analysis,5,"Analysis pipeline (tested, logged)",no,stage_analysis,05_analysis.md,S4,analysis/*.py;analysis/*.R;analysis/tests/*;results/*;review/GAP_HUNT_analysis.md
 recompute,6,Independent re-computation,no,stage_recompute,06_recompute.md,S5,ledgers/RECOMPUTATION_AUDIT.csv
 figures,7,Figures and tables,no,stage_figures,07_figures.md,S6,manuscript/figures/*;ledgers/FIGURE_MANIFEST.csv
-manuscript,8,Evidence-bound manuscript,no,stage_manuscript,08_manuscript.md,S7,manuscript/*.md;ledgers/NUMBER_PROVENANCE.csv;ledgers/CLAIM_SUPPORT.csv;submission/JOURNAL_PROFILE.md;submission/REPORTING_CHECKLIST.md
+manuscript,8,Evidence-bound manuscript,no,stage_manuscript,08_manuscript.md,S7,manuscript/*.md;ledgers/NUMBER_PROVENANCE.csv;ledgers/CLAIM_SUPPORT.csv;submission/JOURNAL_PROFILE.md;submission/REQUIREMENTS.csv;submission/guide/*;submission/exemplars/*;submission/REPORTING_CHECKLIST.md
 review,9,Adversarial Q1 review,yes,stage_review,09_review.md,S8,review/REVIEW_*.md;review/Q1_SCORECARD.csv;review/ISSUES.csv;review/GAP_HUNT_review.md
 submission,10,Submission package (DOCX),yes,stage_submission,10_submission.md,S9,submission/COVER_LETTER.md;submission/SUBMISSION_CHECKLIST.md;submission/JOURNAL_CHECK.csv;submission/RENDER_REPORT.md
 revision,11,Revision and rebuttal,no,stage_revision,11_revision.md,S10,review/RESPONSE_TO_REVIEWERS.md

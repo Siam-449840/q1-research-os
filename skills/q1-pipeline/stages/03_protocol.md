@@ -62,12 +62,29 @@ A# analysis list and the decision rules. `Verdict: proceed` is required; fix and
 
 The manuscript is written for the primary target journal named in PROPOSAL.md (C67). Before the protocol gate:
 
-1. Save the journal's current guide for authors as `submission/GUIDE_FOR_AUTHORS.txt` or `.html` (a PDF is
-   accepted, but then limits cannot be cross-checked). If the site blocks automated download, ask the owner
-   to save the page.
+1. Run `rosctl journal discover "<exact journal name>"` (C107): ISSN, publisher and homepage from OpenAlex, and
+   recent open-access exemplars of the article type in `submission/EXEMPLARS.csv` (`--type review` for a review).
+   Then save the journal's current guide. It is often several pages (author guidelines, editorial policies, AI
+   policy, artwork); save each from the journal's own site with
+   `rosctl journal save <url> --to guide --name <page>` into `submission/guide/`. A single
+   `submission/GUIDE_FOR_AUTHORS.txt` or `.html` still works. A PDF is accepted, but its rules can be checked only
+   through a text copy (`journal save` makes one with pdftotext). If the site blocks automated download, ask the
+   owner to save the page from their own browser into `submission/guide/`. Save >= 2 exemplar articles too:
+   `rosctl journal save <oa_url> --to exemplar --name <name>`.
 2. Fill `submission/JOURNAL_PROFILE.md` from that guide (C72): word limits, abstract format, section order,
    reference style and CSL name, reference and display-item limits, keywords, highlights, figure widths in mm
    and the minimum figure font size in pt (the figures gate measures every figure against them), >= 2 exemplar
    papers (recent articles in the journal, by DOI) and a house-style summary. Every numeric limit must appear
    in the saved guide text, so a remembered limit fails the gate.
 3. Read the exemplar papers in full and record their structure and tone in the profile.
+4. Fill `submission/REQUIREMENTS.csv` (C105): one row per element of `core/SUBMISSION_ELEMENTS.csv` (35 elements,
+   a seed checklist), with columns `rule_id,element,status,source,quote,evidence,checked_by`.
+   - `required`, `optional`, `prohibited`: `source` is the saved guide page and `quote` is >= 3 words copied from it
+     verbatim. Exemplars show practice, not rules, so they are never a source.
+   - `not-applicable`: quote the guide where it excludes the element, or set `evidence` to
+     `absent_in_guide_and_exemplars`. The gate then checks that no guide page and no saved exemplar names the
+     element as a heading, a `Term:` label or a policy phrase ("... are required", "provide ..."). If one does,
+     the element is not absent: record what the guide says.
+   - Declarations the journal requires (author contributions with the 14 CRediT role names, AI disclosure, data
+     and code availability, competing interests, funding, ethics) become manuscript sections; the manuscript gate
+     checks them (C108).

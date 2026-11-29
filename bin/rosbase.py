@@ -30,6 +30,7 @@ import rosdata  # noqa: E402,F401
 import rosfig  # noqa: E402
 import rosjournal  # noqa: E402
 import rosqa  # noqa: E402
+import rosreq  # noqa: E402
 import rosrender  # noqa: E402
 import rosrefs  # noqa: E402
 import rosstats  # noqa: E402
@@ -42,7 +43,6 @@ OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature
 OUTPUT_FILES = ["ledgers/RECOMPUTATION_AUDIT.csv"]
 METRIC_RE = re.compile(r"\b(R2|R²|r-squared|accuracy|RMSE|MAE|AUC|F1|precision|recall|MAPE|NSE|kappa)\b", re.I)
 TRAIN_RE = re.compile(r"\btrain(ing)?\b(?!ed)", re.I)
-GUIDE_GLOB = "GUIDE_FOR_AUTHORS.*"
 CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)",
                         "Edit(/ledgers/RUN_LOG.csv)", "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
                         "Bash(rosctl ack-injection *)"]

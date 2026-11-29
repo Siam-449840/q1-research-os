@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_hardening import fake_fetch  # noqa: E402
-from test_journal_style import GUIDE, HAS_PANDOC, PROFILE  # noqa: E402
+from test_journal_style import GUIDE, HAS_PANDOC, PROFILE, REQ_CSV, REQ_GUIDE  # noqa: E402
 from test_rosctl import EXAMPLE, ProjectCase, quiet, rosctl  # noqa: E402
 
 PROSE = ("This sentence documents a concrete decision with its reason, data source and expected effect "
@@ -243,7 +243,8 @@ Searched: scanned all ten closest works and every logged run for null or failed 
                                                     "A2 random five-fold comparison arm.\n\n")
         self.write("protocol/PROTOCOL.md", body + "## 11. Deviations\n\nNone yet.\n")
         self.pre_review("protocol")
-        self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE)  # the journal's rules are fixed before writing (C72)
+        self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE + REQ_GUIDE)  # the journal's rules are fixed before writing (C72)
+        self.write("submission/REQUIREMENTS.csv", REQ_CSV)  # every rule quoted from the saved guide (C105)
         self.write("submission/JOURNAL_PROFILE.md", PROFILE.replace(" (CSL: elsevier-harvard)", ""))  # offline: no CSL fetch
 
     def s3_data(self):

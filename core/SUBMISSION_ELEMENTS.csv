@@ -1,0 +1,36 @@
+element,group,terms
+title,format,title;title of the article;article title
+running-title,format,running title;running head;short title
+abstract,format,abstract;summary
+keywords,format,keywords;key words
+highlights,format,highlights;research highlights;key points
+graphical-abstract,format,graphical abstract;visual abstract;toc graphic
+word-limit,format,word limit;word count;manuscript length;length of manuscript
+section-order,format,article structure;manuscript structure;structure of the manuscript;section headings
+reference-style,format,reference style;references;citation style;reference list
+reference-limit,format,maximum number of references;reference limit;number of references
+display-items,format,display items;number of figures;number of tables
+figures,format,figures;artwork;illustrations;figure preparation
+tables,format,tables;table preparation
+supplementary-material,format,supplementary material;supplementary information;supporting information;supplementary data
+title-page,format,title page
+line-numbers,format,line numbers;line numbering
+cover-letter,submission,cover letter;covering letter
+author-contributions,declaration,author contributions;credit author statement;contributor roles;authorship contributions;credit
+ai-disclosure,declaration,generative ai;artificial intelligence;ai-assisted technologies;use of ai;large language models
+data-availability,declaration,data availability;availability of data;data access statement;research data
+code-availability,declaration,code availability;software availability;availability of code
+competing-interests,declaration,competing interests;conflict of interest;conflicts of interest;declaration of interest;declaration of interests
+funding,declaration,funding;funding sources;financial support;role of the funding source
+ethics-approval,declaration,ethics approval;ethical approval;ethics statement;ethics committee;institutional review board
+informed-consent,declaration,informed consent;consent to participate;patient consent
+acknowledgements,declaration,acknowledgements;acknowledgments
+orcid,submission,orcid
+reporting-guideline,submission,reporting guidelines;reporting guideline;reporting checklist;equator
+preregistration,submission,preregistration;pre-registration;registered report;trial registration;study registration
+preprint-policy,submission,preprint;preprints;preprint policy
+open-access-fee,submission,article publishing charge;open access fee;article processing charge;apc
+suggested-reviewers,submission,suggested reviewers;potential reviewers;reviewer suggestions
+language-editing,submission,language editing;language services;english language
+units,format,units;si units;nomenclature
+peer-review-model,submission,peer review;double anonymized;single anonymized;double-blind;single-blind;open peer review

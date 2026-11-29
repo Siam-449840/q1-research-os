@@ -215,18 +215,49 @@ def check_journal_profile(root: Path) -> Report:
     """Journal requirements are fixed from the official guide before the manuscript is written. [C72]"""
     rep = Report("journal profile")
     text = require_file(root, rosjournal.PROFILE, rep, 80)
-    guides = [g for g in (root / "submission").glob(GUIDE_GLOB) if g.stat().st_size > 1000]
+    guides = rosreq.guide_files(root)
     if not text:
         return rep
     rep.extend(_wrap("journal profile", rosjournal.check_profile(text, read_text(root / "PROPOSAL.md"), bool(guides))))
-    readable = [g for g in guides if g.suffix.lower() in (".txt", ".html", ".htm", ".md")]
+    readable = rosreq.readable_texts(root, guides)
     if readable:
-        guide_text = re.sub(r"<[^>]+>", " ", "\n".join(read_text(g) for g in readable))
-        for msg in rosjournal.limits_missing_from_guide(text, guide_text):
+        for msg in rosjournal.limits_missing_from_guide(text, "\n".join(readable.values())):
             rep.block(msg)
     elif guides:
         rep.warn("the guide for authors is a PDF, so profile limits cannot be cross-checked; also save it as "
-                 "submission/GUIDE_FOR_AUTHORS.txt or .html [C72]")
+                 "submission/GUIDE_FOR_AUTHORS.txt or .html, or as pages under submission/guide/ [C72]")
+    rep.extend(check_journal_requirements(root))
+    return rep
+
+
+def check_journal_requirements(root: Path) -> Report:
+    """Every journal rule comes from a saved guide page: required, optional and prohibited rules are quoted
+    verbatim; not-applicable ones are quoted or verified absent from the guide and the exemplars. [C105]"""
+    rep = Report("journal requirements")
+    guides = rosreq.guide_files(root)
+    readable = rosreq.readable_texts(root, guides)
+    unreadable = [str(g.relative_to(root)) for g in guides if str(g.relative_to(root)) not in readable
+                  and not any(str(g.with_suffix(s).relative_to(root)) in readable for s in rosreq.READABLE)]
+    for msg in rosreq.check_requirements(read_csv(root / rosreq.REQUIREMENTS), readable, unreadable,
+                                         rosreq.exemplar_texts(root), rosreq.load_elements()):
+        rep.block(msg)
+    return rep
+
+
+def check_journal_declarations(root: Path) -> Report:
+    """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. [C108]"""
+    rep = Report("journal declarations")
+    text = "\n".join(read_text(p) for p in manuscript_files(root))
+    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements()):
+        rep.block(msg)
+    return rep
+
+
+def check_guideline_versions(root: Path, rel: str, text: str) -> Report:
+    """A reporting checklist never follows a superseded guideline version (core/GUIDELINES.csv). [C106]"""
+    rep = Report("guideline versions")
+    for msg in rosreq.superseded_named(text, rosreq.load_guidelines()):
+        rep.block(f"{rel} {msg}")
     return rep
 
 
@@ -504,6 +535,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_journal_conformance(root))
     rep.extend(check_presentation(root))
     rep.extend(check_ai_log(root))
+    rep.extend(check_journal_declarations(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
     return rep
@@ -523,6 +555,7 @@ def check_reporting_checklist(root: Path) -> Report:
         return rep
     if not GUIDELINE_RE.search(text):
         rep.block(f"{rel} must name the reporting guideline it follows (see .ros/domain/REPORTING.md) [C70]")
+    rep.extend(check_guideline_versions(root, rel, text))
     rows = [ln for ln in text.splitlines() if ln.strip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|\s*$", ln)]
     items = rows[1:]  # first table row is the header
     if len(items) < MIN_CHECKLIST_ITEMS:
@@ -706,10 +739,9 @@ def stage_submission(root: Path, state: dict) -> Report:
     journals = read_csv(root / "submission/JOURNAL_CHECK.csv")
     if not any(r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date") for r in journals):
         rep.block("JOURNAL_CHECK.csv needs a row with quartile_source, checked_date and owner_verified=yes")
-    guides = [g for g in (root / "submission").glob(GUIDE_GLOB) if g.stat().st_size > 1000]
-    if not guides:
-        rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) - "
-                  "never rely on remembered guidelines [E72]")
+    if not rosreq.guide_files(root):
+        rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) or "
+                  "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
     rep.extend(check_render_report(root))
     return rep
 

@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased: v3.0 phase P10 (journal requirement discovery, REQUIREMENTS.csv, GUIDELINES.csv)
+
+- **Discovery (C107).**
+  - `rosctl journal discover "<journal>" [--type article|review] [--years N]` takes the ISSN, publisher and
+    homepage from OpenAlex. It accepts only an exact name match; otherwise it lists the candidates and stops.
+  - It writes recent open-access exemplars of the article type to `submission/EXEMPLARS.csv`, with raw answers in
+    `submission/discovery_raw/`.
+  - Live check on 2026-11-29: Agricultural and Forest Meteorology gave ISSN-L 0168-1923, Elsevier BV and 25
+    exemplars. "Forest Meteorology" was refused with the candidate list.
+- **Saving pages (C107).** `rosctl journal save <url> --to guide|exemplar --name <name>` keeps a public page with
+  its URL, UTC time and SHA-256 in that folder's `SOURCES.csv`.
+  - A PDF also gets a pdftotext copy.
+  - Saved files are never overwritten.
+  - Non-http(s) and shadow-library URLs are refused.
+  - A 403 or login page is handed to the user's own browser.
+- **Multi-page guide (C105).** A journal's guide can be several pages under `submission/guide/` (author
+  guidelines, editorial policies, AI policy, artwork). The single `submission/GUIDE_FOR_AUTHORS.*` still works,
+  and the profile limits are cross-checked against every readable page.
+- **`submission/REQUIREMENTS.csv` (C105).** It has one rule per element of the new 35-element seed
+  `core/SUBMISSION_ELEMENTS.csv`, with columns `rule_id,element,status,source,quote,evidence,checked_by`.
+  - `required`, `optional` and `prohibited` rows need >= 3 words quoted verbatim from the saved guide page they
+    name. Whitespace, typographic quotes and dashes are normalised; the wording is not. Exemplars and unreadable
+    PDFs are refused as sources.
+  - A `not-applicable` row either quotes the guide's exclusion, or carries `absent_in_guide_and_exemplars`.
+  - That absence is verified against every guide page and >= 2 saved exemplars by heading, `Term:` label and
+    policy-phrase matching ("... are required", "provide ..."), not by substring. "This highlights the role
+    of ..." in prose is not a Highlights section.
+- **`core/GUIDELINES.csv` (C106).** Eight reporting guidelines, each verified at its primary source on
+  2026-11-29 with the quoted sentence and evidence URL: CONSORT 2025, SPIRIT 2025, PRISMA 2020, TRIPOD+AI, STROBE,
+  CHEERS 2022, STARD 2015 and ARRIVE 2.0.
+  - `bin/check_discipline_urls.py core/GUIDELINES.csv official_url` re-checks the URLs live: 7/7 resolved. It now
+    exits 1 when a URL fails.
+  - A reporting checklist naming a superseded version without the current one (CONSORT 2010, TRIPOD-2015,
+    PRISMA 2009, ...) is blocked.
+  - CARE was left out: its current version could not be confirmed at the primary source.
+- **Declarations (C108).** Each declaration the journal's REQUIREMENTS.csv marks `required` must be a manuscript
+  section, and a `prohibited` one must be absent. Author contributions may use only the 14 CRediT role names.
+- **Tests and mutants.** New `tests/test_journal_requirements.py` (20 tests). The e2e and journal-style fixtures
+  now carry a quoted REQUIREMENTS.csv. Mutation phase `p10` has 51 mutants.
+- **Error matrix.** E72 gains C105, C106 and C107; E73 gains C107; E68 gains C108. 136 errors, 137 controls.
+
 ## Unreleased: v3.0 phase P13 (proposal loop, approval lock, dataset discovery)
 
 - **Two tracks.** The owner chooses the track at `rosctl init --track A|B`. It is chained into STAGE_MANIFEST, and

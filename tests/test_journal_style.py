@@ -42,6 +42,21 @@ PROFILE = """# Journal profile
 GUIDE = ("Guide for authors. Research papers should not exceed 8000 words of main text. The abstract must not exceed "
          "250 words. Use the Harvard reference style. ") * 10
 
+
+
+def requirement_fixture(source="submission/GUIDE_FOR_AUTHORS.txt"):
+    """One guide sentence per seed element and a REQUIREMENTS.csv quoting each verbatim (declarations optional, so a
+    manuscript without every statement section still passes). [C105]"""
+    sentences, rows = [], [",".join(rosctl.rosreq.REQ_HEADER)]
+    for i, (element, (group, terms)) in enumerate(rosctl.rosreq.load_elements().items(), 1):
+        quote = f"Authors follow the journal rule on {terms[0]} number {i}."
+        sentences.append(quote)
+        rows.append(f'R{i},{element},{"optional" if group == "declaration" else "required"},{source},"{quote}",,agent')
+    return " ".join(sentences), "\n".join(rows) + "\n"
+
+
+REQ_GUIDE, REQ_CSV = requirement_fixture()
+
 CLEAN_SCIENCE = (
     "Yield was associated with cumulative rainfall (Spearman rho = 0.41, 95% CI 0.22 to 0.57) over 2001–2020. "
     "Plots were sampled at random and soil moisture was measured weekly. We used robust standard errors because "
@@ -54,7 +69,8 @@ class TestJournalProfile(ProjectCase):
         super().setUp()
         self.write("PROPOSAL.md", EXAMPLE.read_text())
         self.write("submission/JOURNAL_PROFILE.md", PROFILE)
-        self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE)
+        self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE + REQ_GUIDE)
+        self.write("submission/REQUIREMENTS.csv", REQ_CSV)
 
     def blockers(self):
         return " | ".join(rosctl.check_journal_profile(self.proj).blockers)
