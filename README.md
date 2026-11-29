@@ -404,7 +404,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 255 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 256 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing (`python3 tests/mutation/run.py`):
   310 mutants over the v1.5-v2.0 checks, each run against a clean worktree of the commit; a release needs every
   mutant killed, with no target skipped (a CI test keeps every target locatable).
@@ -541,7 +541,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        255 tests (incl. red-team; mutation/ holds the mutation harness)
+├── tests/        256 tests (incl. red-team; mutation/ holds the mutation harness)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

@@ -31,11 +31,14 @@ def git(*args: str, cwd: Path = REPO) -> str:
 
 
 def run_tests(wt: Path, tests, timeout: int) -> str:
-    argv = [sys.executable, "-W", "ignore", "-m", "unittest", "-f"] + (tests or ["discover", "-s", "tests"])
+    # -f (stop at the first failure) must follow "discover" when discovering, or unittest exits 2 (usage error)
+    argv = [sys.executable, "-W", "ignore", "-m", "unittest"] + (["-f", *tests] if tests else ["discover", "-f", "-s", "tests"])
     try:
         r = subprocess.run(argv, cwd=wt, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
         return "TIMEOUT"
+    if r.returncode not in (0, 1):  # 1 = a test failed; anything else means the tests did not run
+        return "ERROR"
     return "PASS" if r.returncode == 0 else "FAIL"
 
 
@@ -71,7 +74,7 @@ def run_phase(name: str, head: str, timeout: int, log) -> dict:
                     res = run_tests(wt, spec["tests"], timeout)
                 finally:
                     path.write_bytes(orig)
-                outcome = {"PASS": "SURVIVED", "FAIL": "KILLED", "TIMEOUT": "TIMEOUT"}[res]
+                outcome = {"PASS": "SURVIVED", "FAIL": "KILLED", "TIMEOUT": "TIMEOUT", "ERROR": "ERROR"}[res]
                 if git("status", "--porcelain", "--untracked-files=no", cwd=wt):
                     outcome = "ERROR"  # the mutant was not restored; later results would be meaningless
             counts[outcome] += 1

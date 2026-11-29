@@ -9,7 +9,9 @@
 - Survivors fixed: the export refusal test now requires the manuscript-gate reason (the final audit also refused,
   hiding a disabled gate); the originality audit is tested on overclaiming language; P9 dropped a duplicate
   `check_bib` (already inside `check_citations`); P7 gained Linux `/proc/meminfo` mutants.
-- Tests 252 -> 255.
+- Harness: unittest exit codes other than 1 (usage error, no tests) are ERROR, never a kill; `-f` follows
+  `discover` (it had made the whole-suite baseline exit 2, caught by the baseline check).
+- Tests 252 -> 256.
 
 ## Unreleased: v2.0 phase P9 (final acceptance)
 

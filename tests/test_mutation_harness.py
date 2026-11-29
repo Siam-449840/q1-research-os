@@ -40,6 +40,19 @@ class TestMutationHarness(unittest.TestCase):
             self.assertEqual(mutation_run.locate(root, None, "z = 3"), (root / "bin/rosb.py", None))
             self.assertEqual(mutation_run.locate(root, "bin/rosa.py", "x = 1"), (root / "bin/rosa.py", None))
 
+    def test_run_tests_tells_a_failing_test_from_tests_that_never_ran(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "tests").mkdir()
+            (root / "tests/test_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n")
+            self.assertEqual(mutation_run.run_tests(root, None, 60), "PASS")  # discover mode
+            self.assertEqual(mutation_run.run_tests(root, ["tests.test_ok"], 60), "PASS")  # module mode
+            (root / "tests/test_bad.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_b(self): self.fail()\n")
+            self.assertEqual(mutation_run.run_tests(root, None, 60), "FAIL")
+            self.assertEqual(mutation_run.run_tests(root, ["tests.test_bad"], 60), "FAIL")
+            self.assertEqual(mutation_run.run_tests(root, ["tests.test_missing_module"], 60), "FAIL")  # import error is a failure
+            self.assertEqual(mutation_run.run_tests(root, ["--no-such-option"], 60), "ERROR")  # usage error: nothing ran
+
 
 if __name__ == "__main__":
     unittest.main()
