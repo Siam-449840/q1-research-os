@@ -274,9 +274,15 @@ class TestSearchData(ProjectCase):
     def test_the_users_own_dataverse_installation_is_queried_when_configured(self):
         with mock.patch.dict("os.environ", {"ROS_DATAVERSE_URL": "https://dataverse.example.org"}):
             _, _, fetch = self.run_search(SEARCH_ROUTES, "--source", "dataverse")
-        self.assertTrue(fetch.calls[0][0].startswith("https://dataverse.example.org/api/search?q=rice%20yield"))
+        self.assertTrue(fetch.calls[0][0].startswith("https://dataverse.example.org/api/search?q=rice%20AND%20yield"))
         with self.assertRaises(ValueError):
             rosctl.rosconfig.validate("dataverse_url", "http://dataverse.example.org")
+
+
+    def test_every_word_must_match_so_an_absence_of_data_is_not_hidden_by_any_word_hits(self):
+        self.assertEqual(rosdata.all_terms("rice  yield plots"), "rice AND yield AND plots")
+        self.assertEqual(rosdata.all_terms('"rice yield" OR paddy'), '"rice yield" OR paddy')
+        self.assertEqual(rosdata.all_terms("rice"), "rice")
 
 
 class TestSourceVersion(AccessCase):

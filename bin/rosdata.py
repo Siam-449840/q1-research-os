@@ -7,6 +7,7 @@ landing page before `rosctl fetch`. A failed source is logged and the others sti
 from __future__ import annotations
 
 import json
+import re
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +32,17 @@ FALLBACK = """No candidate dataset was found. Before changing the study:
   - if no suitable public data exists, plan collection: set 'Data source: own' (or both) in PROPOSAL.md and write
     data/COLLECTION_PROTOCOL.md (what, where, when, sample size, ethics, ownership); record it as a suggestion
     (area dataset) in proposal/SUGGESTIONS.csv so the owner decides."""
+
+
+OPERATOR_RE = re.compile(r'\b(?:AND|OR|NOT)\b|["()]')
+
+
+def all_terms(query: str) -> str:
+    """Every word must match. Zenodo and Dataverse otherwise match ANY word (live check 2026-11-29: a nonsense query
+    containing 'term' returned 8,099 and 12,980 'hits'), which hides a real absence of data. Queries that already use
+    operators or quotes are sent as written."""
+    words = query.split()
+    return query if OPERATOR_RE.search(query) or len(words) < 2 else " AND ".join(words)
 
 
 def _datacite(query: str, base: str) -> str:
@@ -92,7 +104,7 @@ def search(root: Path, query: str, fetch: Fetch, sources: Optional[List[str]] = 
     log = []
     for name in sources or list(SOURCES):
         build, parse = SOURCES[name]
-        url = build(query, base)
+        url = build(all_terms(query), base)
         status, body = fetch(url, {"Accept": "application/json"})
         row = {"timestamp_utc": stamp, "source": name, "query": query, "hits": "", "raw_output": "", "outcome": "failed",
                "note": f"HTTP {status}" if status else "network error"}

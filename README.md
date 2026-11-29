@@ -408,9 +408,9 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 302 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 303 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing (`python3 tests/mutation/run.py`):
-  335 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
+  381 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
   mutant killed, with no target skipped (a CI test keeps every target locatable).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
@@ -545,7 +545,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        302 tests (incl. red-team; mutation/ holds the mutation harness)
+├── tests/        303 tests (incl. red-team; mutation/ holds the mutation harness)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

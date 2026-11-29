@@ -36,7 +36,7 @@
   - The literature playbook covers author-request drafts and an interlibrary-loan list for `human-handoff, pending`
     papers.
   - `FINAL_REPORT.md` lists a finding once when it reached the report through two checks.
-- New mutation set `p13`. Tests 278 -> 302.
+- New mutation set `p13` (46 mutants; 381 in total). Tests 278 -> 303.
 
 ## Unreleased: v3.0 phase P11 (legal full-text access ladder)
 
