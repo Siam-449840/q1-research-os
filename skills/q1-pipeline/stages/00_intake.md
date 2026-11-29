@@ -3,7 +3,20 @@
 **Goal:** make sure the brief is specific enough that 90 % autonomous work will go in the right direction.
 Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 outcome.
 
-## Steps
+## Track first
+
+`rosctl track show` says which track this project is on. The owner chose it at `rosctl init --track A|B`; only the
+owner can switch it (`rosctl track set`, in a real terminal), and a switch resets every pass and approval.
+
+- **Track A (no proposal yet):** intake checks only `proposal/BRIEF.md`. Interview the owner in short rounds (the
+  `q1-proposal` skill, Mode A) and help them fill the brief in their own words: topic, question idea, data idea,
+  setting, journal idea. Write no gap claims, references or DOIs now: they come from the literature stage, and you
+  draft PROPOSAL.md only after the literature approval. Then `rosctl gate intake`. Editing the brief later makes the
+  later stages stale (`rosctl change proposal/BRIEF.md --reason "..."`).
+- **Track B (the owner's proposal):** follow the steps below. A `proposal/BRIEF.md` in a Track B project blocks
+  intake, and so does a PROPOSAL.md Metadata line that names the other track.
+
+## Steps (Track B)
 
 1. Read `PROPOSAL.md` completely, then `.ros/domain/DOMAIN.md`.
 2. If the owner gave a Word, PDF or text proposal, run `rosctl import-proposal <file>` first and read

@@ -9,6 +9,7 @@
 - **Discipline / subfield:** Agriculture / Remote sensing and crop yield estimation (A3, with A1 and A2)
 - **Domain pack:** agriculture
 - **Research type:** computational, secondary data (satellite, reanalysis, official statistics)
+- **Proposal track:** B
 - **Method source:** agent
 - **Data source:** public
 - **Target journals (ranked):**

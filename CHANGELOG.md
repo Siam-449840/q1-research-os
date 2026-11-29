@@ -1,5 +1,50 @@
 # Changelog
 
+## Unreleased: v3.0 phase P13 (proposal loop, approval lock, dataset discovery)
+
+- **Two tracks.** The owner chooses the track at `rosctl init --track A|B`. It is chained into STAGE_MANIFEST, and
+  only the owner switches it (`rosctl track set`, TTY only; a switch resets every pass and approval) (C104).
+  - Intake blocks on any conflict: a hand-edited state, a PROPOSAL.md Metadata track that disagrees, or a brief in
+    a Track B project.
+  - Track A (no proposal yet): intake checks only `proposal/BRIEF.md`, so no gap claim is written before the
+    literature stage. The brief is the intake input, so editing it makes later stages stale.
+  - Track A, after the literature approval, the agent drafts PROPOSAL.md. Revisions before approval do not void the
+    understanding or literature approvals. Instead the draft must pass the full proposal lint, and every gap
+    citation must be a `[@citekey]` in refs.bib with a verbatim quote found in the saved source text (C102). The
+    SHA-256 lock applies at approval.
+  - Track B (your proposal): an independent second review writes `proposal/SUGGESTION_REPORT_rN.md` and
+    `proposal/SUGGESTIONS.csv`.
+    - The report has five sections: already studied, gap check, alternatives, dataset availability, and
+      counter-evidence outside the proposal's own references.
+    - The ledger columns are `id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`.
+- **Review-fatigue guard (C102).**
+  - Every BLOCKER and MAJOR row needs your own decision (accept, reject or modify) and a note.
+  - MINOR rows can be acknowledged in bulk at approval. A BLOCKER or MAJOR id slipped into the bulk list is ignored.
+  - No VERIFIED suggestion without a quote that is in the cited source.
+- **SHA-256 approval lock (C101).**
+  - `rosctl approve proposal` is human-only and comes after the literature approval. You type the first 12
+    characters of the PROPOSAL.md SHA-256.
+  - It binds PROPOSAL.md and SUGGESTIONS.csv, is chained into STAGE_MANIFEST, and logs the round in
+    `proposal/PROPOSAL_ROUNDS.csv`.
+  - One changed byte voids it: the round re-opens (`rosctl change` logs it; an edit made without it is logged at the
+    next approval). Protocol and every later gate stay blocked until you approve again.
+  - An approval or ledger row typed by hand is rejected. `rosctl proposal status` shows the state.
+- **Dataset discovery (C103).** `rosctl search-data` queries DataCite, Zenodo and a Dataverse installation (Harvard
+  by default, or yours via `rosctl config set dataverse_url`).
+  - Raw answers go to `data/search_raw/`, every source is logged in `ledgers/DATA_SEARCH_LOG.csv`, and candidates
+    with their licence go to `data/DATA_CANDIDATES.csv`.
+  - With no hits it prints a data-collection fallback. A Track B proposal that plans public data needs one
+    successful search before approval.
+- **P11 carry-overs.**
+  - Saved texts gain `VERSION: preprint | accepted | published | unknown`. A preprint-server host (arXiv, bioRxiv,
+    medRxiv, ChemRxiv, SSRN, OSF) is a fact; a registry term is marked `source-reported`. Only a preprint-host copy
+    triggers the new "check the published version" warning, so a publisher PDF that OpenAlex mislabels is not
+    flagged.
+  - The literature playbook covers author-request drafts and an interlibrary-loan list for `human-handoff, pending`
+    papers.
+  - `FINAL_REPORT.md` lists a finding once when it reached the report through two checks.
+- New mutation set `p13` (70 mutants; 405 in total). Tests 278 -> 309. Control C104.
+
 ## Unreleased: v3.0 phase P11 (legal full-text access ladder)
 
 - `rosctl fetch-text` (C100) climbs a legal ladder before falling back to the abstract:

@@ -24,6 +24,8 @@ from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- chec
 from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
+import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
+from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 # --------------------------------------------------------------------------- stage checks
 
 def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
@@ -38,11 +40,19 @@ def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
 
 
 def stage_intake(root: Path, state: dict) -> Report:
+    if rosloop.project_track(state) == "A":  # the draft proposal is checked at `rosctl approve proposal` [C102]
+        rep = rosloop.check_brief(root)
+        rep.extend(check_claude_settings(root))
+        for p in rosloop.track_problems(root, state, read_manifest(root)[0]):
+            rep.block(p)
+        return rep
     rep = lint_proposal(root / "PROPOSAL.md")
     rep.extend(_wrap("neutral questions", rosqa.check_neutral_questions(read_text(root / "PROPOSAL.md"))))
     rep.extend(check_claude_settings(root))
     if proposal_paths(read_text(root / "PROPOSAL.md"))[0] == "own":
         require_file(root, OWNER_METHOD, rep, MIN_OWNER_METHOD_WORDS)  # an intake input: edits make approvals stale [C84]
+    for p in rosloop.track_problems(root, state, read_manifest(root)[0]):
+        rep.block(p)
     return rep
 
 
@@ -136,7 +146,8 @@ def stage_literature(root: Path, state: dict) -> Report:
             rep.block(f"CLOSEST_WORK '{r.get('citekey')}' not in refs/refs.bib")
         if r.get("overlap_with_us") == "direct":
             rep.warn(f"DIRECT overlap with {r.get('citekey')} - owner must judge before approving literature")
-    rep.extend(check_gap_grounded(root))
+    if rosloop.project_track(state) != "A":  # Track A drafts the proposal after this stage: checked at approval
+        rep.extend(check_gap_grounded(root))
     rep.extend(check_weak_pack(FRAMEWORK_ROOT, root, state))
     rep.extend(check_gap_hunt(root, "literature"))
     verdict = require_file(root, "literature/NOVELTY_VERDICT.md", rep, MIN_VERDICT_WORDS)
@@ -194,6 +205,7 @@ def stage_protocol(root: Path, state: dict) -> Report:
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
     if proposal_paths(read_text(root / "PROPOSAL.md"))[0] == "own" and OWNER_METHOD not in core:
         rep.block(f"Method source is own: the frozen protocol must implement and cite {OWNER_METHOD} [C84]")
+    rep.extend(rosloop.check_proposal_lock(root, state, read_manifest(root)[0]))
     rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
     return rep
@@ -758,13 +770,16 @@ SKIPPED_INPUT_NAMES = OS_METADATA_FILES | {".gitkeep"}
 RULE_FILES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", ".ros/core/CONTROLS.csv", ".ros/core/STAGES.csv"]
 
 
-def stages_reading(rel: str) -> List[str]:
-    """Stages whose registered inputs include `rel`. Patterns are fnmatch globs, so `*` also crosses folders."""
+def stages_reading(rel: str, excluded: Optional[set] = None) -> List[str]:
+    """Stages whose registered inputs include `rel`. Patterns are fnmatch globs, so `*` also crosses folders.
+    `excluded`: inputs that do not count for the project's proposal track (rosloop.excluded_inputs)."""
+    if rel in (excluded or set()):
+        return []
     return [st for st in STAGES if any(fnmatch.fnmatchcase(rel, p) for p in STAGE_INPUTS[st])]
 
 
 def stage_input_files(root: Path, stage: str) -> List[str]:
-    out = set()
+    out, excluded = set(), rosloop.excluded_inputs(root)
     for pattern in STAGE_INPUTS[stage]:
         literal = re.split(r"[*?\[]", pattern)[0]
         if literal == pattern:
@@ -777,7 +792,7 @@ def stage_input_files(root: Path, stage: str) -> List[str]:
             if (p.is_file() and p.name not in SKIPPED_INPUT_NAMES and "__pycache__" not in p.parts
                     and fnmatch.fnmatchcase(rel, pattern)):
                 out.add(rel)
-    return sorted(out)
+    return sorted(out - excluded)
 
 
 def approval_window(stage: str) -> List[str]:

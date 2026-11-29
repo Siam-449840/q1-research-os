@@ -1,5 +1,7 @@
 # protocol: Protocol and pre-registration freeze
 
+Before anything else: `rosctl proposal status` must report a valid approval. The protocol gate blocks while PROPOSAL.md (or proposal/SUGGESTIONS.csv) differs by even one byte from what the owner approved with `rosctl approve proposal` [C101].
+
 **Goal:** fix the confirmatory analysis BEFORE seeing results, so findings cannot be p-hacked or
 HARKed (hypothesising after results are known). Reviewers trust pre-specified analyses.
 

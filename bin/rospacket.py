@@ -208,6 +208,21 @@ def open_gap_items(root: Path) -> List[str]:
             for line in read_text(f).splitlines() if OPEN_GAP_RE.search(line)]
 
 
+FINDING_PREFIX_RE = re.compile(r"^(?:\[[^\]]+\]\s*)+")
+
+
+def dedupe_findings(lines: List[str]) -> List[str]:
+    """First occurrence of each finding. The gate and the final audit reach the same check through different reports,
+    so one finding can differ only in its leading '[report]' tags."""
+    seen, out = set(), []
+    for line in lines:
+        key = FINDING_PREFIX_RE.sub("", line)
+        if key not in seen:
+            seen.add(key)
+            out.append(line)
+    return out
+
+
 def final_report_text(root: Path, state: dict, current: str, stale: List[str]) -> Tuple[str, int]:
     """Passed / failed / unverified / human action, from the gates, the final audit and the evidence chain. [C99]"""
     upto = STAGES[-1] if current == "DONE" else current
@@ -241,7 +256,7 @@ def final_report_text(root: Path, state: dict, current: str, stale: List[str]) -
     else:
         passed.append(f"evidence chain: intact ({len(entries)} manifest entries; `rosctl verify` for details)")
     warnings = gate.warnings + [w for _, rep in audit for w in rep.warnings] + render.warnings
-    unverified += list(dict.fromkeys(warnings))
+    unverified += dedupe_findings(warnings)
     unverified += [f"open gap-hunt item: {g}" for g in open_gap_items(root)]
     human += [f"checklist override (your decision, keep it justified): {o}" for o in override_lines(root)]
     human.append("submit the paper yourself after your institution's similarity check; the framework never submits")

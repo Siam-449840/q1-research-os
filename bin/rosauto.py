@@ -267,7 +267,7 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
         raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}")
     out = root / "literature/text" / f"{key}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\n\n{abstract}\n", encoding="utf-8")
+    out.write_text(f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n", encoding="utf-8")
     return "abstract-only"
 
 

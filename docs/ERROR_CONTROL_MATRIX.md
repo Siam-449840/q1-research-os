@@ -13,21 +13,21 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 1 | Literature | Fully fabricated reference | C01, C07, C62 | fail-closed gate | low |
 | 2 | Literature | Chimera citation (real DOI, other paper) | C02, C03 | fail-closed gate | low |
 | 3 | Literature | Wrong metadata (year, authors, volume, pages) | C03 | fail-closed gate | medium |
-| 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63 | fail-closed gate + human gate | high |
+| 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63, C102 | fail-closed gate + human gate | high |
 | 5 | Literature | Overstating a paper's findings | C11, H11 | fail-closed gate + human gate | high |
 | 6 | Literature | Retracted paper used as valid source | C04 | fail-closed gate | medium |
 | 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69, C100 | fail-closed gate + human gate | medium |
 | 8 | Literature | Pretending to have read the PDF | C08 | fail-closed gate | low |
 | 9 | Literature | Misreading PDF tables/figures | C39, H10 | fail-closed gate + human gate | medium |
-| 10 | Literature | Fabricated quotations and page numbers | C08, C63 | fail-closed gate | low |
+| 10 | Literature | Fabricated quotations and page numbers | C08, C63, C102 | fail-closed gate | low |
 | 11 | Literature | Secondary citation presented as primary | H05, H10 | mandatory human gate | medium |
 | 12 | Literature | False consensus | C09 | fail-closed gate | medium |
 | 13 | Literature | Outdated information presented as current | C16, H02, C87 | fail-closed gate + human gate | medium |
-| 14 | Literature | Preprint presented as peer-reviewed | C05 | fail-closed gate | low |
+| 14 | Literature | Preprint presented as peer-reviewed | C05, C100 | fail-closed gate | low |
 | 15 | Literature | One-sided literature (English/western/open access only) | C18, H03 | fail-closed gate + human gate | medium |
 | 16 | Literature | Broken DOIs and URLs | C01, C06, C87 | fail-closed gate | low |
-| 17 | Novelty | 'No previous research' claims | C10, C17, C20, H02 | fail-closed gate + human gate | medium |
-| 18 | Novelty | False research gap | C17, C20, H02, C67, C68, C85 | fail-closed gate + human gate | medium |
+| 17 | Novelty | 'No previous research' claims | C10, C17, C20, H02, C102, C104 | fail-closed gate + human gate | medium |
+| 18 | Novelty | False research gap | C17, C20, H02, C67, C68, C85, C101, C102, C104 | fail-closed gate + human gate | medium |
 | 19 | Novelty | Old method under a new name | C16, H02, C68 | fail-closed gate + human gate | high |
 | 20 | Novelty | Overstated importance and feasibility | C15, H04, C67, C85 | fail-closed gate + human gate | medium |
 | 21 | Novelty | Sycophancy | C22, H04, C68 | fail-closed gate + human gate | high |
@@ -41,7 +41,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 29 | Design | Fabricated local facts | C39, H08 | fail-closed gate + human gate | medium |
 | 30 | Design | Assuming equipment/software availability | H04, C98 | mandatory human gate | medium |
 | 31 | Dataset | Fabricating data | C31, C30, C25, C64, C78 | fail-closed gate | low |
-| 32 | Dataset | Non-existent dataset | C25, C26, C77 | fail-closed gate | low |
+| 32 | Dataset | Non-existent dataset | C25, C26, C77, C103 | fail-closed gate | low |
 | 33 | Dataset | Misread units or codebook | C27 | fail-closed gate | medium |
 | 34 | Dataset | Silent data cleaning | C58, H13 | fail-closed gate + human gate | medium |
 | 35 | Dataset | Data leakage | C36, C24 | fail-closed gate | medium |
@@ -142,7 +142,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
 | 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81 | fail-closed gate + human gate | high |
-| 133 | Human | Automation bias | C56, H10, C95, C97 | fail-closed gate + human gate | medium |
+| 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104 | fail-closed gate + human gate | medium |
 | 134 | Human | Blind trust in checking tools | H26, C97 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
 | 136 | Human | Loss of own expertise | H21, H28, C81, H29 | fail-closed gate + human gate | high |
@@ -279,4 +279,8 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | H26 | human | submission | `rosctl approve submission` | Automated checker outputs were reviewed for false positives/negatives instead of being trusted blindly. |
 | H28 | human | submission | `rosctl approve submission` | I revised every section in my own words, can explain every sentence and number without the AI, and the generative-AI declaration states accurately what the AI did. |
 | C99 | auto | submission | `final_audit` | Final acceptance: before the final Word file, `rosctl export-docx` (without --draft) needs a clean final audit of methodology (every pre-registered analysis executed, leakage-free splits, code), statistics (recomputed tests and independent re-computation), ethics (licence and ethics of every dataset, participant ethics in primary-data mode, AI-use disclosure), originality (registry-verified references, citations with evidence, no overclaiming) and the reviewer panel. `rosctl report` writes submission/FINAL_REPORT.md with passed, failed, unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and human-action items (pending or outdated approvals, every checklist override, submitting personally); exit 1 while anything fails. |
-| C100 | auto | literature | `cmd_fetch_text` | Legal full-text ladder: `rosctl fetch-text` tries the local PDF, the local Zotero library, OpenAlex open-access locations, Semantic Scholar, Europe PMC full text, Unpaywall and CORE (the last two only with a user-configured email or key) before falling back to the abstract; shadow libraries are refused by host; every attempt is logged in literature/ACCESS_LOG.csv with emails and keys redacted; a short extraction is kept as partial, never as full text |
+| C100 | auto | literature | `cmd_fetch_text` | Legal full-text ladder: `rosctl fetch-text` tries the local PDF, the local Zotero library, OpenAlex open-access locations, Semantic Scholar, Europe PMC full text, Unpaywall and CORE (the last two only with a user-configured email or key) before falling back to the abstract; shadow libraries are refused by host; every attempt is logged in literature/ACCESS_LOG.csv with emails and keys redacted; a short extraction is kept as partial, never as full text; the saved text records VERSION: preprint | accepted | published | unknown, where a preprint server host (arXiv, bioRxiv, medRxiv, ChemRxiv, SSRN, OSF) is a fact and a registry term is marked source-reported, and a quote read from a preprint-host copy of a work not registered as a preprint is warned |
+| C101 | auto | protocol | `check_proposal_lock` | Proposal approval lock: `rosctl approve proposal` (typed by the owner after the literature approval, confirming the first 12 characters of the SHA-256) binds the SHA-256 of PROPOSAL.md and of proposal/SUGGESTIONS.csv and is chained into STAGE_MANIFEST; every round is a row of proposal/PROPOSAL_ROUNDS.csv. One changed byte voids the approval and re-opens the round (`rosctl change` logs it); protocol and every later gate block until the owner approves again; an approval or ledger row typed by hand is rejected |
+| C102 | auto | protocol | `proposal_findings` | Proposal tracks and suggestion ledger: PROPOSAL.md declares 'Proposal track: A | B'. Track A (agent draft after the literature stage): every citation in the gap section carries a verbatim quote found in the saved source text. Track B (the researcher's proposal): proposal/SUGGESTION_REPORT_rN.md from an independent second review has the sections already-studied, gap check, alternatives, dataset availability and counter-evidence citing at least one work outside the proposal's references (or 'none found'); proposal/SUGGESTIONS.csv rows have a valid severity (BLOCKER|MAJOR|MINOR), area and label, no VERIFIED row without a quote found in the cited source, an individual owner decision and note on every BLOCKER and MAJOR row, and MINOR rows decided or acknowledged in bulk at approval |
+| C103 | auto | protocol | `cmd_search_data` | Dataset discovery: `rosctl search-data` queries (every word must match unless the query uses operators or quotes) DataCite, Zenodo and a Dataverse installation (Harvard by default, the user's own via `dataverse_url`), keeps every raw answer under data/search_raw/, logs every source in ledgers/DATA_SEARCH_LOG.csv (a failed source is logged and the others still run) and lists candidates with their licence in data/DATA_CANDIDATES.csv; no hits prints the data-collection fallback. A Track B proposal planning public data needs at least one successful search before approval |
+| C104 | auto | intake | `track_problems` | Proposal track integrity and the Track A path: the track is chosen once (`rosctl init --track A|B`, or the owner's TTY-only `rosctl track set`, which resets every pass and approval) and chained into STAGE_MANIFEST; a hand-edited state, a PROPOSAL.md Metadata track that disagrees, or a proposal/BRIEF.md in a Track B project blocks intake. Track A passes intake on proposal/BRIEF.md alone (no gap claims before the literature stage); its intake input is the brief, so editing the brief makes later stages stale, while the drafted PROPOSAL.md is not an intake input and is checked instead by the full proposal lint, the gap-quote and refs.bib checks and the SHA-256 lock at `rosctl approve proposal` |

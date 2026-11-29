@@ -118,13 +118,25 @@ def cmd_init(args: argparse.Namespace) -> int:
     for skills_dir in (".claude/skills", ".agents/skills", ".agent/skills"):
         shutil.copytree(FRAMEWORK_ROOT / "skills", target / skills_dir, dirs_exist_ok=True)
         copy_extra_skills(args.extra_skills, target / skills_dir)
-    save_state(target, {"version": STATE_VERSION, "framework_version": VERSION, "domain": args.domain,
-                        "modes": modes, "created": now_utc(), "passed": {}, "approvals": {}})
+    state = {"version": STATE_VERSION, "framework_version": VERSION, "domain": args.domain,
+             "modes": modes, "created": now_utc(), "passed": {}, "approvals": {}}
+    if args.track:
+        state["track"] = args.track
+    save_state(target, state)
     if not git(["rev-parse", "--git-dir"], target):
         git(["init", "-q"], target)
-    print(f"Created project at {target} (domain: {args.domain}; modes: {', '.join(modes)}).")
+    if args.track:
+        append_manifest(target, rosloop.TRACK_EVENT, "intake", track=args.track, reason="chosen at rosctl init")
+    if args.track == "A":
+        (target / rosloop.BRIEF).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE, target / rosloop.BRIEF)
+    print(f"Created project at {target} (domain: {args.domain}; modes: {', '.join(modes)}; "
+          f"proposal track: {args.track or 'not chosen'}).")
     print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, {'domain': args.domain})]}")
-    print("Next: write PROPOSAL.md (see docs/PROPOSAL_GUIDE.md), then `rosctl lint-proposal`.")
+    print({"A": f"Next: fill {rosloop.BRIEF}, then `rosctl gate intake`; the literature stage comes before the proposal.",
+           "B": "Next: write PROPOSAL.md (see docs/PROPOSAL_GUIDE.md), then `rosctl lint-proposal`."}.get(
+        args.track, "Next: choose the proposal track (owner: `rosctl track set A|B --reason \"...\"`): A = no proposal "
+                    "yet, B = you have one."))
     return 0
 
 
@@ -357,6 +369,11 @@ def cmd_change(args: argparse.Namespace) -> int:
     if problems:
         print(f"error: {problems[0]}. Restore it from git first.")
         return 1
+    reopened = rosloop.reopen_if_changed(root, state, f"rosctl change: {reason}")
+    if reopened:
+        save_state(root, state)
+        print(f"Proposal approval voided: round {reopened} is open (logged in {rosloop.ROUNDS}); the owner re-runs "
+              f"`rosctl approve proposal` before protocol.")
     cache: Dict[str, str] = {}
     changed = {project_path(root, p) for p in args.paths}
     for st, rec in state.get("passed", {}).items():
@@ -365,7 +382,8 @@ def cmd_change(args: argparse.Namespace) -> int:
         entry = approval_entry(entries, st, appr)
         changed.update(changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))
                        if entry else [])
-    affected = sorted({st for rel in changed for st in stages_reading(rel)}, key=STAGES.index)
+    excluded = rosloop.excluded_inputs(root)
+    affected = sorted({st for rel in changed for st in stages_reading(rel, excluded)}, key=STAGES.index)
     if not affected:
         print("No registered stage input changed" + (f" ({', '.join(sorted(changed))} is read by no stage)" if changed
                                                        else "") + "; nothing to reset.")
@@ -448,6 +466,8 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_approve(args: argparse.Namespace) -> int:
+    if args.stage.strip().lower() == "proposal":
+        return approve_proposal(args)
     root = find_root(Path.cwd())
     state = load_state(root)
     stage = stage_id(args.stage)
@@ -486,6 +506,63 @@ def cmd_approve(args: argparse.Namespace) -> int:
     record_approval(root, state, stage, args.note or "", checklist, spots)
     print(f"{stage} approved. Now run `rosctl gate {stage}`.")
     return 0
+
+
+def approve_proposal(args: argparse.Namespace) -> int:
+    """Owner approval of PROPOSAL.md, bound to its SHA-256 and to SUGGESTIONS.csv; logged as a round. [C101, C102]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+    if refusal:
+        print(f"REFUSED: {refusal}")
+        print("AI agents: STOP here, summarise the suggestion report, and ask the owner to run this command.")
+        return 3
+    if "literature" not in state.get("approvals", {}):
+        print("Cannot approve the proposal before the literature stage is approved: the suggestions rest on it.")
+        return 1
+    rep, pending = rosloop.proposal_findings(root, state, read_manifest(root)[0])
+    rep.print()
+    if not rep.ok:
+        print("Cannot approve: fix the blockers (`rosctl proposal status`).")
+        return 1
+    if state.get("proposal_approval") and not rosloop.approval_problems(root, state, read_manifest(root)[0]):
+        print("PROPOSAL.md is already approved and unchanged; nothing to do.")
+        return 0
+    if pending:
+        print(f"{len(pending)} MINOR suggestion(s) have no decision: {', '.join(pending[:10])}"
+              + (" ..." if len(pending) > 10 else ""))
+        if input("Type 'ack' to acknowledge them all as read (BLOCKER/MAJOR rows are never bulk-acknowledged): "
+                 ).strip().lower() != "ack":
+            print("Not approved: decide or acknowledge the MINOR rows. Nothing was recorded.")
+            return 1
+    sha = rosloop.lock_shas(root)[0]
+    track = rosloop.project_track(state)
+    print(f"Proposal track {track}: {rosloop.TRACKS.get(track, '?')}.")
+    phrase = f"I APPROVE proposal {sha[:12]}"
+    print(f"PROPOSAL.md sha256 {sha}. One changed byte after this voids the approval and re-opens the round.")
+    if input(f"You are the accountable researcher. Type exactly '{phrase}': ").strip() != phrase:
+        print(f"Not approved: the confirmation must be the exact sentence '{phrase}'. Nothing was recorded.")
+        return 1
+    rnd = record_proposal_approval(root, state, args.note or "", pending)
+    print(f"Proposal approved (round {rnd}); logged in {rosloop.ROUNDS}. Protocol may start: `rosctl gate protocol`.")
+    return 0
+
+
+def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List[str]) -> int:
+    """Acknowledge MINOR rows, log the round, and chain the approval into STAGE_MANIFEST. Returns the round."""
+    rnd = rosloop.next_round(root)
+    if minor_ids:
+        rosloop.acknowledge_minor(root, minor_ids, rnd)
+    proposal, suggestions = rosloop.lock_shas(root)
+    report = rosloop.latest_report(root)
+    report_rel = str(report.relative_to(root)) if report else ""
+    h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
+                        round=rnd, report=report_rel, minor_acknowledged=minor_ids)
+    rosloop.append_round(root, rnd, "approve", note, report_rel)
+    state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
+                                  "suggestions_sha256": suggestions, "note": note, "manifest": h}
+    save_state(root, state)
+    return rnd
 
 
 def process_ancestry(limit: int = 15) -> List[str]:
@@ -704,6 +781,10 @@ def cmd_verify_deps(args: argparse.Namespace) -> int:
 
 
 NEXT_HINTS = [
+    ("rosctl search-data", "rosctl search-data \"<dataset query>\"   (no suitable data: plan collection, see the fallback it prints)"),
+    ("rosctl approve proposal", "OWNER, in your own terminal: rosctl approve proposal   (after deciding every BLOCKER/MAJOR row)"),
+    ("[suggestion", "write or fix proposal/SUGGESTION_REPORT_rN.md and proposal/SUGGESTIONS.csv (stage playbook 02_literature.md)"),
+    ("[proposal track A]", "quote the source next to every [@citekey] in the gap section (\"verbatim text\")"),
     ("[proposal]", "edit PROPOSAL.md (docs/PROPOSAL_GUIDE.md) or ask the agent: 'use the q1-proposal skill'; then rosctl lint-proposal"),
     ("[neutral questions]", "rephrase the research question neutrally in PROPOSAL.md"),
     ("run `rosctl verify-refs`", "rosctl verify-refs"),
@@ -791,6 +872,65 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     print(f"  every attempt: {rosaccess.ACCESS_LOG}")
     record_outputs(root, ["rosctl", "fetch-text", *args.keys], before, started_ns)  # a hand-written text cannot pass [E8]
     return rc
+
+
+def cmd_track(args: argparse.Namespace) -> int:
+    """Show the proposal track, or let the owner set or switch it. A switch changes what intake checks, so every pass,
+    approval and the proposal approval are reset and the switch is chained into STAGE_MANIFEST. [C102]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    if args.action == "show":
+        track = rosloop.project_track(state)
+        print(f"Proposal track: {track or 'not chosen'}" + (f" ({rosloop.TRACKS[track]})" if track else ""))
+        for p in rosloop.track_problems(root, state, read_manifest(root)[0]):
+            print(f"  [BLOCKER] {p}")
+        return 0
+    if args.track not in rosloop.TRACKS or words(args.reason) < 3:
+        print("error: `rosctl track set A|B --reason \"<why, >= 3 words>\"`")
+        return 2
+    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+    if refusal:
+        print(f"REFUSED: {refusal}")
+        print("AI agents: STOP; the proposal track is the owner's decision.")
+        return 3
+    old = rosloop.project_track(state)
+    reset = sorted(set(state.get("passed", {})) | set(state.get("approvals", {})), key=STAGES.index)
+    state["passed"], state["approvals"], state["track"] = {}, {}, args.track
+    state.pop("proposal_approval", None)
+    append_manifest(root, rosloop.TRACK_EVENT, "intake", track=args.track, previous=old, reason=args.reason,
+                    reset=reset)
+    save_state(root, state)
+    print(f"Proposal track {old or 'none'} -> {args.track}. Reset: {', '.join(reset) or 'nothing'}. Next: `rosctl gate intake`.")
+    return 0
+
+
+def cmd_search_data(args: argparse.Namespace) -> int:
+    """Dataset discovery over DataCite, Zenodo and Dataverse; raw answers kept, every source logged. [C103]"""
+    root = find_root(Path.cwd())
+    try:
+        log = rosdata.search(root, args.query, rosrefs.http_fetch, args.source or None)
+    except (RuntimeError, ValueError) as exc:
+        print(f"SEARCH-DATA FAILED: {exc}")
+        return 1
+    for row in log:
+        print(f"  {row['source']:<10} {row['outcome']:<7} {row['hits'] or '-':>7} hits  {row['raw_output'] or row['note']}")
+    ok = [r for r in log if r["outcome"] == "ok"]
+    print(f"  candidates: {rosdata.CANDIDATES}; log: {rosdata.SEARCH_LOG}. A candidate is a lead: read its licence and "
+          f"access terms on the landing page before `rosctl fetch`.")
+    if ok and not any(int(r["hits"] or 0) for r in ok):
+        print(rosdata.FALLBACK)
+    return 0 if ok else 1
+
+
+def cmd_proposal(args: argparse.Namespace) -> int:
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    entries = read_manifest(root)[0]
+    for line in rosloop.status_lines(root, state, entries):
+        print(line)
+    rep = rosloop.check_proposal_lock(root, state, entries)
+    rep.print()
+    return 0 if rep.ok else 1
 
 
 def cmd_config(args: argparse.Namespace) -> int:
@@ -1280,6 +1420,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--domain", default="_template", help="domain pack (e.g. agriculture)")
     s.add_argument("--mode", default="quantitative",
                    help="research mode(s), comma-separated: quantitative (default), primary-data")
+    s.add_argument("--track", choices=["A", "B"], default="",
+                   help="proposal track: A = no proposal yet (start from proposal/BRIEF.md; the literature stage comes "
+                        "first), B = you have a proposal (an independent review suggests changes)")
     s.add_argument("--extra-skills", default=os.environ.get("ROS_EXTRA_SKILLS", ""),
                    help="folder of extra skills to install (default: $ROS_EXTRA_SKILLS; set by install.sh --with-extras)")
     s.set_defaults(fn=cmd_init)
@@ -1293,7 +1436,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("gate", help="run the gate for a stage (default: current)")
     s.add_argument("stage", nargs="?")
     s.set_defaults(fn=cmd_gate)
-    s = sub.add_parser("approve", help="HUMAN ONLY: approve understanding/literature/protocol/review/submission")
+    s = sub.add_parser("approve", help="HUMAN ONLY: approve understanding/literature/proposal/protocol/review/submission")
     s.add_argument("stage")
     s.add_argument("--note", default="")
     s.set_defaults(fn=cmd_approve)
@@ -1324,6 +1467,20 @@ def build_parser() -> argparse.ArgumentParser:
                                           "honest ACCESS header and log every attempt (network)")
     s.add_argument("keys", nargs="+")
     s.set_defaults(fn=cmd_fetch_text)
+    s = sub.add_parser("search-data", help="find candidate datasets in DataCite, Zenodo and Dataverse; keep raw "
+                                           "answers and log them (network)")
+    s.add_argument("query")
+    s.add_argument("--source", action="append", choices=sorted(rosdata.SOURCES), help="repeatable; default all three")
+    s.set_defaults(fn=cmd_search_data)
+    s = sub.add_parser("track", help="proposal track: show it, or (owner only) set or switch A|B; a switch resets every "
+                                     "pass and approval")
+    s.add_argument("action", choices=["show", "set"])
+    s.add_argument("track", nargs="?", default="")
+    s.add_argument("--reason", default="")
+    s.set_defaults(fn=cmd_track)
+    s = sub.add_parser("proposal", help="proposal loop: track, suggestions, rounds and the SHA-256 approval lock")
+    s.add_argument("action", choices=["status"])
+    s.set_defaults(fn=cmd_proposal)
     s = sub.add_parser("config", help="per-user settings outside any project: Unpaywall email, API keys, Zotero folder")
     s.add_argument("action", choices=["show", "set", "unset"])
     s.add_argument("key", nargs="?", default="")

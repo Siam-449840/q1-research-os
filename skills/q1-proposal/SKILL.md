@@ -46,6 +46,18 @@ Then fill `PROPOSAL.md` section by section from the answers, marking anything yo
      did not do? A proposal that cites nothing produces a paper positioned against nothing.
 3. Present edits as a numbered list (old → new). Apply only those the owner accepts.
 
+## Tracks and the approval loop (v3.0 P13)
+
+- The track is the owner's choice, made at `rosctl init --track A|B` (`rosctl track show`); never switch it yourself.
+  Track A: Mode A fills `proposal/BRIEF.md` first; after the literature approval you draft PROPOSAL.md with
+  `Proposal track: A`, every gap citation a `[@citekey]` with a verbatim quote. Track B: the owner's proposal; an
+  independent second review writes `proposal/SUGGESTION_REPORT_rN.md` and `proposal/SUGGESTIONS.csv` (see the
+  literature stage playbook). The Metadata line must match the project's track.
+- Never change PROPOSAL.md on your own after a suggestion round: present the suggestions, and the owner decides
+  every BLOCKER and MAJOR row with a note.
+- The owner's `rosctl approve proposal` binds the exact bytes of PROPOSAL.md. Any later edit voids it and needs
+  `rosctl change PROPOSAL.md --reason "..."` and a new approval.
+
 ## Contribution sharpening patterns
 
 | Weak | Stronger |

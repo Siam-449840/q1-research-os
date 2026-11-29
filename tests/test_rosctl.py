@@ -32,6 +32,8 @@ def quiet(fn, *args):
 class ProjectCase(unittest.TestCase):
     """Creates a fresh project in a temp dir and chdirs into it."""
 
+    TRACK = "B"  # proposal track the project is created with (`rosctl init --track`)
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         # never read the developer's own ~/.config/q1-research-os or credential env vars
@@ -41,7 +43,7 @@ class ProjectCase(unittest.TestCase):
         self.addCleanup(self.env.stop)
         self.old_cwd = os.getcwd()
         self.proj = Path(self.tmp.name) / "paper"
-        code, out = quiet(rosctl.main, ["init", str(self.proj), "--domain", "agriculture"])
+        code, out = quiet(rosctl.main, ["init", str(self.proj), "--domain", "agriculture", "--track", self.TRACK])
         self.assertEqual(code, 0, out)
         os.chdir(self.proj)
 

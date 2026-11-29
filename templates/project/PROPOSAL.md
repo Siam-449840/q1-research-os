@@ -15,9 +15,15 @@ HOW TO USE THIS FILE
 - **Discipline / subfield:** <e.g. Agriculture / Remote sensing of crop yield>
 - **Domain pack:** <agriculture | software-engineering | _template | your-pack>
 - **Research type:** <computational / secondary-data / modelling / meta-analysis / ...>
+- **Proposal track:** <A | B>
 - **Method source:** <agent | own>
 - **Data source:** <public | own | both>
-  <!-- Method source own = you already have a method: write it in protocol/OWNER_METHOD.md (>= 150 words). The agent
+  <!-- Proposal track: the one chosen at `rosctl init --track` (`rosctl track show`). A = you have no proposal yet: you
+  fill proposal/BRIEF.md, the literature stage runs first and the agent then drafts this file; every citation in its
+  gap section is a [@citekey] with a verbatim quote. Track B = this is your proposal: an independent second
+  literature review writes proposal/SUGGESTION_REPORT_rN.md and proposal/SUGGESTIONS.csv, you decide every BLOCKER
+  and MAJOR row, and `rosctl approve proposal` binds this file's SHA-256 before protocol can start.
+  Method source own = you already have a method: write it in protocol/OWNER_METHOD.md (>= 150 words). The agent
   implements it as written and may not change it; an edit makes your approvals stale until you approve again.
   Data source own = data you collected or hold under restriction: no URL needed, but say how it is collected, who owns
   it and the terms of use; the data stage uses `rosctl add-data`. both = your data plus public datasets. -->
