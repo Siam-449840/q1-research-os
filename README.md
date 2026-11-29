@@ -300,7 +300,8 @@ review with another (which is exactly what review needs).
 |---|---|---|
 | `rosctl search "<query>" [--source S] [--purpose P] [--year-from Y]` | searches OpenAlex (built in) or any paper-search source, saves the raw result, logs it; `--purpose` = `main`, `counter-evidence`, `grey/regional`, `snowball` | the search fails (nothing is logged) |
 | `rosctl add-ref <DOI> [<DOI> ...]` | gets the official BibTeX, gives it a stable citekey, verifies it immediately | the DOI does not resolve (never added) |
-| `rosctl fetch-text <citekey> ...` | saves the source text with an honest `ACCESS:` line (full text from your legal PDF in `literature/pdfs/<key>.pdf`, otherwise the abstract) | no text is legally available |
+| `rosctl fetch-text <citekey> ...` | climbs a legal full-text ladder and saves the source text with an honest `ACCESS:` line: your PDF in `literature/pdfs/<key>.pdf`, your local Zotero library (if configured), OpenAlex open-access locations (publisher, repository or preprint, version recorded), Semantic Scholar, Europe PMC full text, Unpaywall and CORE (each only if you configured an email or key), otherwise the abstract. Shadow libraries are refused. Every attempt goes to `literature/ACCESS_LOG.csv`, emails and keys redacted; when no legal copy is found it prints the next human steps (your institution's login, Research4Life if eligible, asking the author) | no text is legally available |
+| `rosctl config show\|set\|unset [key] [value]` | per-user settings that never enter a project or the repository: `unpaywall_email`, `core_api_key`, `zotero_data_dir` and reserved publisher TDM keys. Stored in `~/.config/q1-research-os/config.json` (only you can read it; `$XDG_CONFIG_HOME` respected); each key can also come from an environment variable (`ROS_UNPAYWALL_EMAIL`, `CORE_API_KEY`, `ROS_ZOTERO_DATA_DIR`, …). `show` masks secrets | unknown key or invalid value |
 | `rosctl fetch <URL> --id D1 --license "..." [--max-mb N]` | downloads into `data/raw/D1/`, hashes it, records provenance, makes it read-only | licence missing, file exists, file too large |
 | `rosctl add-data <path> --id D1 --origin owner-collected --license "..." --source "..." --ethics "..."` | adds YOUR OWN or restricted data (no URL needed): copies it into `data/raw/D1/`, hashes the file or the whole folder, records origin and ethics, makes it read-only | ethics or source missing, a "public" dataset without URL, target exists |
 | `rosctl provenance [--apply]` | finds which results cell each manuscript number came from; `--apply` records only unambiguous matches | ambiguous (`CHOOSE`) or no source (`MISSING`) |
@@ -362,7 +363,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 99 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 100 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -404,9 +405,9 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 256 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 278 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing (`python3 tests/mutation/run.py`):
-  310 mutants over the v1.5-v2.0 checks, each run against a clean worktree of the commit; a release needs every
+  335 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
   mutant killed, with no target skipped (a CI test keeps every target locatable).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
@@ -541,7 +542,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        256 tests (incl. red-team; mutation/ holds the mutation harness)
+├── tests/        278 tests (incl. red-team; mutation/ holds the mutation harness)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

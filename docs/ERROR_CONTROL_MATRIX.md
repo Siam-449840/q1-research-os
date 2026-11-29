@@ -16,7 +16,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63 | fail-closed gate + human gate | high |
 | 5 | Literature | Overstating a paper's findings | C11, H11 | fail-closed gate + human gate | high |
 | 6 | Literature | Retracted paper used as valid source | C04 | fail-closed gate | medium |
-| 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69 | fail-closed gate + human gate | medium |
+| 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69, C100 | fail-closed gate + human gate | medium |
 | 8 | Literature | Pretending to have read the PDF | C08 | fail-closed gate | low |
 | 9 | Literature | Misreading PDF tables/figures | C39, H10 | fail-closed gate + human gate | medium |
 | 10 | Literature | Fabricated quotations and page numbers | C08, C63 | fail-closed gate | low |
@@ -279,3 +279,4 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | H26 | human | submission | `rosctl approve submission` | Automated checker outputs were reviewed for false positives/negatives instead of being trusted blindly. |
 | H28 | human | submission | `rosctl approve submission` | I revised every section in my own words, can explain every sentence and number without the AI, and the generative-AI declaration states accurately what the AI did. |
 | C99 | auto | submission | `final_audit` | Final acceptance: before the final Word file, `rosctl export-docx` (without --draft) needs a clean final audit of methodology (every pre-registered analysis executed, leakage-free splits, code), statistics (recomputed tests and independent re-computation), ethics (licence and ethics of every dataset, participant ethics in primary-data mode, AI-use disclosure), originality (registry-verified references, citations with evidence, no overclaiming) and the reviewer panel. `rosctl report` writes submission/FINAL_REPORT.md with passed, failed, unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and human-action items (pending or outdated approvals, every checklist override, submitting personally); exit 1 while anything fails. |
+| C100 | auto | literature | `cmd_fetch_text` | Legal full-text ladder: `rosctl fetch-text` tries the local PDF, the local Zotero library, OpenAlex open-access locations, Semantic Scholar, Europe PMC full text, Unpaywall and CORE (the last two only with a user-configured email or key) before falling back to the abstract; shadow libraries are refused by host; every attempt is logged in literature/ACCESS_LOG.csv with emails and keys redacted; a short extraction is kept as partial, never as full text |

@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,11 @@ class ProjectCase(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
+        # never read the developer's own ~/.config/q1-research-os or credential env vars
+        clean = {k: v for k, v in os.environ.items() if k not in {e for e, _, _ in rosctl.rosconfig.KEYS.values()}}
+        self.env = mock.patch.dict(os.environ, {**clean, "XDG_CONFIG_HOME": str(Path(self.tmp.name) / "config")}, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
         self.old_cwd = os.getcwd()
         self.proj = Path(self.tmp.name) / "paper"
         code, out = quiet(rosctl.main, ["init", str(self.proj), "--domain", "agriculture"])

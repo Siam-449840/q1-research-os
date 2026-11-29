@@ -5,7 +5,7 @@ error_id,category,error,controls,enforcement,residual_risk
 4,Literature,Real citation that does not support the claim,C08;C07;H05;H10;C63,fail-closed gate + human gate,high
 5,Literature,Overstating a paper's findings,C11;H11,fail-closed gate + human gate,high
 6,Literature,Retracted paper used as valid source,C04,fail-closed gate,medium
-7,Literature,Summarising a whole paper from its abstract,C08;H01;H05;C69,fail-closed gate + human gate,medium
+7,Literature,Summarising a whole paper from its abstract,C08;H01;H05;C69;C100,fail-closed gate + human gate,medium
 8,Literature,Pretending to have read the PDF,C08,fail-closed gate,low
 9,Literature,Misreading PDF tables/figures,C39;H10,fail-closed gate + human gate,medium
 10,Literature,Fabricated quotations and page numbers,C08;C63,fail-closed gate,low

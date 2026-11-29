@@ -781,12 +781,40 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     before, started_ns = tracked_outputs(root), time.time_ns()
     for key in args.keys:
         try:
-            print(f"  {rosauto.fetch_text(root, key, rosrefs.http_fetch):<14} literature/text/{key}.txt")
+            level = rosauto.fetch_text(root, key, rosrefs.http_fetch, rosaccess.http_get_bytes)
+            print(f"  {level:<14} literature/text/{key}.txt")
+            if level != "full-text":
+                print("    " + rosaccess.HANDOFF.format(key=key))
         except (RuntimeError, ValueError) as exc:
             print(f"  FAILED {key}: {exc}")
             rc = 1
+    print(f"  every attempt: {rosaccess.ACCESS_LOG}")
     record_outputs(root, ["rosctl", "fetch-text", *args.keys], before, started_ns)  # a hand-written text cannot pass [E8]
     return rc
+
+
+def cmd_config(args: argparse.Namespace) -> int:
+    """Per-user, untracked settings; nothing personal ever goes into a project or the repository. [P11]"""
+    path = rosconfig.config_path()
+    if args.action == "show":
+        print(f"config file: {path}{'' if path.is_file() else ' (not created yet)'}")
+        for key, (env, _, what) in rosconfig.KEYS.items():
+            source = "env" if os.environ.get(env) else ("file" if rosconfig.load().get(key) else "-")
+            print(f"  {key:<20} {rosconfig.shown(key, rosconfig.get(key)):<28} [{source}; env {env}] {what}")
+        return 0
+    try:
+        values = rosconfig.load()
+        if args.action == "set":
+            values[args.key] = rosconfig.validate(args.key, args.value)
+        elif args.key not in rosconfig.KEYS:
+            raise ValueError(f"unknown key '{args.key}'; known: {', '.join(rosconfig.KEYS)}")
+        else:
+            values.pop(args.key, None)
+    except (ValueError, RuntimeError) as exc:
+        print(f"error: {exc}")
+        return 2
+    print(f"{args.action} {args.key} in {rosconfig.save(values)} (readable by you only)")
+    return 0
 
 
 def _fetch_bytes(max_mb: float) -> Callable[[str], bytes]:
@@ -1292,9 +1320,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("dois", nargs="+")
     s.add_argument("--key", default="")
     s.set_defaults(fn=cmd_add_ref)
-    s = sub.add_parser("fetch-text", help="save literature/text/<key>.txt with an honest ACCESS header")
+    s = sub.add_parser("fetch-text", help="climb the legal full-text ladder; save literature/text/<key>.txt with an "
+                                          "honest ACCESS header and log every attempt (network)")
     s.add_argument("keys", nargs="+")
     s.set_defaults(fn=cmd_fetch_text)
+    s = sub.add_parser("config", help="per-user settings outside any project: Unpaywall email, API keys, Zotero folder")
+    s.add_argument("action", choices=["show", "set", "unset"])
+    s.add_argument("key", nargs="?", default="")
+    s.add_argument("value", nargs="?", default="")
+    s.set_defaults(fn=cmd_config)
     s = sub.add_parser("fetch", help="download a dataset into data/raw/<id>/, hash it, add provenance (network)")
     s.add_argument("url")
     s.add_argument("--id", required=True)
