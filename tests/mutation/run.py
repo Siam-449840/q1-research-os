@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from mutants import PHASES  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-MAX_WORKERS = 2  # more parallel test processes overheat a laptop and distort timeouts
+MAX_WORKERS = 4  # more parallel test processes overheat a laptop and distort timeouts
 BAD = ("SURVIVED", "SKIPPED", "ERROR")
 
 
@@ -31,7 +31,7 @@ def git(*args: str, cwd: Path = REPO) -> str:
 
 
 def run_tests(wt: Path, tests, timeout: int) -> str:
-    argv = [sys.executable, "-W", "ignore", "-m", "unittest"] + (tests or ["discover", "-s", "tests"])
+    argv = [sys.executable, "-W", "ignore", "-m", "unittest", "-f"] + (tests or ["discover", "-s", "tests"])
     try:
         r = subprocess.run(argv, cwd=wt, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -96,6 +96,7 @@ def main(argv=None) -> int:
     unknown = [n for n in args.phases if n not in PHASES]
     if unknown:
         p.error(f"unknown phase(s): {', '.join(unknown)}")
+    git("worktree", "prune")  # registrations left by an interrupted earlier run
     head = git("rev-parse", "HEAD")
     if git("status", "--porcelain", "--untracked-files=no"):
         print("note: uncommitted changes are NOT tested; mutants run against HEAD", head[:12])
