@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: verification hardening
+
+- `tests/mutation/`: one versioned mutation harness for v1.5-P9 (310 mutants) replacing ad-hoc scripts. It tests a
+  detached worktree of HEAD, needs a passing unmutated baseline, times out every run, stops a mutant at its first
+  failing test, logs one line per mutant and fails on any survivor, missing or ambiguous target. 16 targets had gone
+  stale after later phases and were being skipped silently; `tests/test_mutation_harness.py` now keeps them locatable.
+- Survivors fixed: the export refusal test now requires the manuscript-gate reason (the final audit also refused,
+  hiding a disabled gate); the originality audit is tested on overclaiming language; P9 dropped a duplicate
+  `check_bib` (already inside `check_citations`); P7 gained Linux `/proc/meminfo` mutants.
+- Harness: unittest exit codes other than 1 (usage error, no tests) are ERROR, never a kill; `-f` follows
+  `discover` (it had made the whole-suite baseline exit 2, caught by the baseline check).
+- Tests 252 -> 256.
+
 ## Unreleased: v2.0 phase P9 (final acceptance)
 
 - C99 final audit: the final Word file (`rosctl export-docx` without `--draft`) also needs a clean audit of

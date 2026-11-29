@@ -8,7 +8,8 @@ evidence linked in the release notes. If any item is unknown, the release is blo
 1. `python3 -m unittest discover -s tests` passes on the oldest and newest supported Python (CI job green).
 2. `tests/test_controls.py::TestErrorMatrixIntegrity` passes: all 136 errors mapped; every control's
    function and named tests exist.
-3. Mutation testing: neutralising any gate function makes the suite fail (no surviving mutants).
+3. Mutation testing: `python3 tests/mutation/run.py` on the release commit exits 0 (every mutant killed; none
+   skipped, ambiguous or erroring).
 4. Original adversarial probes (fabricated DOI, rounded-away number, leaky split, inconsistent p-value,
    self-review, misquote, agent self-approval) are all caught.
 5. Clean clone from GitHub installs with `./install.sh` and passes the suite.

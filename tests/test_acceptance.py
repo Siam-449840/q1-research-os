@@ -207,6 +207,12 @@ class TestAcceptance(TestEndToEnd):
                 self.assertTrue(any("not verified against a registry" in b for b in audit[dim].blockers),
                                 audit[dim].blockers)
             path.write_bytes(saved)
+        ms = self.proj / "manuscript/manuscript.md"
+        saved = ms.read_text()
+        ms.write_text("These results prove that spatial validation is needed.\n\n" + saved)  # body text, not references
+        audit = dict(rosctl.final_audit(self.proj, rosctl.load_state(self.proj)))
+        self.assertTrue(any("do not 'prove'" in b for b in audit["originality"].blockers), audit["originality"].blockers)
+        ms.write_text(saved)
 
     def test_ethics_audit_needs_licence_participant_ethics_and_ai_disclosure(self):
         ledger = self.proj / "ledgers/DATA_PROVENANCE.csv"

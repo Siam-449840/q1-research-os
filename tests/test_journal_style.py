@@ -203,7 +203,7 @@ class TestExportDocx(ProjectCase):
     def test_export_refuses_failed_gate_and_marks_drafts(self):
         code, out = quiet(rosctl.main, ["export-docx"])
         self.assertEqual(code, 1)
-        self.assertIn("refusing to export", out)
+        self.assertIn("refusing to export: the manuscript gate has", out)
         self.assertFalse((self.proj / "submission/out/manuscript.docx").exists())
         code, out = quiet(rosctl.main, ["export-docx", "--draft"])
         self.assertEqual(code, 0, out)
