@@ -59,6 +59,9 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
                   "the manuscript is written for that journal [C67,C72]")
     if "domain pack" not in meta.lower():
         rep.block("Metadata must name the 'Domain pack' (e.g. agriculture)")
+    if not re.search(r"proposal track:\**\s*[AB]\b", meta, re.I):
+        rep.block("Metadata must say 'Proposal track: A' (no proposal yet: the agent drafts it from the literature) or "
+                  "'Proposal track: B' (your own proposal: an independent review suggests changes) [C102]")
 
 
 PRIMARY_JOURNAL_RE = re.compile(r"primary target journal[^\n]*https?://\S+", re.I)

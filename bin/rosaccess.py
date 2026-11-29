@@ -49,6 +49,23 @@ def redact(url: str) -> str:
     return SECRET_PARAM_RE.sub(r"\1<redacted>", url)
 
 
+# Hosts that serve preprints only: a copy from them is a preprint whatever a registry says. [E14]
+PREPRINT_HOSTS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "chemrxiv.org", "ssrn.com", "osf.io")
+SOURCE_VERSIONS = {"submittedversion": "preprint", "acceptedversion": "accepted", "publishedversion": "published"}
+UNKNOWN_VERSION = "unknown"
+
+
+def version_label(url: str, reported: str, route: str) -> str:
+    """`VERSION:` value: preprint | accepted | published | unknown, with its basis. A known preprint host is a fact;
+    a registry's version term is only `source-reported` (OpenAlex has called publisher PDFs submittedVersion)."""
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    pre = next((h for h in PREPRINT_HOSTS if host == h or host.endswith("." + h)), "")
+    if pre:
+        return f"preprint (host {pre})"
+    label = SOURCE_VERSIONS.get(reported.lower())
+    return f"{label} (source-reported: {route} {reported})" if label else UNKNOWN_VERSION
+
+
 def is_blocked(url: str) -> bool:
     host = (urllib.parse.urlparse(url).hostname or "").lower()
     return any(b in host for b in BLOCKED_HOSTS)
@@ -105,7 +122,7 @@ class Ladder:
         self.pdf = root / "literature/pdfs" / f"{key}.pdf"
         self.out = root / "literature/text" / f"{key}.txt"
         self.seen: set = set()
-        self.partial: Optional[Tuple[str, str]] = None  # (text, source) of the best short extraction
+        self.partial: Optional[Tuple[str, str, str]] = None  # (text, source, version) of the best short extraction
         self.q = urllib.parse.quote(doi)
         self.work: dict = {}
 
@@ -116,24 +133,24 @@ class Ladder:
             "doi": self.doi, "route": route, "url": redact(url), "http_status": str(status), "outcome": outcome,
             "note": note})
 
-    def write(self, access: str, source: str, text: str) -> str:
+    def write(self, access: str, source: str, text: str, version: str = UNKNOWN_VERSION) -> str:
         self.out.parent.mkdir(parents=True, exist_ok=True)
-        self.out.write_text(f"ACCESS: {access}\nSOURCE: {source}\n\n{text}", encoding="utf-8")
+        self.out.write_text(f"ACCESS: {access}\nSOURCE: {source}\nVERSION: {version}\n\n{text}", encoding="utf-8")
         return access
 
     def write_partial(self) -> str:
-        text, source = self.partial
-        return self.write("partial", source, text)
+        text, source, version = self.partial
+        return self.write("partial", source, text, version)
 
-    def from_text(self, route: str, url: str, text: str, source: str) -> Optional[str]:
+    def from_text(self, route: str, url: str, text: str, source: str, version: str = UNKNOWN_VERSION) -> Optional[str]:
         """Full text when long enough; a short extraction is kept as a fallback and the ladder goes on."""
         n = len(text.split())
         if n >= FULL_TEXT_MIN_WORDS:
             self.log(route, url, 200, "full-text", f"{n} words")
-            return self.write("full-text", source, text)
+            return self.write("full-text", source, text, version)
         self.log(route, url, 200, "partial", f"only {n} words extracted")
         if self.partial is None or n > len(self.partial[0].split()):
-            self.partial = (text, f"{source} (only {n} words extracted)")
+            self.partial = (text, f"{source} (only {n} words extracted)", version)
         return None
 
     def local_pdf(self, route: str, note: str) -> Optional[str]:
@@ -170,7 +187,7 @@ class Ladder:
             self.pdf.write_bytes(data)  # later runs and the closest-work check read the local copy
         source = (f"literature/pdfs/{self.key}.pdf ({text.count(chr(12))} pages, pdftotext; from {redact(url)} via {route}"
                   f"{', version ' + version if version else ''})")
-        return self.from_text(route, url, text, source)
+        return self.from_text(route, url, text, source, version_label(url, version, route))
 
     def json_route(self, route: str, url: str, headers: Optional[Dict[str, str]] = None) -> dict:
         status, body = self.fetch(url, {"Accept": "application/json", **(headers or {})})

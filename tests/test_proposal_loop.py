@@ -1,0 +1,317 @@
+"""P13: the proposal optimisation loop, the SHA-256 approval lock, dataset discovery and the P11 carry-overs.
+
+Every test protects one promise to the owner: nothing reaches the protocol that the owner did not approve in exactly
+this form, no suggestion claims evidence it cannot quote, and no BLOCKER/MAJOR suggestion is waved through in bulk.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_access import AccessCase, KEY, LONG, api, fake_pdf, files  # noqa: E402  (AccessCase has no tests)
+import test_e2e  # noqa: E402  (module import: its TestEndToEnd is not collected twice)
+from test_e2e import EXAMPLE, SUGGESTION_REPORT, SUGGESTIONS_CSV, quiet, rosctl  # noqa: E402
+from test_rosctl import ProjectCase  # noqa: E402
+
+import roschecks  # noqa: E402  (bin/ is on sys.path via test_rosctl)
+
+rosloop, rosdata, rosaccess = rosctl.rosloop, rosctl.rosdata, rosctl.rosaccess
+HEAD = "id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note\n"
+QUOTE = "transfer across sites without any loss of predictive skill"
+DATA_LOG = "timestamp_utc,source,query,hits,raw_output,outcome,note\n20261129T000000,zenodo,q,3,r.json,ok,\n"
+
+
+def read_rows(path: Path):
+    with path.open(newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+class LoopCase(test_e2e.TestEndToEnd):
+    """A project whose literature stage the owner has approved: where the proposal loop runs."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.s_understanding(); self.approve("understanding")
+        self.s1_literature(); self.approve("literature")
+
+    def test_full_pipeline_s0_to_s10_then_fault_injection(self):
+        """Inherited e2e test; already covered by test_e2e."""
+
+    def round_b(self, suggestions=SUGGESTIONS_CSV, report=SUGGESTION_REPORT, data_log=DATA_LOG):
+        self.write(rosloop.SUGGESTIONS, suggestions)
+        self.write("proposal/SUGGESTION_REPORT_r1.md", report)
+        if data_log:
+            self.write(rosdata.SEARCH_LOG, data_log)
+
+    def approve_proposal(self, minor=("S2",)):
+        return rosctl.record_proposal_approval(self.proj, rosctl.load_state(self.proj), "t", list(minor))
+
+    def lock(self) -> str:
+        rep = rosloop.check_proposal_lock(self.proj, rosctl.load_state(self.proj), rosctl.read_manifest(self.proj)[0])
+        return "\n".join(rep.blockers)
+
+    def findings(self) -> str:
+        return "\n".join(rosloop.proposal_findings(self.proj)[0].blockers)
+
+    def rounds(self):
+        return read_rows(self.proj / rosloop.ROUNDS)
+
+
+class TestApprovalLock(LoopCase):
+    def test_protocol_waits_for_the_owner_to_approve_the_proposal_so_unreviewed_plans_never_freeze(self):
+        self.round_b()
+        self.assertIn("PROPOSAL.md is not approved", self.lock())
+        code, out = quiet(rosctl.main, ["gate", "protocol"])
+        self.assertEqual(code, 1)
+        self.assertIn("rosctl approve proposal", out)
+        self.assertEqual(self.approve_proposal(), 1)
+        self.assertEqual(self.lock(), "")
+        row = self.rounds()[-1]
+        self.assertEqual((row["round"], row["event"], row["report"]), ("1", "approve", "proposal/SUGGESTION_REPORT_r1.md"))
+        self.assertEqual(row["proposal_sha256"], rosctl.sha256_file(self.proj / "PROPOSAL.md"))
+
+    def test_one_changed_byte_voids_the_approval_reopens_the_round_and_needs_a_new_approval(self):
+        self.round_b()
+        self.approve_proposal()
+        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text() + " ", encoding="utf-8")
+        lock = self.lock()
+        self.assertIn("PROPOSAL.md changed after the owner approved round 1", lock)
+        self.assertIn("round 2 is open", lock)
+        code, out = quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "tightened the gap statement wording"])
+        self.assertEqual(code, 0, out)
+        self.assertIn("round 2 is open", out)
+        self.assertNotIn("proposal_approval", rosctl.load_state(self.proj))
+        self.assertEqual([(r["round"], r["event"]) for r in self.rounds()], [("1", "approve"), ("2", "reopen")])
+        self.assertEqual(self.approve_proposal(minor=()), 2)
+        self.assertEqual(self.lock(), "")
+
+    def test_edit_without_rosctl_change_is_logged_as_a_reopened_round_at_the_next_approval(self):
+        self.round_b()
+        self.approve_proposal()
+        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text() + "\n", encoding="utf-8")
+        self.assertEqual(self.approve_proposal(minor=()), 2)
+        self.assertEqual([(r["round"], r["event"]) for r in self.rounds()],
+                         [("1", "approve"), ("2", "reopen"), ("2", "approve")])
+
+    def test_changing_an_owner_decision_after_approval_voids_it(self):
+        self.round_b()
+        self.approve_proposal()
+        path = self.proj / rosloop.SUGGESTIONS
+        path.write_text(path.read_text().replace("modify,added as a robustness", "reject,added as a robustness"))
+        self.assertIn("proposal/SUGGESTIONS.csv changed after the owner approved round 1", self.lock())
+
+    def test_approval_typed_into_state_or_ledger_by_hand_is_rejected(self):
+        self.round_b()
+        self.approve_proposal()
+        state = rosctl.load_state(self.proj)
+        good = dict(state["proposal_approval"])
+        state["proposal_approval"]["manifest"] = "0" * 64
+        rosctl.save_state(self.proj, state)
+        self.assertIn("no matching STAGE_MANIFEST entry", self.lock())
+        state["proposal_approval"] = good
+        rosctl.save_state(self.proj, state)
+        ledger = self.proj / rosloop.ROUNDS
+        ledger.write_text(ledger.read_text().splitlines()[0] + "\n")
+        self.assertIn("has no approve row for round 1", self.lock())
+
+    def test_owner_approval_command_needs_a_human_literature_approval_and_the_exact_sha_phrase(self):
+        self.round_b()
+        code, out = quiet(rosctl.main, ["approve", "proposal"])  # the test runner has no TTY: agents are refused
+        self.assertEqual(code, 3, out)
+        sha = rosctl.sha256_file(self.proj / "PROPOSAL.md")
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            with mock.patch("builtins.input", side_effect=["no"]):  # MINOR rows not acknowledged: nothing recorded
+                self.assertEqual(quiet(rosctl.main, ["approve", "proposal"])[0], 1)
+            with mock.patch("builtins.input", side_effect=["ack", "I APPROVE proposal"]):
+                code, out = quiet(rosctl.main, ["approve", "proposal"])
+            self.assertEqual(code, 1, out)
+            self.assertNotIn("proposal_approval", rosctl.load_state(self.proj))
+            with mock.patch("builtins.input", side_effect=["ack", f"I APPROVE proposal {sha[:12]}"]):
+                code, out = quiet(rosctl.main, ["approve", "proposal"])
+            self.assertEqual(code, 0, out)
+            self.assertEqual(rosctl.load_state(self.proj)["proposal_approval"]["sha256"], sha)
+            self.assertEqual(read_rows(self.proj / rosloop.SUGGESTIONS)[1]["owner_decision"], rosloop.BULK_ACK)
+            state = rosctl.load_state(self.proj)
+            state["approvals"].pop("literature")
+            state.pop("proposal_approval")
+            rosctl.save_state(self.proj, state)
+            code, out = quiet(rosctl.main, ["approve", "proposal"])
+            self.assertEqual(code, 1)
+            self.assertIn("before the literature stage is approved", out)
+
+
+class TestSuggestions(LoopCase):
+    def test_blocker_and_major_need_the_owners_own_decision_while_minor_rows_can_be_acknowledged_in_bulk(self):
+        self.round_b(HEAD + "S1,BLOCKER,gap,Drop claim,Already done,,,INFERRED,,\n"
+                     "S2,MAJOR,method,Add arm,Confounded,,,INFERRED,accept,\n"
+                     "S3,MINOR,impact,Name users,Editors ask,,,HYPOTHESIS,,\n")
+        found = self.findings()
+        self.assertEqual(found.count("cannot be acknowledged in bulk"), 2, found)
+        self.round_b(HEAD + "S1,BLOCKER,gap,Drop claim,Already done,,,INFERRED,accept,the gap claim goes\n"
+                     "S2,MAJOR,method,Add arm,Confounded,,,INFERRED,accept,added a year arm\n"
+                     "S3,MINOR,impact,Name users,Editors ask,,,HYPOTHESIS,,\n")
+        rep, pending = rosloop.proposal_findings(self.proj)
+        self.assertEqual((rep.blockers, pending), ([], ["S3"]))
+        self.assertIn("1 MINOR suggestion(s) have no decision", self.lock())
+        self.approve_proposal(minor=["S3", "S1"])  # a BLOCKER id slipped into the bulk list is ignored
+        rows = {r["id"]: r for r in read_rows(self.proj / rosloop.SUGGESTIONS)}
+        self.assertEqual((rows["S1"]["owner_decision"], rows["S3"]["owner_decision"]), ("accept", rosloop.BULK_ACK))
+        self.assertEqual(self.lock(), "")
+
+    def test_verified_suggestion_needs_a_quote_found_in_the_saved_source_text(self):
+        row = "S1,MAJOR,novelty,Cite it,It contradicts H1,{key},{quote},VERIFIED,accept,will discuss it\n"
+        self.round_b(HEAD + row.format(key="", quote=""))
+        self.assertIn("VERIFIED needs an evidence_citekey and a verbatim quote", self.findings())
+        self.round_b(HEAD + row.format(key="work05", quote=QUOTE))
+        self.assertIn("quote not found in literature/text/work05.txt", self.findings())
+        self.write("literature/text/work05.txt", f"ACCESS: full-text\nSOURCE: test\n\nThe models {QUOTE}, they report.\n")
+        self.assertEqual(self.findings(), "")
+        self.round_b(HEAD + row.format(key="nosuchkey", quote=QUOTE))
+        self.assertIn("@nosuchkey is not in refs/refs.bib", self.findings())
+        self.round_b(HEAD + row.format(key="", quote=QUOTE).replace("VERIFIED", "INFERRED"))
+        self.assertIn("a quote needs the evidence_citekey", self.findings())
+
+    def test_unknown_severity_area_or_label_and_missing_columns_are_rejected(self):
+        self.round_b(HEAD + "S1,CRITICAL,gap,Drop,Done,,,INFERRED,accept,the gap claim goes\n")
+        self.assertIn("severity must be BLOCKER|MAJOR|MINOR", self.findings())
+        self.round_b(HEAD + "S1,MAJOR,vibes,Drop,Done,,,INFERRED,accept,the gap claim goes\n")
+        self.assertIn("area gap|RQ|method", self.findings())
+        self.round_b(HEAD + "S1,MAJOR,gap,Drop,Done,,,PROBABLY,accept,the gap claim goes\n")
+        self.assertIn("label VERIFIED|INFERRED|HYPOTHESIS", self.findings())
+        self.round_b("id,severity,suggestion\nS1,MAJOR,Drop\n")
+        self.assertIn("lacks columns", self.findings())
+
+    def test_report_needs_every_section_and_counter_evidence_beyond_the_proposals_own_references(self):
+        self.round_b(report=SUGGESTION_REPORT.replace("## Dataset availability", "## Data"))
+        self.assertIn("needs a '## Dataset availability' section", self.findings())
+        self.round_b(report=SUGGESTION_REPORT.replace("[@work05]", "[@work00]"))  # work00's DOI is in the proposal
+        self.assertIn("cites no work outside the proposal's own references", self.findings())
+        self.round_b(report=SUGGESTION_REPORT.replace("One study reports", "none found after queries q10-q12; one "
+                                                      "study reports").replace("[@work05]", "[@work00]"))
+        self.assertEqual(self.findings(), "")
+
+    def test_dataset_availability_must_be_searched_when_public_data_is_planned(self):
+        self.round_b(data_log="")
+        self.assertIn("rosctl search-data", self.findings())
+
+    def test_track_a_draft_quotes_the_source_for_every_gap_claim(self):
+        text = EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A")
+        heading = next(ln for ln in text.splitlines() if ln.startswith("## ") and "gap" in ln.lower())
+        claim = "\n\n- Random splits overstate skill [@work00]{q}\n"
+        self.write("PROPOSAL.md", text.replace(heading, heading + claim.format(q="")))
+        self.assertIn("has no verbatim quote", self.findings())
+        self.write("PROPOSAL.md", text.replace(heading, heading + claim.format(q=f': "{QUOTE}"')))
+        self.assertIn("misquotation or wrong source", self.findings())
+        self.write("literature/text/work00.txt", f"ACCESS: full-text\nSOURCE: test\n\nModels {QUOTE}.\n")
+        self.assertEqual(self.findings(), "")
+
+    def test_missing_track_is_a_lint_blocker_and_a_loop_blocker(self):
+        self.write("PROPOSAL.md", EXAMPLE.read_text().replace("- **Proposal track:** B\n", ""))
+        self.assertIn("Proposal track: A | B", self.findings())
+        self.assertIn("Proposal track: A", "\n".join(rosctl.lint_proposal(self.proj / "PROPOSAL.md").blockers))
+        self.assertEqual(rosctl.lint_proposal(EXAMPLE).blockers, [])
+
+
+SEARCH_ROUTES = {
+    "api.datacite.org": (200, json.dumps({"meta": {"total": 1778}, "data": [{"attributes": {
+        "doi": "10.5281/zenodo.1", "titles": [{"title": "Rice plots"}], "publicationYear": 2026,
+        "url": "https://zenodo.org/doi/10.5281/zenodo.1",
+        "rightsList": [{"rightsIdentifier": "cc-by-4.0", "rightsUri": "https://creativecommons.org/licenses/by/4.0/"}]}}]})),
+    "zenodo.org/api/records": (200, json.dumps({"hits": {"total": 6333, "hits": [{
+        "doi": "10.5281/zenodo.2", "metadata": {"title": "Yield data", "publication_date": "2018-02-20",
+                                                "license": {"id": "cc-by-4.0"}},
+        "links": {"self_html": "https://zenodo.org/records/2"}}]}})),
+    "/api/search": (200, json.dumps({"status": "OK", "data": {"total_count": 6008, "items": [{
+        "name": "Drought trial", "global_id": "doi:10.7910/DVN/X", "url": "https://doi.org/10.7910/DVN/X",
+        "published_at": "2019-09-20T03:46:09Z"}]}})),
+}
+
+
+class TestSearchData(ProjectCase):
+    def run_search(self, routes, *extra):
+        fetch = api(routes)
+        with mock.patch.object(rosctl.rosrefs, "http_fetch", fetch):
+            code, out = quiet(rosctl.main, ["search-data", "rice yield", *extra])
+        return code, out, fetch
+
+    def test_each_repository_is_queried_logged_and_its_raw_answer_kept(self):
+        code, out, _ = self.run_search(SEARCH_ROUTES)
+        self.assertEqual(code, 0, out)
+        log = read_rows(self.proj / rosdata.SEARCH_LOG)
+        self.assertEqual([(r["source"], r["outcome"], r["hits"]) for r in log],
+                         [("datacite", "ok", "1778"), ("zenodo", "ok", "6333"), ("dataverse", "ok", "6008")])
+        self.assertTrue(all((self.proj / r["raw_output"]).is_file() for r in log))
+        cands = read_rows(self.proj / rosdata.CANDIDATES)
+        self.assertEqual([(c["identifier"], c["license"]) for c in cands],
+                         [("doi:10.5281/zenodo.1", "cc-by-4.0"), ("doi:10.5281/zenodo.2", "cc-by-4.0"),
+                          ("doi:10.7910/DVN/X", rosdata.NO_LICENSE)])
+        self.assertIn("read its licence", out)
+
+    def test_a_failed_repository_is_logged_and_the_others_still_run_but_all_failing_is_an_error(self):
+        code, out, _ = self.run_search({**SEARCH_ROUTES, "zenodo.org/api/records": (503, "")})
+        self.assertEqual(code, 0, out)
+        self.assertEqual([r["outcome"] for r in read_rows(self.proj / rosdata.SEARCH_LOG)], ["ok", "failed", "ok"])
+        code, out, _ = self.run_search({})
+        self.assertEqual(code, 1, out)
+
+    def test_no_hits_anywhere_prints_the_collection_fallback(self):
+        empty = {"api.datacite.org": (200, '{"meta": {"total": 0}, "data": []}'),
+                 "zenodo.org/api/records": (200, '{"hits": {"total": 0, "hits": []}}'),
+                 "/api/search": (200, '{"data": {"total_count": 0, "items": []}}')}
+        code, out, _ = self.run_search(empty, "--source", "zenodo")
+        self.assertEqual(code, 0, out)
+        self.assertIn("plan collection", out)
+        self.assertEqual([r["source"] for r in read_rows(self.proj / rosdata.SEARCH_LOG)], ["zenodo"])
+
+    def test_the_users_own_dataverse_installation_is_queried_when_configured(self):
+        with mock.patch.dict("os.environ", {"ROS_DATAVERSE_URL": "https://dataverse.example.org"}):
+            _, _, fetch = self.run_search(SEARCH_ROUTES, "--source", "dataverse")
+        self.assertTrue(fetch.calls[0][0].startswith("https://dataverse.example.org/api/search?q=rice%20yield"))
+        with self.assertRaises(ValueError):
+            rosctl.rosconfig.validate("dataverse_url", "http://dataverse.example.org")
+
+
+class TestSourceVersion(AccessCase):
+    def test_version_is_normalised_and_only_preprint_hosts_are_facts(self):
+        label = rosaccess.version_label
+        self.assertEqual(label("https://arxiv.org/pdf/1.pdf", "publishedVersion", "openalex"), "preprint (host arxiv.org)")
+        self.assertEqual(label("https://www.biorxiv.org/x.pdf", "", "openalex"), "preprint (host biorxiv.org)")
+        self.assertEqual(label("https://journals.plos.org/x.pdf", "submittedVersion", "openalex"),
+                         "preprint (source-reported: openalex submittedVersion)")
+        self.assertEqual(label("https://repo.example.org/a.pdf", "acceptedVersion", "unpaywall"),
+                         "accepted (source-reported: unpaywall acceptedVersion)")
+        self.assertEqual(label("https://notarxiv.org.example/a.pdf", "", "core"), "unknown")
+
+    def test_saved_text_records_the_version_line(self):
+        work = {"best_oa_location": {"pdf_url": "https://arxiv.org/pdf/1.pdf", "version": "submittedVersion"}}
+        get = files({"https://arxiv.org/pdf/1.pdf": (200, fake_pdf(LONG))})
+        rosctl.rosauto.fetch_text(self.proj, KEY, api({"api.openalex.org": (200, json.dumps(work))}), get)
+        self.assertEqual(self.text().splitlines()[2], "VERSION: preprint (host arxiv.org)")
+
+    def test_preprint_copy_warns_only_when_the_host_is_a_preprint_server(self):
+        def warnings(version):
+            self.write("literature/text/k1.txt", f"ACCESS: full-text\nSOURCE: s\nVERSION: {version}\n\ntext\n")
+            rep = rosctl.Report("q")
+            roschecks._check_quotes(self.proj, [], ["k1"], rep)
+            return rep.warnings
+        self.assertIn("read from a preprint copy (arxiv.org)", " ".join(warnings("preprint (host arxiv.org)")))
+        self.assertEqual(warnings("preprint (source-reported: openalex submittedVersion)"), [])
+
+
+class TestReportDedupe(unittest.TestCase):
+    def test_one_finding_reached_through_two_reports_is_listed_once(self):
+        lines = ["[manuscript] [citations] 'w1' cited from abstract-only text only",
+                 "[citations] 'w1' cited from abstract-only text only", "[citations] 'w2' other"]
+        self.assertEqual(rosctl.dedupe_findings(lines), [lines[0], lines[2]])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -81,6 +81,60 @@ recommendation. The owner reads the key papers and runs `rosctl approve literatu
 - At `rosctl approve literature` the owner confirms H01-H05 (read closest papers, evidence-based novelty, regional
   literature, realistic feasibility, sources say what is claimed).
 
+## No legal copy found (v3.0 P13)
+
+For every paper whose last row in `literature/ACCESS_LOG.csv` is `human-handoff, pending`:
+
+1. Write `literature/ACCESS_REQUESTS.md` for the owner. Do not send anything: the owner sends from their own
+   account. It has two parts.
+   - **Author request drafts**, one per paper:
+     - the corresponding author's name and address, taken only from the paper's landing page or a registry record
+       (write the URL you took it from; never guess an address);
+     - the full reference and DOI;
+     - one sentence on why the full text is needed (closest work, overlap `partial` or `direct`);
+     - a polite request for the accepted manuscript or a copy for personal research use.
+
+     Leave the owner's name, affiliation and signature as `<OWNER>` placeholders.
+   - **Interlibrary loan list**: a table with citekey, full reference, DOI, ISSN or ISBN, and the pages needed. The
+     owner gives it to their library (ILL or document delivery), or uses Research4Life if eligible.
+2. When a PDF arrives, the owner saves it as `literature/pdfs/<citekey>.pdf`; run `rosctl fetch-text <citekey>` again.
+   Until then the work counts as abstract-only (C69 still blocks citing an overlapping work from its abstract).
+
+The `VERSION:` line of each saved text is `preprint`, `accepted`, `published` or `unknown`:
+- `preprint (host ...)` means the copy came from a preprint server: check that the published version says the same
+  before quoting it.
+- `(source-reported: ...)` repeats a registry's own term, which can be wrong; it is not a finding.
+
+## Proposal loop after the literature approval (v3.0 P13)
+
+`Proposal track` in the PROPOSAL.md Metadata decides the path. Either way the owner approves the proposal with
+`rosctl approve proposal` before protocol can start.
+
+- **Track A (no proposal yet):** run this stage first (search protocol, closest works, verdict). Then draft PROPOSAL.md
+  from the gap map. Every `[@citekey]` in its gap section carries a verbatim quote from
+  `literature/text/<citekey>.txt` on the same line (`"..."`, >= 20 characters). A paraphrase is not a quote.
+- **Track B (the researcher's proposal):** run an independent second review. Use new queries, not the proposal's own
+  references, plus `counter-evidence` searches. Then write two files:
+  - `proposal/SUGGESTION_REPORT_rN.md`, with these sections:
+    - `## Already well studied`
+    - `## Gap check (closest work, full text)`
+    - `## Alternative research questions and hypotheses`
+    - `## Dataset availability`: the result of `rosctl search-data "<query>"`, or, if nothing fits, a data
+      collection plan
+    - `## Counter-evidence (outside the proposal's references)`: cite at least one work the proposal does not
+      cite, or write `none found` with the queries you ran
+  - `proposal/SUGGESTIONS.csv`, with columns
+    `id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`.
+    - `severity`: BLOCKER, MAJOR or MINOR.
+    - `area`: gap, RQ, method, variable, dataset, novelty, impact or journal-fit.
+    - `label`: VERIFIED only with a quote that is in the cited source text; otherwise INFERRED or HYPOTHESIS.
+    - Leave `owner_decision` and `owner_note` empty. The owner fills them: accept, reject or modify, with a note,
+      for every BLOCKER and MAJOR row. MINOR rows may be acknowledged in bulk at approval.
+- The owner revises PROPOSAL.md. Run `rosctl change PROPOSAL.md --reason "..."` after any edit made after an
+  approval. That logs a new round in `proposal/PROPOSAL_ROUNDS.csv` and resets the stages that read PROPOSAL.md.
+  `rosctl proposal status` shows the track, the open decisions and whether the approval still holds.
+- There is no limit on rounds. Never fill an owner decision yourself, and never run `rosctl approve`.
+
 ## Fast path (v1.3)
 
 `rosctl search` for every query (it keeps the raw output and logs hits), `rosctl add-ref <DOI...>` for every

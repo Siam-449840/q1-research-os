@@ -211,11 +211,14 @@ def normalise_quote(text: str) -> str:
 
 
 ACCESS_RE = re.compile(r"^ACCESS:\s*(full-text|abstract-only|partial)\b", re.I)
+PREPRINT_COPY_RE = re.compile(r"^VERSION:\s*preprint \(host ([^)\s]+)\)", re.M)  # written by rosaccess.version_label
 
 
 def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], rep: Report) -> None:
     """Fail-closed: every cited source has saved text (first line `ACCESS: full-text|abstract-only|partial`)
     and every recorded quote occurs in it. [E7,E8,E10,E97,E98]"""
+    # a work registered as a preprint is labelled as one wherever cited (_check_preprints); no second warning
+    registered_preprints = {r.get("citekey") for r in read_csv(root / rosrefs.LEDGER) if r.get("work_type") == "preprint"}
     for key in sorted(set(cited)):
         src = root / "literature/text" / f"{key}.txt"
         text = read_text(src)
@@ -227,6 +230,10 @@ def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], r
                       f"'ACCESS: partial' (truncated input must be declared) [E7,E98]")
         elif m.group(1).lower() != "full-text":
             rep.warn(f"'{key}' cited from {m.group(1).lower()} text only - reviewers must check claims stay within it [E7]")
+        pre = PREPRINT_COPY_RE.search(text)
+        if pre and key not in registered_preprints:
+            rep.warn(f"'{key}' was read from a preprint copy ({pre.group(1)}): check the published version says the same "
+                     f"before relying on its quotes [E14]")
     for r in support:
         if r.get("citekey") not in cited or not r.get("evidence_quote"):
             continue

@@ -24,6 +24,8 @@ from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- chec
 from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
+import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
+from rosloop import check_proposal_lock, proposal_findings  # noqa: E402,F401  (named in core/CONTROLS.csv)
 # --------------------------------------------------------------------------- stage checks
 
 def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
@@ -194,6 +196,7 @@ def stage_protocol(root: Path, state: dict) -> Report:
         rep.block("PROTOCOL.md changed after freeze. Revert it; record changes ONLY under '## Deviations'")
     if proposal_paths(read_text(root / "PROPOSAL.md"))[0] == "own" and OWNER_METHOD not in core:
         rep.block(f"Method source is own: the frozen protocol must implement and cite {OWNER_METHOD} [C84]")
+    rep.extend(rosloop.check_proposal_lock(root, state, read_manifest(root)[0]))
     rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
     return rep

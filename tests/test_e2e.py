@@ -105,6 +105,29 @@ open("manuscript/figures/fig1_cv_gap.svg", "w").write(svg)
 GAP_DOIS = ['10.1016/j.agrformet.2021.108555', '10.1016/j.ecolmodel.2019.06.002', '10.1038/s41467-020-18321-y', '10.3390/w15122278', '10.5194/gmd-15-3519-2022']
 
 
+SUGGESTION_REPORT = """# Suggestion report, round 1
+
+## Already well studied
+Random versus grouped cross-validation gaps are documented for remote-sensing yield models [@work00].
+
+## Gap check (closest work, full text)
+The closest works test transfer across years, not across sites; the site gap stands.
+
+## Alternative research questions and hypotheses
+RQ1b: does the gap shrink when soil moisture is added?
+
+## Dataset availability
+`rosctl search-data "rice yield plots"` found three candidate plot-level datasets on Zenodo.
+
+## Counter-evidence (outside the proposal's references)
+One study reports transfer across sites without loss of skill [@work05].
+"""
+SUGGESTIONS_CSV = ("id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note\n"
+                   "S1,MAJOR,method,Add a leave-year-out arm,Sites and years are confounded,,,INFERRED,modify,"
+                   "added as a robustness analysis\n"
+                   "S2,MINOR,impact,Name the end users,Editors ask who benefits,,,HYPOTHESIS,,\n")
+
+
 def doi_of(key):
     i = int(key[4:])
     return GAP_DOIS[i] if i < len(GAP_DOIS) else f"10.5555/{key}"
@@ -200,8 +223,18 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.write(f"review/PRE_REVIEW_{stage}.md", f"# Pre-review {stage}\nReviewer: human: domain expert\n"
                                                      f"Verdict: {verdict}\n\n" + PROSE * 8)
 
+    def proposal_round(self):
+        """Track B: the second review's report and suggestion ledger, decided by the owner, then the approval. [C101]"""
+        self.write("proposal/SUGGESTION_REPORT_r1.md", SUGGESTION_REPORT)
+        self.write("proposal/SUGGESTIONS.csv", SUGGESTIONS_CSV)
+        self.write(rosctl.rosdata.SEARCH_LOG, "timestamp_utc,source,query,hits,raw_output,outcome,note\n"
+                   "20261129T000000,zenodo,rice yield plots,3,data/search_raw/z.json,ok,\n")
+        rosctl.record_proposal_approval(self.proj, rosctl.load_state(self.proj), "e2e", ["S2"])
+
     def s2_protocol(self):
-        sections = ["Research Questions", "Hypotheses", "Data", "Variables", "Primary Analysis", "Validation Strategy",
+        if not rosctl.load_state(self.proj).get("proposal_approval"):
+            self.proposal_round()
+        sections =["Research Questions", "Hypotheses", "Data", "Variables", "Primary Analysis", "Validation Strategy",
                     "Robustness and Sensitivity", "Multiple Comparisons and Uncertainty", "Stopping Rules", "Success Criteria"]
         body = "# Protocol\n\n" + "".join(f"## {i}. {s}\n\n{PROSE * 2}\n\n" for i, s in enumerate(sections, 1))
         body = body.replace("## 2. Hypotheses\n\n", "## 2. Hypotheses\n\nH1: leave-site-out RMSE exceeds random-CV RMSE. "
