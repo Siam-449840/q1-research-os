@@ -43,8 +43,8 @@ submits, never creates journal accounts, never emails editors.
 
 ## v1.2 requirements (enforced)
 
-Save the current guide for authors of the target journal as `submission/GUIDE_FOR_AUTHORS.(pdf|html|txt)`
-[E72]. At `rosctl approve submission` the owner confirms H22-H26 (administrative statements true, journal facts
+Save the current guide for authors of the target journal as `submission/GUIDE_FOR_AUTHORS.(pdf|html|txt)` or
+as pages under `submission/guide/` [E72]. At `rosctl approve submission` the owner confirms H22-H26 (administrative statements true, journal facts
 verified, similarity check, no confidential material sent to forbidden AI services, checker outputs reviewed).
 
 ## v1.6 (human gate)

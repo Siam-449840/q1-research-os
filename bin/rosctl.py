@@ -781,6 +781,10 @@ def cmd_verify_deps(args: argparse.Namespace) -> int:
 
 
 NEXT_HINTS = [
+    ("[C105]", "rosctl journal discover \"<journal>\"; rosctl journal save <url> --to guide|exemplar --name <name>; then "
+               "fill submission/REQUIREMENTS.csv with verbatim guide quotes (stage playbook 03_protocol.md)"),
+    ("[C106]", "use the current guideline version listed in core/GUIDELINES.csv in submission/REPORTING_CHECKLIST.md"),
+    ("[C108]", "add the statement sections the journal requires (submission/REQUIREMENTS.csv); CRediT roles verbatim"),
     ("rosctl search-data", "rosctl search-data \"<dataset query>\"   (no suitable data: plan collection, see the fallback it prints)"),
     ("rosctl approve proposal", "OWNER, in your own terminal: rosctl approve proposal   (after deciding every BLOCKER/MAJOR row)"),
     ("[suggestion", "write or fix proposal/SUGGESTION_REPORT_rN.md and proposal/SUGGESTIONS.csv (stage playbook 02_literature.md)"),
@@ -920,6 +924,37 @@ def cmd_search_data(args: argparse.Namespace) -> int:
     if ok and not any(int(r["hits"] or 0) for r in ok):
         print(rosdata.FALLBACK)
     return 0 if ok else 1
+
+
+def cmd_journal(args: argparse.Namespace) -> int:
+    """Journal requirement discovery: `discover` finds ISSN, publisher and recent open-access exemplars (OpenAlex);
+    `save` keeps one public guide page or exemplar with its URL, date and SHA-256. [C107]"""
+    root = find_root(Path.cwd())
+    try:
+        if args.action == "discover":
+            info, rows = rosreq.discover(root, args.name, rosrefs.http_fetch, args.type, args.years)
+        else:
+            written = rosreq.save_page(root, args.name, args.to, args.save_as, rosaccess.http_get_bytes)
+    except (RuntimeError, ValueError) as exc:
+        print(f"JOURNAL {args.action.upper()} FAILED: {exc}")
+        return 1
+    if args.action == "save":
+        for w in written:
+            print(f"  saved {w.relative_to(root)}")
+        print(f"  source recorded in {w.parent.relative_to(root)}/{rosreq.SOURCES_NAME}")
+        return 0
+    for key in ("journal", "issn_l", "issn", "publisher", "homepage", "openalex_id"):
+        print(f"  {key:<11} {info[key] or '-'}")
+    print(f"  exemplars  {len(rows)} recent open-access {args.type} papers -> {rosreq.EXEMPLARS} "
+          f"(raw: {info['raw_sources']}, {info['raw_works']})")
+    if len(rows) < rosreq.MIN_EXEMPLARS:
+        print(f"  WARNING: fewer than {rosreq.MIN_EXEMPLARS} exemplars; widen --years or pick exemplars by hand")
+    print("Next: find the guide pages on the journal's own site (author guidelines, editorial policies, AI policy,\n"
+          "      artwork) and save each: rosctl journal save <url> --to guide --name <page>; save >= "
+          f"{rosreq.MIN_EXEMPLAR_TEXTS} exemplars:\n"
+          "      rosctl journal save <oa_url> --to exemplar --name <name>; then fill submission/JOURNAL_PROFILE.md "
+          f"and {rosreq.REQUIREMENTS}.")
+    return 0
 
 
 def cmd_proposal(args: argparse.Namespace) -> int:
@@ -1472,6 +1507,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("query")
     s.add_argument("--source", action="append", choices=sorted(rosdata.SOURCES), help="repeatable; default all three")
     s.set_defaults(fn=cmd_search_data)
+    s = sub.add_parser("journal", help="journal requirement discovery: discover <journal name> (ISSN, publisher, "
+                                       "open-access exemplars) | save <url> --to guide|exemplar --name <name> (network)")
+    s.add_argument("action", choices=["discover", "save"])
+    s.add_argument("name", help="discover: the exact journal name; save: the page URL")
+    s.add_argument("--type", choices=rosreq.ARTICLE_TYPES, default="article", help="discover: exemplar article type")
+    s.add_argument("--years", type=int, default=2, help="discover: exemplars published in the last N years")
+    s.add_argument("--to", choices=["guide", "exemplar"], default="guide", help="save: submission/guide or exemplars")
+    s.add_argument("--name", dest="save_as", default="", help="save: file name, e.g. author-guidelines")
+    s.set_defaults(fn=cmd_journal)
     s = sub.add_parser("track", help="proposal track: show it, or (owner only) set or switch A|B; a switch resets every "
                                      "pass and approval")
     s.add_argument("action", choices=["show", "set"])

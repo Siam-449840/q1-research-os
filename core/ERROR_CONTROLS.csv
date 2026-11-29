@@ -66,12 +66,12 @@ error_id,category,error,controls,enforcement,residual_risk
 65,Manuscript,Internal inconsistency (abstract vs results),C39,fail-closed gate,medium
 66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94,fail-closed gate + human gate,medium
 67,Manuscript,Methods describe work not done,C59;H13;H27;C29,fail-closed gate + human gate,medium
-68,Manuscript,Fabricated administrative statements,C44;H22,fail-closed gate + human gate,medium
+68,Manuscript,Fabricated administrative statements,C44;H22;C108,fail-closed gate + human gate,medium
 69,Manuscript,Subtle terminology errors,H15,mandatory human gate,high
 70,Manuscript,Bangla-English mistranslation of terms,H15,mandatory human gate,high
 71,Manuscript,Close paraphrase / tortured phrases,C14;H24,fail-closed gate + human gate,medium
-72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94,fail-closed gate + human gate,low
-73,Submission,Fabricated journal facts,C50;H23,fail-closed gate + human gate,low
+72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107,fail-closed gate + human gate,low
+73,Submission,Fabricated journal facts,C50;H23;C107,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
 75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99,fail-closed gate + human gate,low
 76,Agent,Claiming everything was verified,C57;C88,fail-closed gate,low

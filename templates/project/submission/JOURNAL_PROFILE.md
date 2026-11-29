@@ -1,7 +1,7 @@
 # Journal profile
 
-<!-- Filled by the agent in protocol, BEFORE writing, from the guide for authors saved in
-submission/GUIDE_FOR_AUTHORS.(pdf|html|txt). Copy limits from the guide; never from memory or from another
+<!-- Filled by the agent in protocol, BEFORE writing, from the guide for authors saved as pages under
+submission/guide/ (rosctl journal save) or as submission/GUIDE_FOR_AUTHORS.(pdf|html|txt). Copy limits from the guide; never from memory or from another
 journal. Write "none stated" when the guide sets no limit. The protocol gate checks this file (C72); the manuscript gate
 enforces it on the manuscript (C73); `rosctl export-docx` uses the CSL style named below (C76).
 Journal must be the "Primary target journal" in PROPOSAL.md. -->
