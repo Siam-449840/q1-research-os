@@ -1114,6 +1114,19 @@ def _setup_verify(tools: List[Dict[str, str]], write: bool, which, run) -> int:
     return 1 if failed_core else 0
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    """Final report: passed, failed, unverified and human action, with the final audit and every override. [C99]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    text, failed = final_report_text(root, state, current_stage(state), stale_stages(root, state))
+    path = root / FINAL_REPORT
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    counts = re.findall(r"^## (.+) \((\d+)\)$", text, re.M)
+    print(f"wrote {FINAL_REPORT}: " + ", ".join(f"{n} {t.lower()}" for t, n in counts))
+    return 1 if failed else 0
+
+
 def cmd_render(args: argparse.Namespace) -> int:
     """DOCX -> PDF -> page images; a compliance matrix and a check of every page in submission/RENDER_REPORT.md. [C94]"""
     root = find_root(Path.cwd())
@@ -1195,6 +1208,14 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
         rep.print()
         print(f"refusing to export: the manuscript gate has {len(rep.blockers)} blocker(s). Fix them, or use --draft for a "
               "marked review copy.")
+        return 1
+    audit = [(name, r) for name, r in final_audit(root, load_state(root)) if not r.ok]
+    if audit and not args.draft:  # the final Word file needs the methodology ... reviewer audit too [C99]
+        for name, r in audit:
+            for b in r.blockers:
+                print(f"  final audit {name}: {b}")
+        print(f"refusing to export: the final audit fails on {', '.join(n for n, _ in audit)}. Fix them (`rosctl report` "
+              "lists everything), or use --draft for a marked review copy.")
         return 1
     banner = f"DRAFT: the manuscript gate reports {len(rep.blockers)} blocker(s); not for submission." if not rep.ok else ""
     out_dir = root / "submission/out"
@@ -1342,6 +1363,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
     s.add_argument("--with-sources", action="store_true", help="keep [Source: ...] bindings visible (for a supervisor)")
     s.set_defaults(fn=cmd_export_docx)
+    s = sub.add_parser("report", help="final report: passed, failed, unverified and human action (with the final audit)")
+    s.set_defaults(fn=cmd_report)
     s = sub.add_parser("setup", help="preflight, tool plan (size, cost, login), one-permission install, lock, verify")
     s.add_argument("--discipline", help="also list services this discipline needs (e.g. agriculture)")
     s.add_argument("--include-large", action="store_true", help="include LibreOffice (large) in the plan")

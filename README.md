@@ -308,7 +308,8 @@ review with another (which is exactly what review needs).
 | `rosctl log-ai --tool --model --purpose` | records AI assistance for the disclosure statement | — |
 | `rosctl run -- <command>` | runs your analysis and logs it (time, commit, exit code, outputs) | — (a failed run blocks the gate) |
 | `rosctl hash <paths>` | prints file hashes for manual provenance | — |
-| `rosctl export-docx [--draft] [--with-sources]` | builds `submission/out/manuscript.docx` with pandoc: journal citation style (CSL), figures, your Word template if `submission/reference.docx` exists; `--draft` marks a review copy, `--with-sources` keeps evidence tags for a supervisor | the manuscript gate fails (unless `--draft`); pandoc is missing |
+| `rosctl export-docx [--draft] [--with-sources]` | builds `submission/out/manuscript.docx` with pandoc: journal citation style (CSL), figures, your Word template if `submission/reference.docx` exists; `--draft` marks a review copy, `--with-sources` keeps evidence tags for a supervisor | the manuscript gate or the final audit (methodology, statistics, ethics, originality, reviewer) fails (unless `--draft`); pandoc is missing |
+| `rosctl report` | writes `submission/FINAL_REPORT.md`: passed, failed, unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and human-action items (pending or outdated approvals, every checklist override, submitting yourself), including the final audit and the render check | exits 1 while anything fails |
 | `rosctl render [--pdf PDF]` | converts `submission/out/manuscript.docx` to PDF with LibreOffice (or takes a PDF you saved from Word), renders every page to an image with poppler and writes `submission/RENDER_REPORT.md`: a compliance matrix and a check of every page | poppler or LibreOffice is missing (BLOCKED); no Word file yet |
 | `rosctl packet <stage>` | writes `review/PACKET_<stage>.md` for the owner before an approval: decision, evidence, open risks, likely reviewer questions with an answer template, checklist and overrides (English and Bangla) | the stage needs no approval (exit 2); exits 1 while the gate fails, but still writes the packet |
 | `rosctl checklist list\|add [<stage>] [--text "..."]` | shows the approval checklists and overrides; adds a project item | the item is under 6 words or the stage needs no approval; the overrides file was edited by hand |
@@ -361,7 +362,7 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 98 automated, fail-closed checks and 29 human checklist
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 99 automated, fail-closed checks and 29 human checklist
 items. A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
@@ -403,7 +404,7 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 241 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 252 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing of the v1.4-v1.6 rules:
   every mutant that disables a check makes a test fail (v1.6: 37/37).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
@@ -531,7 +532,7 @@ q1-research-os/
 │                 rosproposal.py (proposal lint) · rosbase.py (constants, utilities) · rosqa.py (content checks)
 │                 rosrefs.py (references, packages) · rosstats.py (p-values) · rosauto.py (helpers)
 │                 rosjournal.py (journal profile, export) · rosfig.py (figure size, palette, fonts)
-│                 rosrender.py (page render) · rospacket.py (review packets) · rossetup.py (setup) · gen_matrix_doc.py
+│                 rosrender.py (page render) · rospacket.py (review packets, final audit and report) · rossetup.py (setup) · gen_matrix_doc.py
 ├── core/         CONSTITUTION.md · Q1_RUBRIC.md · CONTROLS.csv · ERROR_CONTROLS.csv
 ├── skills/       q1-pipeline (+ stages intake…revision) · q1-proposal · q1-literature · q1-verify · q1-review · q1-write
 ├── domains/      agriculture · software-engineering · _template (deep packs; 96 disciplines in core/DISCIPLINES.csv)
@@ -539,7 +540,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        241 tests (incl. red-team and mutation-checked)
+├── tests/        252 tests (incl. red-team and mutation-checked)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

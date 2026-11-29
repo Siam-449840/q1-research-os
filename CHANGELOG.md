@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased: v2.0 phase P9 (final acceptance)
+
+- C99 final audit: the final Word file (`rosctl export-docx` without `--draft`) also needs a clean audit of
+  methodology, statistics, ethics (dataset licence and ethics, participant ethics in primary-data mode, AI-use
+  disclosure), originality and the reviewer panel.
+- `rosctl report`: `submission/FINAL_REPORT.md` with passed, failed, unverified (gate warnings, open
+  HYPOTHESIS/UNKNOWN gap-hunt items) and human-action items (pending or outdated approvals, every checklist
+  override, submitting yourself); exit 1 while anything fails.
+- `tests/test_acceptance.py`: a finished sample project takes an interrupted run, wrong data with honest
+  provenance, a fake citation and a requirement change; each is caught at its own gate and the project recovers
+  without skipping a stage.
+- Tests 241 -> 252.
+
 ## Unreleased: v2.0 phase P8 (documentation)
 
 - `docs/WORKFLOW.md`: a copy-paste prompt, the expected files, the gate result and the owner's part for each of

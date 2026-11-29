@@ -30,6 +30,11 @@
 6. Tick `submission/SUBMISSION_CHECKLIST.md` only with evidence. Owner runs the institutional similarity
    check (Turnitin/iThenticate).
 7. `rosctl gate submission`.
+8. **Final report (C99).** Run `rosctl report`. It writes `submission/FINAL_REPORT.md`: what passed, what
+   failed, what is unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and what only the owner
+   can do (pending or outdated approvals, every checklist override, submitting). It also runs the final audit
+   (methodology, statistics, ethics, originality, reviewer) that `rosctl export-docx` needs for the final Word
+   file. Show the owner the Failed and Unverified lists; never shorten them.
 
 ## Human gate
 

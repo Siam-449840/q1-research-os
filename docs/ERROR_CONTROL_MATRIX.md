@@ -84,7 +84,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
-| 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28 | fail-closed gate + human gate | low |
+| 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28, C99 | fail-closed gate + human gate | low |
 | 76 | Agent | Claiming everything was verified | C57, C88 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11, C88, C91 | fail-closed gate + human gate | high |
@@ -133,7 +133,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 121 | Statistics traps | Survey analysis errors | C24, H18 | fail-closed gate + human gate | medium |
 | 122 | Statistics traps | Fabricated qualitative themes and quotes | C48 | fail-closed gate | low |
 | 123 | Domain | GitHub mining without bot/fork/duplicate filtering | C24, H18 | fail-closed gate + human gate | medium |
-| 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22, C77, C80 | fail-closed gate + human gate | medium |
+| 124 | Domain | Claiming ethics approval is not needed | C24, C28, H22, C77, C80, C99 | fail-closed gate + human gate | medium |
 | 125 | Domain | Subtle equation errors | H15, C93 | mandatory human gate | high |
 | 126 | Domain | Misleading figures | C45, H12, C79, C92, C93 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52, C96 | fail-closed gate | low |
@@ -278,3 +278,4 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | H25 | human | submission | `rosctl approve submission` | No confidential or unpublished data or manuscripts were given to AI services that the applicable policies forbid. |
 | H26 | human | submission | `rosctl approve submission` | Automated checker outputs were reviewed for false positives/negatives instead of being trusted blindly. |
 | H28 | human | submission | `rosctl approve submission` | I revised every section in my own words, can explain every sentence and number without the AI, and the generative-AI declaration states accurately what the AI did. |
+| C99 | auto | submission | `final_audit` | Final acceptance: before the final Word file, `rosctl export-docx` (without --draft) needs a clean final audit of methodology (every pre-registered analysis executed, leakage-free splits, code), statistics (recomputed tests and independent re-computation), ethics (licence and ethics of every dataset, participant ethics in primary-data mode, AI-use disclosure), originality (registry-verified references, citations with evidence, no overclaiming) and the reviewer panel. `rosctl report` writes submission/FINAL_REPORT.md with passed, failed, unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and human-action items (pending or outdated approvals, every checklist override, submitting personally); exit 1 while anything fails. |

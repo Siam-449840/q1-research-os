@@ -166,3 +166,88 @@ def write_packet(root: Path, state: dict, stage: str) -> Report:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return rep
+
+
+FINAL_REPORT = "submission/FINAL_REPORT.md"
+OPEN_GAP_RE = re.compile(r"\[(HYPOTHESIS|UNKNOWN)\]")
+
+
+def ethics_audit(root: Path, state: dict) -> Report:
+    """Licence and ethics of every dataset, participant ethics in primary-data mode, and the AI-use disclosure."""
+    rep = Report("ethics")
+    rows = read_csv(root / "ledgers/DATA_PROVENANCE.csv")
+    protocol_words = words(read_text(root / "data/COLLECTION_PROTOCOL.md"))
+    for r in rows:
+        for msg in rosauto.provenance_problems(r, protocol_words):
+            rep.block(msg)
+    if "primary-data" in project_modes(state):
+        rep.extend(check_participant_ethics(root, rows))
+    rep.extend(check_ai_log(root))
+    return rep
+
+
+def final_audit(root: Path, state: dict) -> List[Tuple[str, Report]]:
+    """Before the final Word file: methodology, statistics, ethics, originality and reviewer audit. [C99]"""
+    parts = {"methodology": [check_execution(root, state), check_splits(root), check_code(root)],
+             "statistics": [check_stats(root), check_recompute(root)],
+             "ethics": [ethics_audit(root, state)],
+             "originality": [check_citations(root), check_language(root)],  # check_citations includes check_bib
+             "reviewer": [check_review(root), check_reviewer_diversity(root)]}
+    out = []
+    for name, reports in parts.items():
+        rep = Report(name)
+        for r in reports:
+            rep.extend(r)
+        out.append((name, rep))
+    return out
+
+
+def open_gap_items(root: Path) -> List[str]:
+    """Gap-hunt items still labelled HYPOTHESIS or UNKNOWN: nobody has verified them."""
+    return [f"{f.name}: {line.strip().lstrip('-').strip()}" for f in sorted((root / "review").glob("GAP_HUNT_*.md"))
+            for line in read_text(f).splitlines() if OPEN_GAP_RE.search(line)]
+
+
+def final_report_text(root: Path, state: dict, current: str, stale: List[str]) -> Tuple[str, int]:
+    """Passed / failed / unverified / human action, from the gates, the final audit and the evidence chain. [C99]"""
+    upto = STAGES[-1] if current == "DONE" else current
+    gate = run_stage_checks(root, state, upto)
+    audit = final_audit(root, state)
+    render = check_render_report(root)
+    entries, chain = read_manifest(root)
+    passed, failed, unverified, human = [], [], [], []
+    for st in STAGES:
+        rec, appr = state.get("passed", {}).get(st), state.get("approvals", {}).get(st)
+        if rec and st not in stale:
+            passed.append(f"stage `{st}`: gate passed {rec.get('at', '?')}"
+                          + (f"; approved by {appr.get('by', '?')} {appr.get('at', '?')}" if appr else ""))
+        elif st in stale:
+            failed.append(f"stage `{st}`: its inputs changed after it passed; run `rosctl change --reason \"...\"`")
+        if st in APPROVAL_STAGES and not appr:
+            human.append(f"approve `{st}` after reading `rosctl packet {st}` (`rosctl approve {st}`)")
+        elif appr and (st in stale or [c for c in human_controls(root, st) if c not in appr.get("checklist", [])]):
+            human.append(f"approve `{st}` again: its inputs or checklist changed since you approved (`rosctl approve {st}`)")
+    failed += [f"gate `{upto}`: {b}" for b in gate.blockers]
+    for name, rep in audit:
+        if rep.ok:
+            passed.append(f"final audit `{name}`: no blockers")
+        failed += [f"final audit `{name}`: {b}" for b in rep.blockers]
+    if render.ok:
+        passed.append("render: every page of the final PDF was checked and none is flagged")
+    else:
+        failed += [f"render: {b}" for b in render.blockers]
+    if chain:
+        failed += [f"evidence chain: {p}" for p in chain]
+    else:
+        passed.append(f"evidence chain: intact ({len(entries)} manifest entries; `rosctl verify` for details)")
+    warnings = gate.warnings + [w for _, rep in audit for w in rep.warnings] + render.warnings
+    unverified += list(dict.fromkeys(warnings))
+    unverified += [f"open gap-hunt item: {g}" for g in open_gap_items(root)]
+    human += [f"checklist override (your decision, keep it justified): {o}" for o in override_lines(root)]
+    human.append("submit the paper yourself after your institution's similarity check; the framework never submits")
+    lines = ["# Final report", "", f"Generated {now_utc()} by `rosctl report`. Current stage: {current}. "
+             "Do not edit; re-generate it after any change.", ""]
+    for title, items, empty in (("Passed", passed, "Nothing has passed yet."), ("Failed", failed, "None."),
+                                ("Unverified", unverified, "None recorded."), ("Human action", human, "None.")):
+        lines += [f"## {title} ({len(items)})", ""] + [f"- {i}" for i in items or [empty]] + [""]
+    return "\n".join(lines), len(failed)
