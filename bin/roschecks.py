@@ -418,14 +418,21 @@ def check_language(root: Path) -> Report:
 
 
 def analysis_code_files(root: Path) -> List[Path]:
+    """Live analysis code for static lint. analysis/archive/ holds verbatim copies of superseded scripts kept as
+    provenance: they are never edited (that would break their recorded hashes), so they are not linted; they stay
+    hashed as run inputs (analysis_inputs) and in the output manifest."""
     exts = {".py", ".r", ".jl", ".m"}
-    return sorted(p for p in (root / "analysis").rglob("*") if p.is_file() and p.suffix.lower() in exts
-                  and "tests" not in p.relative_to(root / "analysis").parts)
+    out = []
+    for p in (root / "analysis").rglob("*") if (root / "analysis").is_dir() else []:
+        parts = p.relative_to(root / "analysis").parts
+        if p.is_file() and p.suffix.lower() in exts and "tests" not in parts and parts[0] != "archive":
+            out.append(p)
+    return sorted(out)
 
 
 def check_code(root: Path) -> Report:
     rep = _wrap("code", rosqa.check_code(analysis_code_files(root), root))
-    coded = [r["column"] for r in read_csv(root / "data/SCHEMA.csv")
+    coded = [r for r in read_csv(root / "data/SCHEMA.csv")
              if r.get("type") == "categorical" and r.get("coded_numeric", "").lower() == "yes"]
     rep.extend(_wrap("factors", rosqa.check_factor_formulas(analysis_code_files(root), root, coded)))
     return rep
@@ -518,15 +525,78 @@ def analysis_inputs(root: Path) -> Dict[str, str]:
             if p.is_file() and "__pycache__" not in p.parts} if (root / "analysis").is_dir() else {}
 
 
+RETAINED_RUNS = Path("ledgers/RETAINED_RUNS.jsonl")
+
+
+def retained_entry_hash(entry: dict) -> str:
+    body = {k: v for k, v in entry.items() if k != "hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def read_retained(root: Path) -> Tuple[List[dict], List[str]]:
+    """Entries of the hash-chained RETAINED_RUNS ledger (written only by the owner's `rosctl retain-run`) and every
+    problem: broken chain, or an entry with no matching 'retain-run' entry in STAGE_MANIFEST (typed by hand)."""
+    entries, problems, prev = [], [], ""
+    path = root / RETAINED_RUNS
+    lines = read_text(path).splitlines() if path.exists() else []
+    if not lines:
+        return entries, problems
+    chained = set()
+    for line in read_text(root / "ledgers/STAGE_MANIFEST.jsonl").splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if m.get("event") == "retain-run":
+            chained.add(m.get("retained"))
+    for n, line in enumerate(lines, 1):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            problems.append(f"{RETAINED_RUNS} line {n} is not valid JSON [E31]")
+            break
+        if entry.get("seq") != n or entry.get("prev") != prev or entry.get("hash") != retained_entry_hash(entry):
+            problems.append(f"{RETAINED_RUNS} line {n} breaks the hash chain (edited, removed or reordered) [E31]")
+            break
+        if entry["hash"] not in chained:
+            problems.append(f"{RETAINED_RUNS} line {n} has no 'retain-run' entry in STAGE_MANIFEST: only the owner's "
+                            f"`rosctl retain-run` may write it [E31]")
+            break
+        entries.append(entry)
+        prev = entry["hash"]
+    return entries, problems
+
+
 def check_outputs(root: Path) -> Report:
-    """Every output file must be byte-identical to what a logged run produced, and not stale. [E31,E49,E50,E102,E128]"""
+    """Every output file must be byte-identical to what a logged run produced, and not stale. [E31,E49,E50,E102,E128]
+
+    Files of a failed or aborted run that the owner retained with `rosctl retain-run` are a warning while every byte
+    matches the retained SHA-256; a changed or missing retained file, or one cited as evidence, blocks."""
     rep = Report("outputs")
     manifest = output_manifest(root)
     scripts = {r.get("results_file"): r.get("script") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")}
     scripts.update({r.get("figure_file"): r.get("script") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")})
     current_inputs = analysis_inputs(root)
-    for path, sha in sorted(tracked_outputs(root).items()):
+    retained, problems = read_retained(root)
+    for msg in problems:
+        rep.block(msg)
+    kept = {p: (sha, e) for e in retained for p, sha in e.get("files", {}).items()}
+    outputs = tracked_outputs(root)
+    retained_ok: Dict[str, int] = {}
+    for path in sorted(set(kept) - set(outputs)):
+        rep.block(f"{path} of retained run {kept[path][1]['folder']} is missing: results are never deleted (Rule 8) [E31]")
+    for path, sha in sorted(outputs.items()):
         rec = manifest.get(path)
+        if (rec is None or rec["sha"] != sha) and path in kept:
+            r_sha, entry = kept[path]
+            if r_sha != sha:
+                rep.block(f"{path} changed after the owner retained run {entry['folder']} (retained files are read-only) [E31]")
+            elif path in scripts:
+                rep.block(f"{path} belongs to retained (failed/aborted) run {entry['folder']} and is cited in "
+                          f"NUMBER_PROVENANCE/FIGURE_MANIFEST: a retained run is never evidence [E31]")
+            else:
+                retained_ok[entry["folder"]] = retained_ok.get(entry["folder"], 0) + 1
+            continue
         if rec is None or rec["sha"] != sha:
             how = {"literature/text": "`rosctl fetch-text`", "ledgers/RECOMPUTATION_AUDIT.csv": "a logged re-computation script"}
             hint = next((v for k, v in how.items() if path.startswith(k)), "a logged `rosctl run`")
@@ -535,6 +605,10 @@ def check_outputs(root: Path) -> Report:
         script = scripts.get(path)
         if script and script in rec["inputs"] and current_inputs.get(script) != rec["inputs"][script]:
             rep.block(f"{path} is STALE: {script} changed after the run that produced it; re-run [E102,E128]")
+    for e in retained:
+        if retained_ok.get(e["folder"]):
+            rep.warn(f"{e['folder']}: {retained_ok[e['folder']]} file(s) of a failed/aborted run retained by the owner "
+                     f"({e['at']}): {e['reason']} [E31]")
     return rep
 
 

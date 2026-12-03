@@ -765,6 +765,174 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
     return 0
 
 
+RUN_STAMP_RE = re.compile(r"(\d{8}T\d{6}Z)$")
+RUN_MATCH_SECONDS = 10  # a run folder is stamped within seconds of its process start
+
+
+def _run_log_reference(root: Path, folder: str, explicit: str) -> Optional[dict]:
+    """The RUN_LOG row of the run that wrote `folder`: the row whose timestamp is `explicit`, or else the row whose start
+    (end time minus duration) is closest to the folder's UTC stamp, within RUN_MATCH_SECONDS."""
+    rows = read_csv(root / "ledgers/RUN_LOG.csv")
+    pick = lambda r, how: {"timestamp_utc": r.get("timestamp_utc", ""), "exit_code": r.get("exit_code", ""),  # noqa: E731
+                           "command": r.get("command", ""), "match": how}
+    if explicit:
+        row = next((r for r in rows if r.get("timestamp_utc") == explicit), None)
+        return pick(row, "explicit") if row else None
+    m = RUN_STAMP_RE.search(Path(folder).name)
+    if not m:
+        return None
+    stamp = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    best, gap = None, None
+    for r in rows:
+        try:
+            end = datetime.strptime(r.get("timestamp_utc", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            start = end.timestamp() - float(r.get("duration_s") or 0)
+        except ValueError:
+            continue
+        d = abs(start - stamp.timestamp())
+        if d <= RUN_MATCH_SECONDS and (gap is None or d < gap):
+            best, gap = r, d
+    return pick(best, f"start time within {gap:.1f} s of the folder stamp") if best else None
+
+
+def _decision_reference(root: Path, folder: str, timestamp: str) -> Optional[dict]:
+    """The DECISION_LOG row with this timestamp, accepted only if its text names the folder."""
+    for r in read_csv(root / "ledgers/DECISION_LOG.csv"):
+        if r.get("timestamp_utc") == timestamp:
+            text = " ".join(v or "" for v in r.values())
+            return {"timestamp_utc": timestamp, "excerpt": text[:300]} if folder in text else None
+    return None
+
+
+def cmd_retain_run(args: argparse.Namespace) -> int:
+    """HUMAN ONLY: keep a failed or aborted run's folder unchanged (Rule 8) as a recorded, never-cited artefact. [E31]
+
+    Writes every file's SHA-256, the RUN_LOG row (exit code) and/or the DECISION_LOG entry that explains the run, and
+    the reason to the hash-chained ledgers/RETAINED_RUNS.jsonl, chained into STAGE_MANIFEST. check_outputs then
+    reports those files as a warning while every byte matches, and blocks if one changes, disappears or is cited."""
+    root = find_root(Path.cwd())
+    if _human_guard():
+        return 3
+    if len(args.reason.split()) < 5:
+        print("error: --reason must explain in >= 5 words why the run failed or was aborted and why it is kept")
+        return 2
+    folder_path = (Path.cwd() / args.folder).resolve()
+    try:
+        folder = folder_path.relative_to(root).as_posix()
+    except ValueError:
+        print(f"error: {args.folder} is outside the project")
+        return 2
+    if not folder_path.is_dir() or not any(folder.startswith(d + "/") for d in OUTPUT_DIRS):
+        print(f"error: {folder} must be an existing run folder inside {', '.join(OUTPUT_DIRS)}")
+        return 2
+    entries, problems = read_retained(root)
+    if problems:
+        print(f"error: {problems[0]}")
+        return 2
+    if any(e["folder"] == folder or folder.startswith(e["folder"] + "/") or e["folder"].startswith(folder + "/")
+           for e in entries):
+        print(f"error: {folder} (or a folder inside or around it) is already retained")
+        return 2
+    files = {k: v for k, v in tracked_outputs(root).items() if k.startswith(folder + "/")}
+    if not files:
+        print(f"error: {folder} has no output files")
+        return 2
+    cited = {r.get("results_file") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")}
+    cited |= {r.get("figure_file") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")}
+    if set(files) & cited:
+        print(f"error: {sorted(set(files) & cited)[0]} is cited as evidence; a retained run can never be cited")
+        return 2
+    run = _run_log_reference(root, folder, args.run_log)
+    if args.run_log and run is None:
+        print(f"error: no RUN_LOG row has timestamp_utc {args.run_log}")
+        return 2
+    decision = _decision_reference(root, folder, args.decision) if args.decision else None
+    if args.decision and decision is None:
+        print(f"error: no DECISION_LOG row at {args.decision} names {folder}")
+        return 2
+    if run is None and decision is None:
+        print(f"error: no RUN_LOG row starts within {RUN_MATCH_SECONDS} s of the folder stamp; give --run-log "
+              f"<timestamp_utc> or --decision <DECISION_LOG timestamp_utc that names {folder}>")
+        return 2
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": getpass.getuser(), "folder": folder,
+             "reason": args.reason, "run_log": run, "decision": decision, "files": files,
+             "prev": entries[-1]["hash"] if entries else ""}
+    entry["hash"] = retained_entry_hash(entry)
+    append_manifest(root, "retain-run", "analysis", folder=folder, retained=entry["hash"], n_files=len(files))
+    with (root / RETAINED_RUNS).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    ref = f"RUN_LOG {run['timestamp_utc']} (exit {run['exit_code']})" if run else "no RUN_LOG row"
+    ref += f"; DECISION_LOG {decision['timestamp_utc']}" if decision else ""
+    print(f"Retained {folder}: {len(files)} files hashed; {ref}. Any change to these files blocks again.")
+    return 0
+
+
+def _git(path: Path, *cmd: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}  # never rewrite .git/index while checking
+    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, env=env, timeout=600)
+
+
+def cmd_rehash_data(args: argparse.Namespace) -> int:
+    """HUMAN ONLY: re-record the hash of a git-clone dataset after git bookkeeping changed it, once git proves the
+    content is untouched: HEAD equals the HEAD recorded in DATA_PROVENANCE notes (if any), no tracked, untracked or
+    ignored file differs from HEAD, and the object store is connected. Old and new hashes go to DATA_PROVENANCE
+    notes and STAGE_MANIFEST. Other datasets are never rehashed: changed raw data is added as a new version. [E104]"""
+    root = find_root(Path.cwd())
+    if _human_guard():
+        return 3
+    if len(args.reason.split()) < 5:
+        print("error: --reason must explain in >= 5 words what changed the hash")
+        return 2
+    prov = root / "ledgers/DATA_PROVENANCE.csv"
+    with prov.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        header, rows = list(reader.fieldnames or []), list(reader)
+    row = next((r for r in rows if r.get("dataset_id") == args.dataset_id), None)
+    if row is None:
+        print(f"error: no dataset {args.dataset_id} in ledgers/DATA_PROVENANCE.csv")
+        return 2
+    path = root / row.get("path", "")
+    if not (path / ".git").is_dir():
+        print(f"error: {args.dataset_id} is not a git clone ({row.get('path')}/.git missing); raw data that changed is "
+              f"added again as a new dataset version, never rehashed")
+        return 2
+    head = _git(path, "rev-parse", "HEAD")
+    if head.returncode != 0:
+        print(f"error: git cannot read HEAD of {row.get('path')}: {head.stderr.strip()}")
+        return 2
+    head_sha = head.stdout.strip()
+    recorded = re.search(r"\bHEAD ([0-9a-f]{40})\b", row.get("notes", "") + " " + row.get("source_url", ""))
+    if recorded and recorded.group(1) != head_sha:
+        print(f"error: HEAD is {head_sha}, but DATA_PROVENANCE records {recorded.group(1)}")
+        return 2
+    status = _git(path, "-c", "core.fileMode=false", "status", "--porcelain", "--untracked-files=all", "--ignored")
+    if status.returncode != 0 or status.stdout.strip():
+        print(f"error: {row.get('path')} differs from HEAD (tracked, untracked or ignored files):\n"
+              f"{(status.stdout or status.stderr).strip()[:2000]}")
+        return 2
+    fsck = _git(path, "fsck", "--connectivity-only", "--no-dangling")
+    if fsck.returncode != 0:
+        print(f"error: git fsck failed for {row.get('path')}: {fsck.stderr.strip()[:2000]}")
+        return 2
+    old, new = row.get("sha256", ""), rosauto.dataset_hash(path, sha256_file)
+    if old == new:
+        print(f"{args.dataset_id}: recorded hash already matches; nothing to do.")
+        return 0
+    note = (f"rehash {now_utc()} by {getpass.getuser()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
+            f"{head_sha} verified, no file differs from HEAD (file modes ignored), fsck connected; reason: {args.reason}")
+    row["notes"] = (row.get("notes", "") + " | " + note).strip(" |")
+    row["sha256"] = new
+    append_manifest(root, "rehash-data", "data", dataset=args.dataset_id, old_sha256=old, new_sha256=new,
+                    git_head=head_sha, reason=args.reason)
+    with prov.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    print(f"{args.dataset_id}: sha256 {old[:16]}... -> {new[:16]}... (HEAD {head_sha[:12]} verified). "
+          f"Next: rosctl change --reason \"...\" and rosctl gate data.")
+    return 0
+
+
 def cmd_verify_deps(args: argparse.Namespace) -> int:
     """Network step: check declared packages exist on PyPI/CRAN and are not brand new. [E105]"""
     root = find_root(Path.cwd())
@@ -1567,6 +1735,18 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("relock-tests", help="HUMAN ONLY: accept changed tests after review")
     s.add_argument("--reason", required=True)
     s.set_defaults(fn=cmd_relock_tests)
+    s = sub.add_parser("retain-run", help="HUMAN ONLY: keep a failed/aborted run folder unchanged as a hashed, never-cited "
+                                         "artefact (E31 becomes a warning while every byte matches)")
+    s.add_argument("folder")
+    s.add_argument("--reason", required=True, help="why the run failed or was aborted and why it is kept (>= 5 words)")
+    s.add_argument("--run-log", default="", help="timestamp_utc of the RUN_LOG row (default: matched by start time)")
+    s.add_argument("--decision", default="", help="timestamp_utc of a DECISION_LOG row that names the folder")
+    s.set_defaults(fn=cmd_retain_run)
+    s = sub.add_parser("rehash-data", help="HUMAN ONLY: re-record a git-clone dataset's hash after git verifies its "
+                                          "content is unchanged")
+    s.add_argument("dataset_id")
+    s.add_argument("--reason", required=True, help="what changed the hash (>= 5 words)")
+    s.set_defaults(fn=cmd_rehash_data)
     s = sub.add_parser("ack-injection", help="HUMAN ONLY: acknowledge an inspected source flagged for prompt injection")
     s.add_argument("file")
     s.set_defaults(fn=cmd_ack_injection)

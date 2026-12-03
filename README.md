@@ -342,6 +342,8 @@ review with another (which is exactly what review needs).
 | `rosctl checklist remove <id> --reason "..."` | drop a checklist item that does not apply to this project (reason of >= 8 words; logged and shown in every packet) |
 | `rosctl relock-tests --reason "..."` | accept changed tests after analysis |
 | `rosctl ack-injection <file>` | confirm you inspected a source flagged for hidden instructions |
+| `rosctl retain-run <folder> --reason "..." [--run-log TS] [--decision TS]` | keep a failed or aborted run folder unchanged (Rule 8): hashes every file, records the RUN_LOG row (exit code) or the DECISION_LOG entry and your reason in the hash-chained `ledgers/RETAINED_RUNS.jsonl`; its files are then a warning, and block again if a byte changes, a file disappears or one is cited |
+| `rosctl rehash-data <id> --reason "..."` | re-record the hash of a git-clone dataset after git bookkeeping changed it, only after git shows HEAD as recorded, no file differing from HEAD and a connected object store; old and new hashes go to DATA_PROVENANCE notes and STAGE_MANIFEST |
 
 ## 11. Your approvals: the human checklist
 

@@ -117,9 +117,8 @@ PHASES = {'v1.5': {'tests': None,
                      '    if problems:\n        raise RuntimeError',
                      '    if False:\n        raise RuntimeError'),
                     (None,
-                     '    lines = "".join(f"{f.relative_to(path).as_posix()}\\t{sha256(f)}\\n" for f in '
-                     'dataset_files(path))',
-                     '    lines = "".join(f"{f.relative_to(path).as_posix()}\\n" for f in dataset_files(path))'),
+                     '\\t{sha256(f)}\\n" for f in dataset_files(path)',  # folder hash without file content
+                     '\\n" for f in dataset_files(path)'),
                     (None, 'f.is_file() and f.name not in IGNORED_FILES', 'f.is_file()'),
                     (None, '    if not missing:\n        return old', '    if True:\n        return old'),
                     (None, '    for f in dataset_files(target):\n        f.chmod(0o444)', '    pass'),

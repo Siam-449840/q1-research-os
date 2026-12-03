@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
 Findings = Tuple[List[str], List[str]]
-ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
+ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings|factor)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
 
 # ----------------------------------------------------------------------------- manuscript language
 
@@ -212,20 +212,107 @@ def check_code(files: List[Path], root: Path) -> Findings:
     return blockers, []
 
 
-def check_factor_formulas(files: List[Path], root: Path, coded_categoricals: List[str]) -> Findings:
-    """Numeric-coded categorical columns used in a model formula must be wrapped as factors. [E115]"""
+FORMULA_STRING_RE = re.compile(r"""(['"])((?:(?!\1).)*~(?:(?!\1).)*)\1""")  # a quoted string containing ~
+JULIA_FORMULA_RE = re.compile(r"@formula\s*\((.*)\)")
+FACTOR_WRAP_RE = re.compile(r"(C|factor|as\.factor|as_factor)\(\s*$")
+BINARY_VALUES = {"0", "1", "0.0", "1.0"}
+
+
+def _r_code(line: str) -> str:
+    """An R line without its trailing comment ('#' outside quotes)."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            quote = "" if ch == quote and line[i - 1] != "\\" else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#":
+            return line[:i]
+    return line
+
+
+def formula_rhs(line: str, suffix: str) -> List[str]:
+    """Right-hand sides of the model formulas on one line. R: every '~' is a formula operator. Python and MATLAB: only
+    formulas written as string literals ('y ~ x + C(g)'), so bitwise or logical not (`X[~mask]`, `~held`) never
+    counts. Julia: @formula(...) and string literals. The outcome on the left of '~' is never a covariate."""
+    suffix = suffix.lower()
+    if suffix == ".r":
+        code = _r_code(line)
+        return [code.split("~", 1)[1]] if "~" in code else []
+    found = [m.group(2) for m in FORMULA_STRING_RE.finditer(line)]
+    if suffix == ".jl":
+        found += [m.group(1) for m in JULIA_FORMULA_RE.finditer(line) if "~" in m.group(1)]
+    return [f.split("~", 1)[1] for f in found if "~" in f]
+
+
+def _dataset_tokens(file: str) -> List[str]:
+    """Ways a script names a dataset file: its basename, its stem, and the stem without a trailing number
+    (census_sim_01.csv is also named by a 'census_sim_*' pattern)."""
+    p = Path(file)
+    tokens = {p.name, p.stem}
+    base = re.sub(r"[_\-.]?\d+$", "", p.stem)
+    if len(base) >= 3:
+        tokens.add(base)
+    return sorted(tokens)
+
+
+def _binary_column(row: Dict[str, str], root: Path, cache: Dict[Tuple[str, str], bool]) -> bool:
+    """A 0/1-coded column needs no factor wrapper: its coefficient is the contrast either way. Binary if SCHEMA gives
+    min 0 and max 1, or if every non-empty value in the (CSV, <= 50 MB) data file is 0 or 1."""
+    key = (row.get("file", ""), row.get("column", ""))
+    if key in cache:
+        return cache[key]
+    lo, hi = (row.get("min") or "").strip(), (row.get("max") or "").strip()
+    result = False
+    if lo in {"0", "0.0"} and hi in {"1", "1.0"}:
+        result = True
+    elif key[0]:
+        path = root / key[0]
+        if path.is_file() and path.suffix.lower() == ".csv" and path.stat().st_size <= 50 * 2 ** 20:
+            with path.open(newline="", encoding="utf-8", errors="replace") as fh:
+                reader = csv.DictReader(fh)
+                if reader.fieldnames and key[1] in reader.fieldnames:
+                    values = {(r.get(key[1]) or "").strip() for r in reader} - {"", "NA", "nan"}
+                    result = bool(values) and values <= BINARY_VALUES
+    cache[key] = result
+    return result
+
+
+def check_factor_formulas(files: List[Path], root: Path, coded_categoricals: List) -> Findings:
+    """Numeric-coded categorical columns used as covariates in a model formula must be wrapped as factors. [E115]
+
+    coded_categoricals: SCHEMA rows (dicts with file, column, min, max) or bare column names (applied everywhere).
+    A script that names one or more SCHEMA dataset files is checked against those datasets' columns only; a script
+    that names none is checked against all of them. Outcomes (left of '~'), 0/1 binary columns and lines annotated
+    '# ros: allow-factor <reason>' are not reported; each (file, line, column) is reported once."""
+    rows = [{"file": "", "column": c} if isinstance(c, str) else c for c in coded_categoricals]
     blockers: List[str] = []
+    seen = set()
+    cache: Dict[Tuple[str, str], bool] = {}
     for f in files:
-        for ln, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            if "~" not in line:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        named = [r for r in rows if r.get("file") and any(re.search(rf"(?<![\w]){re.escape(t)}", text)
+                                                          for t in _dataset_tokens(r["file"]))]
+        scope = named + [r for r in rows if not r.get("file")] if named else rows
+        by_col: Dict[str, List[Dict[str, str]]] = {}
+        for r in scope:
+            by_col.setdefault(r["column"], []).append(r)
+        for ln, line in enumerate(lines, 1):
+            if "~" not in line or _annotated(lines, ln - 1, "factor"):
                 continue
-            for col in coded_categoricals:
-                for m in re.finditer(rf"(?<![\w.]){re.escape(col)}(?![\w.])", line):
-                    before = line[:m.start()]
-                    if not re.search(r"(C|factor|as\.factor|as_factor)\(\s*$", before):
-                        blockers.append(f"{f.relative_to(root)}:{ln} numeric-coded categorical '{col}' used in a formula "
-                                        f"without C()/factor(): it would be treated as continuous [E115]")
-                        break
+            for rhs in formula_rhs(line, f.suffix):
+                for col, col_rows in by_col.items():
+                    key = (str(f.relative_to(root)), ln, col)
+                    if key in seen or all(_binary_column(r, root, cache) for r in col_rows):
+                        continue
+                    for m in re.finditer(rf"(?<![\w.]){re.escape(col)}(?![\w.])", rhs):
+                        if not FACTOR_WRAP_RE.search(rhs[:m.start()]):
+                            seen.add(key)
+                            blockers.append(f"{key[0]}:{ln} numeric-coded categorical '{col}' used in a formula "
+                                            f"without C()/factor(): it would be treated as continuous (if intended, "
+                                            f"annotate '# ros: allow-factor <reason>') [E115]")
+                            break
     return blockers, []
 
 
