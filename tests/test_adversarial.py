@@ -106,6 +106,39 @@ class TestRedTeam(TestEndToEnd):
         card.write_text(card.read_text().replace("novelty,4,", "novelty,5,"))
         self.assert_blocked("scorecard 'novelty' = 5 exceeds the lowest reviewer score 4", stage="review")
 
+    def _c71_lines(self):
+        _, out = quiet(rosctl.main, ["gate", "review"])
+        return [l for l in out.splitlines() if "[C71]" in l]
+
+    def _review_with_novelty(self, role_rev, score, drop=False):
+        text = (self.proj / "review/REVIEW_editor_v1.md").read_text()
+        if drop:
+            text = "\n".join(l for l in text.splitlines() if not l.startswith("SCORE|novelty|")) + "\n"
+        else:
+            text = text.replace("SCORE|novelty|4|", f"SCORE|novelty|{score}|")
+        (self.proj / f"review/REVIEW_{role_rev}.md").write_text(text)
+
+    def test_superseded_review_score_does_not_block_a_later_revision(self):
+        """C71 uses each role's latest revision: a v1 score of 3 superseded by a v2 score of 4 does not block."""
+        self.s8_review()
+        self._review_with_novelty("domain_v1", 3)
+        self.assertTrue(any("'novelty' = 4 exceeds the lowest reviewer score 3" in l for l in self._c71_lines()))
+        self._review_with_novelty("domain_v2", 4)
+        self.assertFalse(any("'novelty'" in l for l in self._c71_lines()))
+
+    def test_partial_re_review_keeps_the_roles_earlier_score(self):
+        """A later revision that omits a dimension cannot drop that role's earlier, lower score for it."""
+        self.s8_review()
+        self._review_with_novelty("domain_v1", 3)
+        self._review_with_novelty("domain_v2", None, drop=True)
+        self.assertTrue(any("'novelty' = 4 exceeds the lowest reviewer score 3" in l for l in self._c71_lines()))
+
+    def test_latest_revision_with_a_lower_score_still_blocks(self):
+        """C71 never inflates: a v2 score below the same role's v1 score is the one that counts."""
+        self.s8_review()
+        self._review_with_novelty("editor_v2", 3)
+        self.assertTrue(any("'novelty' = 4 exceeds the lowest reviewer score 3" in l for l in self._c71_lines()))
+
     def test_missing_novelty_pre_review_blocks_s1(self):
         (self.proj / "review/PRE_REVIEW_literature.md").unlink()
         self.assert_blocked("review/PRE_REVIEW_literature.md missing", stage="literature")

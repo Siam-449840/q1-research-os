@@ -698,10 +698,24 @@ def check_review(root: Path) -> Report:
             rep.block(f"dimension '{dim}': evidence column empty (scores need justification)")
         if row.get("reviewer", "").strip().lower() in SELF_REVIEWERS:
             rep.block(f"dimension '{dim}': reviewer '{row.get('reviewer')}' is not independent")
-    given: Dict[str, List[float]] = {}
+    # C71 counts the current opinion of each reviewer role. For each role (REVIEW_<role>_v<N>.md) and each
+    # dimension, the score comes from the highest revision N of that role that scored the dimension, so a
+    # superseded v1 score does not block forever after a v2 re-review, and a re-review that leaves a dimension
+    # out cannot drop that role's earlier (possibly lower) score. A file without _v<N> counts as revision 0.
+    latest: Dict[str, Dict[str, Tuple[int, List[float]]]] = {}
     for p in (root / "review").glob("REVIEW_*.md"):
+        m = re.match(r"^REVIEW_(.+?)(?:_v(\d+))?\.md$", p.name)
+        role, rev = m.group(1).lower(), int(m.group(2) or 0)
         for dim, val in re.findall(r"^SCORE\|([a-z_]+)\|(\d(?:\.\d)?)\b", read_text(p), re.M):
-            given.setdefault(dim, []).append(float(val))
+            cur = latest.setdefault(role, {}).get(dim)
+            if cur is None or rev > cur[0]:
+                latest[role][dim] = (rev, [float(val)])
+            elif rev == cur[0]:
+                cur[1].append(float(val))
+    given: Dict[str, List[float]] = {}
+    for dims in latest.values():
+        for dim, (_, vals) in dims.items():
+            given.setdefault(dim, []).extend(vals)
     for dim in RUBRIC_DIMENSIONS:
         s_card = to_float((scores.get(dim) or {}).get("score", ""))
         if dim not in given:

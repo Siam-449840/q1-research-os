@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased: C71 counts each reviewer role's latest revision
+
+- **C71 (scorecard never above reviewer scores).** Before, the lowest score over every `review/REVIEW_*.md` counted,
+  so a v1 score kept blocking after the same role re-reviewed the revised paper in v2. Now, for each role
+  (`REVIEW_<role>_v<N>.md`) and each dimension, the score of the highest revision that scored that dimension
+  counts; the scorecard still may not exceed the minimum across roles. A re-review that omits a dimension keeps
+  that role's earlier score, and a lower later score still blocks. Superseded reports stay on disk as the audit
+  trail. Regression tests in `tests/test_adversarial.py`.
+
 ## Unreleased: v3.0 phase P10 (journal requirement discovery, REQUIREMENTS.csv, GUIDELINES.csv)
 
 - **Discovery (C107).**
