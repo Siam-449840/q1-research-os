@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import ProjectCase, quiet, rosctl  # noqa: E402
+from test_studio import PinnedPlatform  # noqa: E402
 
 rosmanu = rosctl.rosmanu
 rosstudio = rosctl.rosstudio
@@ -161,7 +162,7 @@ class TestSeparation(ProjectCase):
         self.assertTrue(any("INTERNAL_" in w for w in rosctl.check_separation(self.proj).warnings))
 
 
-class TestBrains(ProjectCase):
+class TestBrains(PinnedPlatform):
     def test_exactly_four_brains_with_opencode_and_auth_evidence_only(self):
         ids = [a["id"] for a in rosstudio.AGENTS]
         self.assertEqual(ids, ["antigravity", "claude", "codex", "opencode"])

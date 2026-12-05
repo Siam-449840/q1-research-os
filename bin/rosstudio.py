@@ -1043,7 +1043,10 @@ class Studio:
         argv = [sys.executable, str(ROSCTL), *action["argv"](values)]
         banner = ["Q1 Research OS - your decision", f"Project: {root}", f"Action: {action['label']}",
                   "Read each question and answer it yourself. Nothing is recorded unless you confirm."]
-        _, cmd = terminal_script(root, argv, "Q1 Research OS - your decision", banner)
+        try:
+            _, cmd = terminal_script(root, argv, "Q1 Research OS - your decision", banner)
+        except ValueError as exc:  # e.g. Linux or WSL without a terminal emulator: say exactly what to type instead
+            raise ValueError(f"{exc}. Or open any terminal in {root} and type: {display_command(argv)}") from exc
         self.launcher(cmd)
         return 200, {"opened": True, "command": display_command(argv)}
 
@@ -1099,7 +1102,10 @@ class Studio:
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
         prompt = str(b.get("prompt", ""))[:20000]
-        cmd = agent_window(agent, root, prompt)
+        try:
+            cmd = agent_window(agent, root, prompt)
+        except ValueError as exc:
+            raise ValueError(f"{exc}. Or start {agent['name']} yourself in {root} and paste the task (Copy button)") from exc
         if agent["kind"] == "ide" and prompt:
             copy_text(prompt)
         self.launcher(cmd)

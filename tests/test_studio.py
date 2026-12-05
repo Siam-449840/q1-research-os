@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -168,7 +169,32 @@ class TestJobs(ProjectCase):
         self.assertNotIn("understanding", self.state().get("approvals", {}))
 
 
-class TestSecureWindow(ProjectCase):
+class PinnedPlatform(ProjectCase):
+    """Window commands are platform code: pin the platform so a CI runner without a terminal emulator gives the
+    same result as a desktop. Linux paths are tested on their own below."""
+
+    def setUp(self):
+        super().setUp()
+        pin = mock.patch.object(rosstudio, "platform_name", return_value="mac")
+        pin.start()
+        self.addCleanup(pin.stop)
+
+
+class TestLinuxWindows(ProjectCase):
+    def test_linux_uses_the_first_terminal_found_and_says_what_to_type_without_one(self):
+        with mock.patch.object(rosstudio, "platform_name", return_value="linux"), \
+                mock.patch.object(rosstudio.shutil, "which", side_effect=lambda c: "/usr/bin/gnome-terminal" if c == "gnome-terminal" else None):
+            _, cmd = rosstudio.terminal_script(self.proj, ["true"], "t", ["b"])
+        self.assertEqual(cmd[:3], ["gnome-terminal", "--", "bash"])
+        studio = rosstudio.Studio(rosctl, self.proj, launcher=lambda c: None)
+        with mock.patch.object(rosstudio, "platform_name", return_value="linux"), \
+                mock.patch.object(rosstudio.shutil, "which", return_value=None):
+            with self.assertRaises(ValueError) as cm:
+                studio.secure_window({}, {"action": "approve", "values": {"stage": "protocol"}})
+        self.assertIn("rosctl approve protocol", str(cm.exception))  # the exact command to type instead
+
+
+class TestSecureWindow(PinnedPlatform):
     def test_owner_decision_only_opens_a_window_and_records_nothing(self):
         opened = []
         studio = rosstudio.Studio(rosctl, self.proj, launcher=opened.append)
@@ -191,7 +217,7 @@ class TestSecureWindow(ProjectCase):
             studio.secure_window({}, {"action": "approve", "values": {"stage": "analysis"}})
 
 
-class TestAgents(ProjectCase):
+class TestAgents(PinnedPlatform):
     def test_detection_task_and_window_command(self):
         fake = {"claude": "/usr/local/bin/claude"}
         studio = rosstudio.Studio(rosctl, self.proj, which=lambda c: fake.get(c), launcher=lambda c: None)
