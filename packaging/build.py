@@ -76,23 +76,39 @@ def bundled_rosctl() -> Path:
     return folder / "_internal" / "bin" / "rosctl.py"
 
 
+def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> None:
+    """Run one smoke step with its output captured and shown (a windowed Windows exe has no console of its own)."""
+    print("+", " ".join(str(a) for a in argv), flush=True)
+    try:
+        res = subprocess.run([str(a) for a in argv], env=env, cwd=cwd, capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        tail = (exc.stderr or b"")
+        tail = tail.decode("utf-8", "replace") if isinstance(tail, bytes) else tail
+        sys.exit(f"smoke: {name} hung for {timeout}s. Where it was stuck:\n{tail[-6000:]}")
+    print(res.stdout[-3000:], res.stderr[-3000:], sep="\n", flush=True)
+    if res.returncode not in ok or "Traceback" in res.stderr:
+        sys.exit(f"smoke: {name} failed ({res.returncode})")
+
+
 def smoke(version: str) -> None:
     """The frozen app must start a project and gate it exactly like a checkout (no Python on PATH needed)."""
     exe, rosctl = binary(), bundled_rosctl()
-    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120)
+    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120,
+                         stdin=subprocess.DEVNULL)
     print(out.stdout.strip() or out.stderr.strip())
     if out.returncode != 0 or version not in out.stdout.split():
         sys.exit(f"smoke: `--version` did not report {version}")
     with tempfile.TemporaryDirectory() as tmp:
-        proj = Path(tmp) / "smoke-project"
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp, APPDATA=tmp,
-                   LOCALAPPDATA=tmp)
-        run([exe, rosctl, "init", proj], env=env, timeout=300)
-        run([exe, rosctl, "status"], env=env, cwd=proj, timeout=300)
-        gate = subprocess.run([str(exe), str(rosctl), "gate", "intake"], env=env, cwd=proj, timeout=300,
-                              capture_output=True, text=True)
-        if gate.returncode not in (0, 1) or "Traceback" in gate.stderr:  # 1 = blockers listed, as in a checkout
-            sys.exit(f"smoke: gate crashed ({gate.returncode}):\n{gate.stderr[-2000:]}")
+                   LOCALAPPDATA=tmp, ROS_HANG_DUMP="150")  # rosdesktop prints every thread's stack after 150 s
+        src = Path(tmp) / "source-project"  # the same steps from the checkout first: frozen-only faults stand out
+        _step("source init", [sys.executable, ROOT / "bin" / "rosctl.py", "init", src], env)
+        _step("source gate", [sys.executable, ROOT / "bin" / "rosctl.py", "gate", "intake"], env, cwd=src, ok=(0, 1))
+        proj = Path(tmp) / "smoke-project"
+        _step("frozen init", [exe, rosctl, "init", proj], env)
+        _step("frozen status", [exe, rosctl, "status"], env, cwd=proj)
+        _step("frozen gate", [exe, rosctl, "gate", "intake"], env, cwd=proj, ok=(0, 1))  # 1 = blockers listed
     print("smoke: frozen init / status / gate OK")
 
 

@@ -108,6 +108,9 @@ def main(argv: list) -> int:
 
 
 if __name__ == "__main__":
+    if os.environ.get("ROS_HANG_DUMP", "").isdigit():  # build smoke test: show where a hung run is stuck
+        import faulthandler
+        faulthandler.dump_traceback_later(int(os.environ["ROS_HANG_DUMP"]), exit=True)
     if frozen() and os.name == "nt":
         import multiprocessing
         multiprocessing.freeze_support()
