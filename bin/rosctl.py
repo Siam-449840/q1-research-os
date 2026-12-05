@@ -2115,6 +2115,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    utf8_stdio()
     if "--json" in argv and "--" not in argv[:argv.index("--json")]:  # `rosctl status --json` works too
         argv.remove("--json")
         argv.insert(0, "--json")

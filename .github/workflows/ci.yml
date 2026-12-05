@@ -44,5 +44,11 @@ jobs:
         run: |
           python bin/rosctl.py --help
           python bin/rosctl.py lint-proposal examples/agriculture-rice-yield-transfer/PROPOSAL.md
+      - name: init and gate print through a cp1252 pipe on Windows
+        shell: bash
+        run: |
+          python bin/rosctl.py init "$RUNNER_TEMP/p" | cat
+          cd "$RUNNER_TEMP/p" && { python "$GITHUB_WORKSPACE/bin/rosctl.py" gate intake 2>&1 || true; } | tee gate.log
+          ! grep -q "Traceback" gate.log
       - name: Manuscript rules (pure functions) on Windows
         run: python -m unittest tests.test_v32_manuscript.TestRepetition tests.test_v32_manuscript.TestIdKey tests.test_v32_manuscript.TestScope tests.test_v32_manuscript.TestFlowchart -v

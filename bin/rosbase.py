@@ -166,6 +166,18 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+def utf8_stdio() -> None:
+    """Print UTF-8 whatever the console or pipe: Windows pipes default to cp1252, where a single Greek letter or
+    arrow in a check message raised UnicodeEncodeError and killed the command (found by the Windows app build)."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def git(args: List[str], cwd: Path) -> str:
     try:
         out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30)

@@ -178,5 +178,36 @@ class TestLogo(unittest.TestCase):
         self.assertIn('href="/icon.svg"', (ROOT / "apps" / "studio" / "index.html").read_text(encoding="utf-8"))
 
 
+class TestWindowsPipesPrintUtf8(unittest.TestCase):
+    """Windows pipes default to cp1252: a 'Δ' in a check message crashed `rosctl gate` (seen in the Windows build)."""
+
+    def test_cp1252_pipe_is_switched_to_utf8(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252")
+        with mock.patch.object(sys, "stdout", stream), mock.patch.object(sys, "stderr", stream):
+            rosbase.utf8_stdio()
+            print("change Δ → ok")
+            sys.stdout.flush()
+        self.assertIn("Δ → ok".encode("utf-8"), raw.getvalue())
+
+    def test_gate_survives_a_cp1252_pipe(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, PYTHONIOENCODING="cp1252", XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
+            rosctl = str(ROOT / "bin" / "rosctl.py")
+            subprocess.run([sys.executable, rosctl, "init", str(Path(tmp) / "p")], env=env, capture_output=True,
+                           check=True, timeout=120)
+            out = subprocess.run([sys.executable, rosctl, "gate", "intake"], cwd=Path(tmp) / "p", env=env,
+                                 capture_output=True, timeout=120)
+        self.assertIn(out.returncode, (0, 1))
+        self.assertNotIn(b"UnicodeEncodeError", out.stderr)
+
+    def test_desktop_entry_prints_a_crash_instead_of_a_dialog(self):
+        with mock.patch.object(rosdesktop, "_dispatch", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(rosdesktop.main(["status"]), 1)
+        self.assertIn("RuntimeError: boom", err.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

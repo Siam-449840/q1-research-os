@@ -99,6 +99,17 @@ def desktop() -> int:
 
 
 def main(argv: list) -> int:
+    import rosbase
+    rosbase.utf8_stdio()
+    try:
+        return _dispatch(argv)
+    except Exception:  # noqa: BLE001  a windowed build would show a modal error box and hang a Studio job: print it
+        import traceback
+        traceback.print_exc()
+        return 1
+
+
+def _dispatch(argv: list) -> int:
     if argv and Path(argv[0]).name in RUNNABLE:
         return run_script(argv[0], argv[1:])
     if not argv or argv[0].startswith("-psn_"):  # double-click (macOS adds -psn_ on old systems)

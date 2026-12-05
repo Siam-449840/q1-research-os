@@ -447,7 +447,7 @@ class JobManager:
                 raise ValueError(f"'{running.label}' is still running. Wait for it, or stop it in Activity.")
             job = Job(secrets.token_hex(4), label, argv, cwd, kind)
             job.on_end = on_end
-            run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "ROS_FROM_STUDIO": "1", **(env or {})}
+            run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "ROS_FROM_STUDIO": "1", **(env or {})}
             job.proc = self.popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=run_env, text=True,
                                   encoding="utf-8", errors="replace", bufsize=1)
@@ -1229,7 +1229,8 @@ class Studio:
         if target.exists() and any(target.iterdir()):
             raise ValueError("that folder already exists and is not empty")
         out = subprocess.run([sys.executable, str(ROSCTL), "init", str(target), "--track", track, "--domain", domain],
-                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=300)
         if out.returncode != 0 or not is_project(target):
             raise ValueError((out.stdout + out.stderr).strip()[-1500:] or "init failed")
         self.root = target.resolve()
