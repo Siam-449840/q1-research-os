@@ -1,5 +1,82 @@
 # Changelog
 
+## Unreleased: v3.2 four brains with quota failover, journal-ready manuscript architecture (2026-12-05)
+
+- **Brains:** exactly four, Antigravity (agy), Claude Code, Codex and the new OpenCode (detection, sign-in evidence
+  from file or key presence only, window and headless runs). Gemini CLI removed from the app (it stays on the
+  approval-refusal process list). A background run that hits HTTP 429, a quota, rate or usage limit is saved as an
+  atomic checkpoint outside the project and shown as "Paused - Brain Quota Exhausted"; Resume with the same brain or
+  hot-switch to another from the same checkpoint (Studio, or `rosctl brain status|resume|clear`).
+- **Studio:** a guidance box on every stage (do now / the system does / needs your judgement), Step 0 "install and
+  connect a brain", the checkpoint banner, sign-in chips, plain-language approval checklists (codes only on hover).
+- **Manuscript (C114-C119):** repetition flagged, no word cap (C112 paragraph length is advice now); scope words agree
+  across Abstract, Highlights, graphical abstract and cover letter; study flowchart before Methods (`rosctl
+  flowchart`, logged run); no "the AI wrote this" text and `rosctl declare-ai` (publisher-aware, from the AI usage
+  log); separated submission files with per-run tables sent to the archive; codes defined at first use or keyed in the
+  supplement, keyed codes allowed in figures; SVG figure text and table files scanned.
+- **Post-review:** `HUMAN_SUBMISSION_PLAYBOOK.md` in every new project; Stage 10 is a hard stop and a human revision
+  gate; Stage 11 is separate.
+- **Install:** `install.ps1` for native Windows; README with per-OS steps, diagrams and screenshots.
+- Pilot copy (read-only source): the new checks flag the late flowchart and one scope-word drift in the p2 pilot.
+
+## Unreleased: v3.1-b the Research Studio, one window instead of two terminals (2026-12-05)
+
+The p2 pilot needed two terminals: one for the AI agent and one for the owner (19 owner-only ledger events, 361 logged
+runs, rosctl typed by hand). The Studio (`rosctl studio`, `bin/rosstudio.py`, `apps/studio/`) replaces both.
+Guide with screenshots: `docs/app_blueprint/03_STUDIO_GUIDE.md`.
+
+- **Every command from a button.** A catalog of 36 job actions and 9 owner decisions (forms with validated fields) runs `rosctl` as background
+  jobs with live output; a test checks that every rosctl subcommand is reachable from the app.
+- **Owner-only decisions stay human.** Approve, retain a run, rehash data, relock tests, clear a flagged source, switch
+  track, remove a checklist item and accept a knowledge change open a separate terminal window with the command ready;
+  the owner answers the prompts there and `approval_refusal` still decides. Jobs have no stdin, so a forced approval
+  from the app is refused (tested).
+- **Connect your AI.** Detects Antigravity, Claude Code, Gemini CLI and Codex; opens the project in them; writes the
+  task for the current stage from its guide, playbook and saved blockers, always ending with the safety rules; optional
+  background runs for CLI agents.
+- **Plain guidance in English and Bangla** for all 12 stages: what it is, what you do, what the AI does, done when, and
+  what goes wrong if skipped; a glossary and FAQ (`apps/studio/guide.json`). English is the main language.
+- **Projects without a terminal:** create (track A/B, domain), open with a native folder dialog, switch, recent list;
+  `--shortcut` writes a double-click launcher; settings (keys, Hermes) are kept outside every project.
+- **Safety:** Origin check on the API (F4), static files from a fixed folder and name pattern, paths cannot leave the
+  project, text-only rendering (a test forbids innerHTML).
+- Tests: `tests/test_studio.py` (22).
+
+## Unreleased: v3.1-a reader checks, JSON output, faster status, and the three local apps (2026-12-05)
+
+Found in the p2 pilot: every gate passed while the upload package had about 100 protocol IDs in the prose,
+"pre-registered" with no registry, 13,550 words of main text, "5 by owner" in a figure and A-codes as figure labels.
+The full defect list is kept with the private pilot notes.
+
+- **Reader checks (C109–C113).** `rosctl check readability` and `rosctl check figure-text`, also run by the
+  manuscript, figures and submission gates:
+  - C109: 3 or more internal IDs per 1,000 words of main text block (the supplement may keep codes with a key);
+  - C110: "pre-registered" blocks unless a registry entry is cited;
+  - C111: workflow words ("by owner", "the agent", rosctl, "Stage N", unfilled `[OWNER: ...]`) block, and "after
+    the second review" warns;
+  - C112: paragraphs over 220 words warn and over 350 block; captions over 80 words warn; over 8,000 words of prose
+    warns when the journal states no limit;
+  - C113: words drawn in figure PDFs and the graphical abstract are scanned (pdftotext); a missing tool is a
+    visible warning.
+- **Root cause removed.** The OS's own templates taught "pre-registered": the manuscript template, the Stage 8
+  playbook and the protocol stage label ("Protocol specification and freeze" now). The Stage 8 playbook has a new
+  "v3.1 reader rules" section.
+- **`--json`** on `status`, `gate`, `next` and `check` (schema 1): each blocker comes as text, control codes,
+  check name and fixing command, so an app never scrapes text.
+- **Stage 10 is the last gate.** A submission PASS prints that the owner submits personally; Stage 11 starts only
+  when a decision letter arrives.
+- **Faster status (36 s → 5 s on the pilot).** Directory walks are shared across stages and file hashes are cached
+  outside the project (`~/.cache/q1-research-os/hashes/`, so git never sees it). The cache key includes ctime, so
+  restoring an old mtime after an edit does not reuse a stale hash; the cache is off on Windows.
+- **Three local apps** (`bin/rosapps.py`, `apps/`; stdlib only, 127.0.0.1, per-launch token, Host check):
+  - `rosctl studio`: dashboard of stages, plain-language blockers grouped by fix, reader checks, pending approvals
+    with the command to type (no approval endpoint exists), runs and "report a problem". English and Bangla.
+  - `rosctl hermes ...`: opt-in friction capture. Off by default; whitelist-only bundles; scrubber for paths,
+    emails, keys, tokens, high-entropy strings and quoted text; a second residual-risk pass; preview before save;
+    local outbox only, nothing sent.
+  - `rosctl maintainer`: clusters bundles into frictions, drafts a failing-first regression test, tracks triage.
+- Tests: `tests/test_v31_reader.py` (20) and `tests/test_apps.py` (15); 402 tests pass.
+
 ## Unreleased: C71 counts each reviewer role's latest revision
 
 - **C71 (scorecard never above reviewer scores).** Before, the lowest score over every `review/REVIEW_*.md` counted,

@@ -6,3 +6,7 @@ __pycache__/
 !.env.example
 vendor/
 /build/
+
+# Internal design notes and pilot-derived material stay local (unpublished research): only the public Studio guide is tracked
+docs/app_blueprint/*
+!docs/app_blueprint/03_STUDIO_GUIDE.md

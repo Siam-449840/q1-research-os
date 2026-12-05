@@ -112,7 +112,7 @@ Available domain packs: `agriculture` (deep, 13 subfields), `software-engineerin
    continue from the current stage; stop at each human gate with a checkpoint.
    ```
 
-### Other agents (Codex, Gemini CLI, Cursor, ...)
+### Other agents (Codex, OpenCode, Cursor, ...)
 
 Any agent that reads `AGENTS.md` (or can be told to) works: point it at `AGENTS.md` and
 `.agents/skills/q1-pipeline/SKILL.md`. The gates are enforced by `rosctl`, not by the agent.

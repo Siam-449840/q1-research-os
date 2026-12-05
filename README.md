@@ -1,7 +1,7 @@
 # Q1 Research OS
 
-**A research framework for AI coding agents (Claude Code, Google Antigravity, and any agent that reads
-`AGENTS.md`). You write one clear research proposal. The AI agent does most of the work: searching the
+**A research framework and desktop-style app for AI coding agents (Antigravity, Claude Code, Codex, OpenCode, and
+any agent that reads `AGENTS.md`). You write one clear research proposal. The AI agent does most of the work: searching the
 literature, downloading data, writing and running analysis code, making figures, drafting the paper. A
 built-in checker called `rosctl` blocks every step until the work is real, traceable and honest, and only
 you can approve the big decisions.**
@@ -49,6 +49,60 @@ you can approve the big decisions.**
 18. [Troubleshooting](#18-troubleshooting)
 19. [FAQ](#19-faq)
 20. [Repository layout, contributing, citation, license](#20-repository-layout-contributing-citation-license)
+
+---
+
+## The Research Studio app (one window, no terminal)
+
+`rosctl studio` (or a double-click on the Desktop launcher) opens the **Research Studio** on this computer only. Every
+OS command is a button or a form; owner-only approvals open a small secure window; English first, Bangla for every
+stage.
+
+| Dashboard with the stage guidance box | Connect a brain |
+|---|---|
+| ![Dashboard: next step, guidance box (do now / the system does / needs your judgement), brain quota pause banner](docs/screenshots/01_dashboard_guidance.jpg) | ![AI assistant: the four brains, installed and signed-in status, the task for the stage](docs/screenshots/02_connect_brain.jpg) |
+| **Submission package workbench (Stage 10)** | **Approvals: only you, in a secure window** |
+| ![Stage 10 guidance: what you do, what the AI does, what needs your judgement](docs/screenshots/03_submission_workbench.jpg) | ![Approvals page with plain-language checklists](docs/screenshots/04_approvals_secure_window.jpg) |
+
+### Four AI brains, with quota failover
+
+```mermaid
+flowchart LR
+  S[Research Studio] -->|Open project + task| AG[Antigravity agy]
+  S --> CC[Claude Code]
+  S --> CX[Codex]
+  S --> OC[OpenCode]
+  CC & CX & OC -->|background run| J[Job output]
+  J -->|429 / quota / usage limit| P[["Paused - Brain Quota Exhausted<br/>checkpoint saved atomically"]]
+  P -->|Resume| CC
+  P -->|Hot-switch| CX & OC & AG
+  J -->|finished| G[rosctl gate stage]
+```
+
+A background run that hits a rate limit, quota or usage limit is marked **Paused - Brain Quota Exhausted**. The
+checkpoint (stage, brain, task, last output) is written atomically outside the project; the project files and
+ledgers stay the record of what is done. **Resume** with the same brain or **switch** to another: the new brain gets
+the same task plus "do not redo finished work; run `rosctl gate` and continue from the last output". In a
+terminal: `rosctl brain status`, `rosctl brain resume --with codex`. A brain working in its own window cannot be
+watched; you can still switch from the same checkpoint.
+
+### Stage 0 to 11, and what happens after review
+
+```mermaid
+flowchart LR
+  B0[0 · Install and connect a brain] --> I[intake] --> U[understanding 🔒] --> L[literature 🔒] --> P[protocol 🔒]
+  P --> D[data] --> A[analysis] --> R[recompute] --> F[figures] --> M[manuscript] --> V[independent review 🔒]
+  V --> S10["10 · Submission packaging 🔒<br/>separate files + HUMAN_SUBMISSION_PLAYBOOK.md<br/>HARD STOP: the OS never submits"]
+  S10 --> H["Human revision gate<br/>you rewrite in your own voice, similarity check,<br/>Zenodo DOI, portal metadata, you press Submit"]
+  H --> S11["11 · Journal revision<br/>Response to Reviewers, targeted re-runs"]
+```
+
+The manuscript rules that reach the journal (v3.2): main manuscript, compact supplement, figures (vector + PNG) and
+the submission pack stay separate files, and per-run tables go to the replication archive (C118); a low-text study
+flowchart sits right before Methods (C116, `rosctl flowchart`); scope words agree across Abstract, Highlights,
+graphical abstract and cover letter (C115); codes are defined or keyed (C119); repetition is flagged without any word
+cap (C114); and the AI declaration says what the tools assisted with, never "the AI wrote this" (C117,
+`rosctl declare-ai`).
 
 ---
 
@@ -135,14 +189,38 @@ for any other discipline.
 
 ## 4. Install (10 minutes)
 
-**You need:** macOS, Linux or Windows (WSL2); Python 3.9 or newer; git; [uv](https://docs.astral.sh/uv/getting-started/installation/);
-and an AI agent (Claude Code and/or Antigravity).
+**You need:** Python 3.9 or newer, git, and one AI brain: [Antigravity](https://antigravity.google),
+[Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex) or
+[OpenCode](https://opencode.ai). [uv](https://docs.astral.sh/uv/getting-started/installation/) is needed only for the
+optional tools.
+
+**macOS and Linux**
 
 ```bash
 git clone https://github.com/Siam-449840/q1-research-os.git
 cd q1-research-os
-./install.sh          # puts `rosctl` on your PATH (~/.local/bin)
-rosctl setup          # preflight + every tool with size, cost and login; installs nothing
+./install.sh                 # puts `rosctl` on your PATH (~/.local/bin)
+rosctl studio --shortcut     # Desktop launcher for the app (Linux: an application entry)
+rosctl studio                # opens the Research Studio in your browser
+```
+
+**Windows (PowerShell)**
+
+```powershell
+git clone https://github.com/Siam-449840/q1-research-os.git
+cd q1-research-os
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Shortcut   # rosctl on PATH + Desktop launcher
+rosctl studio                                                    # in a new terminal
+```
+
+Windows Subsystem for Linux (WSL2) users can follow the macOS/Linux steps instead. The secure approval window and
+the brain windows were tested by hand on macOS; the Windows and Linux paths are implemented and covered by unit
+tests but not yet tried by hand on those systems.
+
+**Then, in the Studio:** Projects → New project → AI assistant → Open project. Optional tools:
+
+```bash
+rosctl setup             # preflight + every tool with size, cost and login; installs nothing
 rosctl setup --install   # after you agree: installs the missing tools once, locks and verifies them
 ```
 
@@ -272,7 +350,7 @@ In Antigravity's model picker, choose the strongest model and its highest thinki
 review. The effort contract and the gates make low effort visible: truncated sections, unread sources and
 unchecked numbers fail the gate.
 
-**Gemini CLI, Codex, Cursor and others:** point the agent at `AGENTS.md` and
+**Codex, OpenCode, Cursor and others:** point the agent at `AGENTS.md` and
 `.agents/skills/q1-pipeline/SKILL.md`. The gates are enforced by `rosctl`, not by the agent.
 
 Because all state is in files, you can switch agents at any time, for example draft with one and
@@ -289,6 +367,9 @@ review with another (which is exactly what review needs).
 | `rosctl next` | current blockers grouped by the exact command that fixes them |
 | `rosctl gate [STAGE]` | run all checks up to that stage; record a pass or clear stale passes |
 | `rosctl doctor` | check installed tools |
+| `rosctl studio [--project DIR] [--shortcut] [--port N] [--no-browser]` | app 1, the **Research Studio**: the one window a researcher needs (this computer only, token-protected). Home says the next step and who does it; Journey explains all 12 stages in English and Bangla; AI assistant connects Antigravity, Claude Code, Codex or OpenCode, shows install and sign-in status, writes the task for the stage, and pauses on a brain's quota exhaustion with Resume / Switch brain; Checks, Approvals, Tools (every command as a form), Activity (live job output and the run log), Projects, Settings, Help and Report a problem. Owner-only decisions open a separate terminal window where you type the confirmation, so the app itself never approves. `--shortcut` writes a double-click Desktop launcher. Guide with screenshots: `docs/app_blueprint/03_STUDIO_GUIDE.md` |
+| `rosctl hermes status\|enable\|disable\|preview\|save --id ID\|list\|ui` | app 2, opt-in friction capture: off by default; a bundle keeps only codes, check and a scrubbed message (paths, emails, keys, tokens, quoted text removed), you see it before saving, and it stays in a local outbox. Nothing is sent |
+| `rosctl maintainer [--inbox DIR]` | app 3, for the OS maintainer: clusters Hermes bundles into frictions, drafts a failing-first regression test, tracks triage in `TRIAGE.csv`. It never changes the OS or a project |
 | `rosctl setup [--discipline D] [--include-large] [--install [--yes]] [--verify]` | preflight (OS, Python, RAM, disk), every tool with install method, size and how it is known, cost and login, and a separate list of what needs an account, a key or money; `--install` installs the missing tools after one confirmation (uv tools isolated), writes `~/.local/share/q1-research-os/SETUP_LOCK.json` and verifies each tool; `--verify` reports changes since the lock |
 | `rosctl migrate` | convert a project made with v1.x (stages S0–S10) to the named v2 stages; backs up the state |
 | `rosctl change [FILE ...] --reason "..."` | a requirement changed (new journal, new data, narrower question): finds what changed, resets only the affected stage and every later one, logs it in `ledgers/CHANGE_LOG.csv`, says where to redo from. The protocol freeze is kept |
@@ -311,6 +392,9 @@ review with another (which is exactly what review needs).
 | `rosctl provenance [--apply]` | finds which results cell each manuscript number came from; `--apply` records only unambiguous matches | ambiguous (`CHOOSE`) or no source (`MISSING`) |
 | `rosctl cite-number <value> <file> <locator> --at <place>` | records a chosen number source after checking it | locator or rounding does not match |
 | `rosctl log-ai --tool --model --purpose` | records AI assistance for the disclosure statement | — |
+| `rosctl declare-ai [--publisher P] [--authors N]` | writes `submission/AI_DECLARATION.md`: an accurate statement from the AI usage log, worded and placed for the journal's publisher (Elsevier, Springer Nature, IEEE, PLOS, Wiley, Taylor & Francis, MDPI, Frontiers or generic). It names the tasks the tools assisted with and never says the AI wrote the work (C117) | — |
+| `rosctl flowchart [--spec F] [--out F]` | draws the study flowchart (inputs → design and controls → analysis → verification → outputs) as an SVG from `manuscript/flowchart.json`, through a logged run; it goes right before Methods (C116) | — |
+| `rosctl brain status\|resume\|clear [--with antigravity\|claude\|codex\|opencode] [--print]` | the AI brain checkpoint: whether the last background run finished, stopped, or paused because the brain's quota ran out (`Paused - Brain Quota Exhausted`); resume with the same brain or switch to another from the same checkpoint | — |
 | `rosctl run -- <command>` | runs your analysis and logs it (time, commit, exit code, outputs) | — (a failed run blocks the gate) |
 | `rosctl hash <paths>` | prints file hashes for manual provenance | — |
 | `rosctl export-docx [--draft] [--with-sources]` | builds `submission/out/manuscript.docx` with pandoc: journal citation style (CSL), figures, your Word template if `submission/reference.docx` exists; `--draft` marks a review copy, `--with-sources` keeps evidence tags for a supervisor | the manuscript gate or the final audit (methodology, statistics, ethics, originality, reviewer) fails (unless `--draft`); pandoc is missing |
@@ -330,7 +414,7 @@ review with another (which is exactly what review needs).
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
 | `rosctl verify-deps` | check every declared package exists and is not brand new (anti-"slopsquatting") |
-| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution` |
+| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution`, `readability` (internal IDs, length, leak words), `figure-text` (words drawn in figure PDFs). Add `--json` to `status`, `gate`, `next` or `check` for machine-readable output |
 
 **Human only (refused inside AI sessions)**
 
