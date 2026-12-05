@@ -6,9 +6,12 @@
 
 Needs PyInstaller (and pywebview on macOS and Windows for the native window). Output goes to build/release/:
 
-- macOS:   Q1-Research-Studio-<v>-macos-<arch>.dmg     (drag the app to Applications)
-- Windows: Q1-Research-Studio-<v>-windows-x64-setup.exe (Inno Setup, when ISCC is installed) and a portable .zip
-- Linux:   q1-research-studio_<v>_amd64.deb and Q1-Research-Studio-<v>-linux-x64.tar.gz
+- macOS:   Q1-Research-Studio-macos-<arch>.dmg     (drag the app to Applications)
+- Windows: Q1-Research-Studio-windows-x64-setup.exe (Inno Setup, when ISCC is installed) and a portable .zip
+- Linux:   q1-research-studio_amd64.deb and Q1-Research-Studio-linux-x64.tar.gz
+
+File names carry no version on purpose: the README links releases/latest/download/<name>, which then always
+downloads the newest release with one click. The version is in the release title, the app and the .deb metadata.
 
 The release workflow (.github/workflows/release.yml) runs this on one runner per OS. Nothing here signs the app:
 unsigned builds trigger the macOS Gatekeeper and Windows SmartScreen warnings described in the README.
@@ -114,7 +117,7 @@ def smoke(version: str) -> None:
 
 def mac_dmg(version: str) -> Path:
     arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x64"
-    dmg = OUT / f"Q1-Research-Studio-{version}-macos-{arch}.dmg"
+    dmg = OUT / f"Q1-Research-Studio-macos-{arch}.dmg"
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "dmg"
         src.mkdir()
@@ -134,7 +137,7 @@ def iscc() -> str:
 
 def windows(version: str) -> list:
     folder = DIST / NAME
-    portable = OUT / f"Q1-Research-Studio-{version}-windows-x64-portable.zip"
+    portable = OUT / "Q1-Research-Studio-windows-x64-portable.zip"
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(folder.rglob("*")):
             z.write(p, Path(NAME) / p.relative_to(folder))
@@ -144,13 +147,13 @@ def windows(version: str) -> list:
         print("Inno Setup (ISCC) not found: only the portable .zip was made", file=sys.stderr)
         return out
     run([compiler, f"/DAppVersion={version}", f"/DSourceDir={folder}", f"/DOutputDir={OUT}",
-         f"/DOutputBase=Q1-Research-Studio-{version}-windows-x64-setup", PACK / "windows" / "q1studio.iss"])
-    return [OUT / f"Q1-Research-Studio-{version}-windows-x64-setup.exe", *out]
+         "/DOutputBase=Q1-Research-Studio-windows-x64-setup", PACK / "windows" / "q1studio.iss"])
+    return [OUT / "Q1-Research-Studio-windows-x64-setup.exe", *out]
 
 
 def linux(version: str) -> list:
     folder = DIST / SLUG
-    tgz = OUT / f"Q1-Research-Studio-{version}-linux-x64.tar.gz"
+    tgz = OUT / "Q1-Research-Studio-linux-x64.tar.gz"
     with tarfile.open(tgz, "w:gz") as t:
         t.add(folder, arcname=f"{SLUG}-{version}")
         t.add(PACK / "icons" / "ros-256.png", arcname=f"{SLUG}-{version}/{SLUG}.png")
@@ -178,7 +181,7 @@ def linux(version: str) -> list:
         for p in pkg.rglob("*"):  # dpkg wants 0755 dirs; keep executables executable
             if p.is_dir():
                 p.chmod(0o755)
-        deb = OUT / f"{SLUG}_{version}_amd64.deb"
+        deb = OUT / f"{SLUG}_amd64.deb"
         run(["dpkg-deb", "--root-owner-group", "--build", pkg, deb])
     return [deb, *out]
 

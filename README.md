@@ -62,15 +62,22 @@ stage.
 
 ### Download the app (macOS, Windows, Linux)
 
-Get the installer for your computer from the
-[latest release](https://github.com/Siam-449840/q1-research-os/releases/latest). It carries its own Python, so you
-need no Python, git or terminal to start it:
+Click your system to download the newest version. The app carries its own Python, so you need no Python, git or
+terminal to start it.
 
-| Your computer | File | Install |
+<p align="center">
+  <a href="https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-macos-arm64.dmg"><img alt="Download for macOS (.dmg)" src="https://img.shields.io/badge/Download-macOS%20.dmg-000000?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-windows-x64-setup.exe"><img alt="Download for Windows (.exe)" src="https://img.shields.io/badge/Download-Windows%20.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Siam-449840/q1-research-os/releases/latest/download/q1-research-studio_amd64.deb"><img alt="Download for Linux (.deb)" src="https://img.shields.io/badge/Download-Linux%20.deb-E95420?style=for-the-badge&logo=ubuntu&logoColor=white"></a>
+</p>
+
+| Your computer | Download (one click) | Install |
 |---|---|---|
-| Mac (Apple silicon) | `Q1-Research-Studio-<version>-macos-arm64.dmg` | open it, drag the app to Applications |
-| Windows 10/11 | `Q1-Research-Studio-<version>-windows-x64-setup.exe` (or the portable `.zip`) | run the installer, no administrator needed |
-| Ubuntu / Debian | `q1-research-studio_<version>_amd64.deb` (or the `.tar.gz`) | `sudo apt install ./q1-research-studio_<version>_amd64.deb` |
+| Mac (Apple silicon, M1 or later) | [Q1-Research-Studio-macos-arm64.dmg](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-macos-arm64.dmg) | open it, drag the app to Applications |
+| Windows 10/11 (64-bit) | [Q1-Research-Studio-windows-x64-setup.exe](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-windows-x64-setup.exe) · [portable .zip](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-windows-x64-portable.zip) | run the installer, no administrator needed |
+| Ubuntu / Debian (64-bit) | [q1-research-studio_amd64.deb](https://github.com/Siam-449840/q1-research-os/releases/latest/download/q1-research-studio_amd64.deb) · [.tar.gz for other Linux](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-linux-x64.tar.gz) | `sudo apt install ./q1-research-studio_amd64.deb` |
+
+All files, checksums and older versions: [Releases](https://github.com/Siam-449840/q1-research-os/releases).
 
 The builds are **not code-signed yet**. On first launch macOS asks you to right-click the app and choose **Open**;
 Windows SmartScreen asks you to click **More info → Run anyway**. Linux opens the Studio in your browser. Check each

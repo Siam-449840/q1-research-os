@@ -209,5 +209,20 @@ class TestWindowsPipesPrintUtf8(unittest.TestCase):
         self.assertIn("RuntimeError: boom", err.getvalue())
 
 
+class TestReadmeDownloadLinks(unittest.TestCase):
+    """The README download buttons point at releases/latest/download/<name>: each name must be one the build makes."""
+
+    def test_every_readme_download_is_a_built_file(self):
+        import re
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        build = (ROOT / "packaging" / "build.py").read_text(encoding="utf-8")
+        names = set(re.findall(r"releases/latest/download/([A-Za-z0-9_.-]+)", readme))
+        self.assertTrue({"Q1-Research-Studio-macos-arm64.dmg", "Q1-Research-Studio-windows-x64-setup.exe",
+                         "q1-research-studio_amd64.deb"} <= names, names)
+        built = build.replace('{SLUG}', 'q1-research-studio').replace('{arch}', 'arm64')
+        for name in names:
+            self.assertIn(name.rsplit(".", 1)[0] if name.endswith(".exe") else name, built, name)
+
+
 if __name__ == "__main__":
     unittest.main()

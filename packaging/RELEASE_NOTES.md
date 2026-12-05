@@ -2,11 +2,11 @@
 
 | Your computer | File | How to install |
 |---|---|---|
-| Mac (Apple silicon, M1 or later) | `Q1-Research-Studio-<version>-macos-arm64.dmg` | Open the .dmg and drag **Q1 Research Studio** to **Applications** |
-| Windows 10/11 (64-bit) | `Q1-Research-Studio-<version>-windows-x64-setup.exe` | Run the installer (no administrator needed) |
-| Windows, no install | `Q1-Research-Studio-<version>-windows-x64-portable.zip` | Unzip, then open `Q1 Research Studio.exe` |
-| Ubuntu / Debian (64-bit) | `q1-research-studio_<version>_amd64.deb` | `sudo apt install ./q1-research-studio_<version>_amd64.deb` |
-| Other Linux (64-bit) | `Q1-Research-Studio-<version>-linux-x64.tar.gz` | Unpack and run `./q1-research-studio` |
+| Mac (Apple silicon, M1 or later) | [Q1-Research-Studio-macos-arm64.dmg](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-macos-arm64.dmg) | Open the .dmg and drag **Q1 Research Studio** to **Applications** |
+| Windows 10/11 (64-bit) | [Q1-Research-Studio-windows-x64-setup.exe](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-windows-x64-setup.exe) | Run the installer (no administrator needed) |
+| Windows, no install | [Q1-Research-Studio-windows-x64-portable.zip](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-windows-x64-portable.zip) | Unzip, then open `Q1 Research Studio.exe` |
+| Ubuntu / Debian (64-bit) | [q1-research-studio_amd64.deb](https://github.com/Siam-449840/q1-research-os/releases/latest/download/q1-research-studio_amd64.deb) | `sudo apt install ./q1-research-studio_amd64.deb` |
+| Other Linux (64-bit) | [Q1-Research-Studio-linux-x64.tar.gz](https://github.com/Siam-449840/q1-research-os/releases/latest/download/Q1-Research-Studio-linux-x64.tar.gz) | Unpack and run `./q1-research-studio` |
 
 No Python, git or terminal is needed to start the app: it carries its own Python. The AI brains (Antigravity,
 Claude Code, Codex, OpenCode) are separate programs; the Studio's Step 0 explains how to install and sign in to one.
