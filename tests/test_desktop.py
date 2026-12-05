@@ -1,0 +1,213 @@
+"""The desktop app entry (bin/rosdesktop.py) and the release build (packaging/).
+
+What these tests protect (owner brief, 2026-12-05: "release it like an app: DMG, EXE, Linux"):
+- the frozen binary runs ONLY this app's own rosctl.py / rosmanu.py when the Studio starts a job with it;
+- with no arguments it opens the desktop window, with other arguments it is `rosctl`;
+- the build refuses a release version that differs from VERSION in bin/rosbase.py;
+- the PyInstaller spec bundles every folder the OS reads, and the release workflow publishes only on a version tag.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "bin"))
+import rosbase  # noqa: E402
+import rosdesktop  # noqa: E402
+
+
+def load_build():
+    spec = importlib.util.spec_from_file_location("q1_build", ROOT / "packaging" / "build.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class TestRunScript(unittest.TestCase):
+    def test_refuses_a_script_outside_the_app(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            evil = Path(tmp) / "rosctl.py"
+            evil.write_text("raise SystemExit(99)\n", encoding="utf-8")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(rosdesktop.run_script(str(evil), []), 2)
+            self.assertIn("refusing", err.getvalue())
+
+    def test_refuses_other_files_inside_bin(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(rosdesktop.run_script(str(rosdesktop.BIN / "rosbase.py"), []), 2)
+
+    def test_runs_the_apps_own_rosctl(self):
+        saved = sys.argv[:]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = rosdesktop.run_script(str(rosdesktop.BIN / "rosctl.py"), ["--version"])
+        finally:
+            sys.argv = saved
+        self.assertEqual(code, 0)
+        self.assertIn(rosbase.VERSION, out.getvalue())
+
+
+class TestMainRouting(unittest.TestCase):
+    def test_no_arguments_opens_the_desktop(self):
+        with mock.patch.object(rosdesktop, "desktop", return_value=0) as desk:
+            self.assertEqual(rosdesktop.main([]), 0)
+            self.assertEqual(rosdesktop.main(["-psn_0_12345"]), 0)
+        self.assertEqual(desk.call_count, 2)
+
+    def test_script_path_goes_to_run_script(self):
+        with mock.patch.object(rosdesktop, "run_script", return_value=7) as rs, \
+                mock.patch.object(rosdesktop, "desktop") as desk:
+            self.assertEqual(rosdesktop.main(["/x/bin/rosmanu.py", "draw", "a"]), 7)
+        rs.assert_called_once_with("/x/bin/rosmanu.py", ["draw", "a"])
+        desk.assert_not_called()
+
+    def test_other_arguments_are_rosctl(self):
+        import rosctl
+        with mock.patch.object(rosctl, "main", return_value=3) as rm, \
+                mock.patch.object(rosdesktop, "desktop") as desk:
+            self.assertEqual(rosdesktop.main(["status"]), 3)
+        rm.assert_called_once_with(["status"])
+        desk.assert_not_called()
+
+    def test_no_native_window_falls_back_to_the_browser(self):
+        server = mock.Mock(url="http://127.0.0.1:1/")
+        with mock.patch.object(rosdesktop, "start_server", return_value=server), \
+                mock.patch.object(rosdesktop, "native_window", return_value=False), \
+                mock.patch("webbrowser.open") as wb, \
+                mock.patch("threading.Event") as ev, contextlib.redirect_stdout(io.StringIO()):
+            ev.return_value.wait.side_effect = KeyboardInterrupt
+            self.assertEqual(rosdesktop.desktop(), 0)
+        wb.assert_called_once_with(server.url)
+        server.shutdown.assert_called_once()
+
+
+class TestReleaseBuild(unittest.TestCase):
+    def test_version_must_match_the_source(self):
+        build = load_build()
+        self.assertEqual(build.source_version(), rosbase.VERSION)
+        with self.assertRaises(SystemExit) as cm, mock.patch.object(build, "pyinstaller") as pi:
+            build.main(["--version", "v0.0.1"])
+        self.assertIn("does not match", str(cm.exception.code))
+        pi.assert_not_called()
+
+    def test_spec_bundles_every_folder_the_os_reads(self):
+        spec = (ROOT / "packaging" / "q1studio.spec").read_text(encoding="utf-8")
+        for folder in ("bin", "core", "apps", "skills", "templates", "domains", "knowledge", "examples"):
+            self.assertIn(f'"{folder}"', spec)
+            self.assertTrue((ROOT / folder).is_dir(), folder)
+        self.assertIn("rosdesktop.py", spec)
+
+    def test_release_publishes_only_on_a_version_tag(self):
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", wf)
+        self.assertIn("packaging/build.py --smoke", wf)
+        for runner in ("macos-latest", "windows-latest", "ubuntu-22.04"):
+            self.assertIn(runner, wf)
+        self.assertTrue((ROOT / "packaging" / "RELEASE_NOTES.md").is_file())
+        self.assertTrue((ROOT / "packaging" / "windows" / "q1studio.iss").is_file())
+
+    def test_release_notes_say_the_app_is_unsigned(self):
+        notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+        self.assertIn("not code-signed", notes)
+        self.assertIn("Run anyway", notes)
+
+
+class TestBrainsFindRosctl(unittest.TestCase):
+    """A brain started by the Studio runs in its own terminal and must find `rosctl` even in an app-only install."""
+
+    def setUp(self):
+        import rosstudio
+        self.rs = rosstudio
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(rosstudio, "cache_dir", return_value=Path(self.tmp.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_shim_runs_this_os(self):
+        folder = self.rs.rosctl_shim_dir()
+        shim = Path(self.rs.shim_command())
+        self.assertEqual(shim.parent, folder)
+        body = shim.read_text(encoding="utf-8")
+        self.assertIn(str(self.rs.ROSCTL), body)
+        self.assertIn(sys.executable, body)
+        if os.name != "nt":
+            import subprocess
+            out = subprocess.run([str(shim), "--version"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn(rosbase.VERSION, out.stdout)
+
+    def test_brain_path_starts_with_the_shim(self):
+        env = self.rs.agent_env()
+        self.assertTrue(env["PATH"].startswith(str(self.rs.rosctl_shim_dir()) + os.pathsep))
+
+    def test_terminal_brain_gets_the_shim_on_path(self):
+        agent = {"name": "Claude Code", "kind": "cli", "cli_found": "/usr/local/bin/claude", "interactive": []}
+        with mock.patch.object(self.rs, "platform_name", return_value="mac"), \
+                mock.patch.object(self.rs, "terminal_script", return_value=(Path("x"), ["open", "x"])) as ts:
+            self.rs.agent_window(agent, Path(self.tmp.name), "task")
+        inner = ts.call_args[0][1][-1]
+        self.assertTrue(inner.startswith("export PATH="), inner)
+        self.assertIn(str(self.rs.rosctl_shim_dir()), inner)
+
+    def test_task_names_the_full_path_fallback(self):
+        self.assertTrue(hasattr(self.rs, "shim_command"))
+        src = (ROOT / "bin" / "rosstudio.py").read_text(encoding="utf-8")
+        self.assertIn("If the `rosctl` command is not found, use the full path instead", src)
+
+
+class TestLogo(unittest.TestCase):
+    def test_every_system_has_the_ros_icon(self):
+        icons = ROOT / "packaging" / "icons"
+        for name in ("ros.svg", "ros.icns", "ros.ico", "ros-256.png", "ros-512.png"):
+            self.assertTrue((icons / name).is_file(), name)
+        spec = (ROOT / "packaging" / "q1studio.spec").read_text(encoding="utf-8")
+        self.assertIn("icon=ICON", spec)
+        self.assertIn("SetupIconFile", (ROOT / "packaging" / "windows" / "q1studio.iss").read_text(encoding="utf-8"))
+        self.assertIn("Icon=q1-research-studio",
+                      (ROOT / "packaging" / "linux" / "q1-research-studio.desktop").read_text(encoding="utf-8"))
+        self.assertIn('href="/icon.svg"', (ROOT / "apps" / "studio" / "index.html").read_text(encoding="utf-8"))
+
+
+class TestWindowsPipesPrintUtf8(unittest.TestCase):
+    """Windows pipes default to cp1252: a 'Δ' in a check message crashed `rosctl gate` (seen in the Windows build)."""
+
+    def test_cp1252_pipe_is_switched_to_utf8(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252")
+        with mock.patch.object(sys, "stdout", stream), mock.patch.object(sys, "stderr", stream):
+            rosbase.utf8_stdio()
+            print("change Δ → ok")
+            sys.stdout.flush()
+        self.assertIn("Δ → ok".encode("utf-8"), raw.getvalue())
+
+    def test_gate_survives_a_cp1252_pipe(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, PYTHONIOENCODING="cp1252", XDG_CACHE_HOME=tmp, XDG_CONFIG_HOME=tmp)
+            rosctl = str(ROOT / "bin" / "rosctl.py")
+            subprocess.run([sys.executable, rosctl, "init", str(Path(tmp) / "p")], env=env, capture_output=True,
+                           check=True, timeout=120)
+            out = subprocess.run([sys.executable, rosctl, "gate", "intake"], cwd=Path(tmp) / "p", env=env,
+                                 capture_output=True, timeout=120)
+        self.assertIn(out.returncode, (0, 1))
+        self.assertNotIn(b"UnicodeEncodeError", out.stderr)
+
+    def test_desktop_entry_prints_a_crash_instead_of_a_dialog(self):
+        with mock.patch.object(rosdesktop, "_dispatch", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(rosdesktop.main(["status"]), 1)
+        self.assertIn("RuntimeError: boom", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

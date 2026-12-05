@@ -1,0 +1,13 @@
+Package: q1-research-studio
+Version: {version}
+Section: science
+Priority: optional
+Architecture: amd64
+Installed-Size: {size}
+Recommends: git, xdg-utils
+Maintainer: Siam-449840 <Siam-449840@users.noreply.github.com>
+Homepage: https://github.com/Siam-449840/q1-research-os
+Description: Q1 Research Studio - evidence-bound research operating system
+ Desktop launcher for the Q1 Research OS. It opens the Research Studio in your
+ browser and also works as the `rosctl` command (q1-research-studio --help).
+ The app never submits to a journal and never approves a gate for you.

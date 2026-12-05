@@ -30,8 +30,7 @@ code, pre, .mono { font-family: var(--mono); font-size: 12.5px; }
 .side { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column;
   position: sticky; top: 0; height: 100vh; padding: 18px 14px; gap: 14px; }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), #7c3aed);
-  color: #fff; display: grid; place-items: center; font-weight: 800; letter-spacing: -.02em; font-size: 15px; }
+.logo { width: 40px; height: 40px; display: block; margin: -2px; }
 .brand-name { font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
 .brand-sub { color: var(--muted); font-size: 12px; }
 .project-switch { text-align: left; border: 1px solid var(--line); background: var(--panel-2); border-radius: var(--radius-sm);

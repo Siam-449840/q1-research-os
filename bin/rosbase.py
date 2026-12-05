@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "1.6.0"
+VERSION = "3.2.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
@@ -164,6 +164,18 @@ def sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def utf8_stdio() -> None:
+    """Print UTF-8 whatever the console or pipe: Windows pipes default to cp1252, where a single Greek letter or
+    arrow in a check message raised UnicodeEncodeError and killed the command (found by the Windows app build)."""
+    for stream in (sys.stdout, sys.stderr):
+        enc = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if enc != "utf8" and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
 
 
 def git(args: List[str], cwd: Path) -> str:

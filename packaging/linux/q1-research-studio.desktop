@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Q1 Research Studio
+Comment=Evidence-bound research workflow (opens in your browser; close this window to stop it)
+Exec=q1-research-studio
+Icon=q1-research-studio
+Terminal=true
+Categories=Education;Science;

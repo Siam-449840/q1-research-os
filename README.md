@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icons/ros.svg" width="120" alt="ROS logo"></p>
+
 # Q1 Research OS
 
 **A research framework and desktop-style app for AI coding agents (Antigravity, Claude Code, Codex, OpenCode, and
@@ -57,6 +59,24 @@ you can approve the big decisions.**
 `rosctl studio` (or a double-click on the Desktop launcher) opens the **Research Studio** on this computer only. Every
 OS command is a button or a form; owner-only approvals open a small secure window; English first, Bangla for every
 stage.
+
+### Download the app (macOS, Windows, Linux)
+
+Get the installer for your computer from the
+[latest release](https://github.com/Siam-449840/q1-research-os/releases/latest). It carries its own Python, so you
+need no Python, git or terminal to start it:
+
+| Your computer | File | Install |
+|---|---|---|
+| Mac (Apple silicon) | `Q1-Research-Studio-<version>-macos-arm64.dmg` | open it, drag the app to Applications |
+| Windows 10/11 | `Q1-Research-Studio-<version>-windows-x64-setup.exe` (or the portable `.zip`) | run the installer, no administrator needed |
+| Ubuntu / Debian | `q1-research-studio_<version>_amd64.deb` (or the `.tar.gz`) | `sudo apt install ./q1-research-studio_<version>_amd64.deb` |
+
+The builds are **not code-signed yet**. On first launch macOS asks you to right-click the app and choose **Open**;
+Windows SmartScreen asks you to click **More info → Run anyway**. Linux opens the Studio in your browser. Check each
+file against `SHA256SUMS.txt` in the release. Intel Macs and developers use the source install in
+[section 4](#4-install-10-minutes). Maintainers: a tag `vX.Y.Z` equal to `VERSION` in `bin/rosbase.py` builds all
+three on GitHub Actions and publishes the release (`.github/workflows/release.yml`, `packaging/build.py`).
 
 | Dashboard with the stage guidance box | Connect a brain |
 |---|---|
@@ -188,6 +208,9 @@ for any other discipline.
 # Part B — Use it
 
 ## 4. Install (10 minutes)
+
+**Just want the app?** [Download it](#download-the-app-macos-windows-linux) instead: no Python or git needed. The
+steps below install from source (developers, Intel Macs, command-line use).
 
 **You need:** Python 3.9 or newer, git, and one AI brain: [Antigravity](https://antigravity.google),
 [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex) or

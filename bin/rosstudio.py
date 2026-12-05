@@ -447,7 +447,7 @@ class JobManager:
                 raise ValueError(f"'{running.label}' is still running. Wait for it, or stop it in Activity.")
             job = Job(secrets.token_hex(4), label, argv, cwd, kind)
             job.on_end = on_end
-            run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "ROS_FROM_STUDIO": "1", **(env or {})}
+            run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "ROS_FROM_STUDIO": "1", **(env or {})}
             job.proc = self.popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=run_env, text=True,
                                   encoding="utf-8", errors="replace", bufsize=1)
@@ -788,10 +788,40 @@ def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook:
               "- If a script, download or check fails, stop and report the exact error. Never guess a result.",
               "- Every number must come from a results file; every reference must be added with `rosctl add-ref`.",
               f"- When your part is done, run `rosctl gate {stage}` and report the result in plain words.",
+              f"- If the `rosctl` command is not found, use the full path instead: {shim_command()}",
               "- If the stage needs the researcher's approval, stop and tell the researcher to open the Studio's Approvals page."]
     if extra.strip():
         lines += ["", "The researcher adds:", extra.strip()]
     return "\n".join(lines)
+
+
+def rosctl_shim_dir() -> Path:
+    """A folder with a `rosctl` command that runs THIS OS (this app or this checkout), for the brains' terminals.
+
+    The downloaded app puts nothing on the system PATH, yet every brain is told to run `rosctl gate ...`. The Studio
+    therefore puts this folder first on the PATH of each brain it starts; the user's own PATH is never changed.
+    """
+    folder = cache_dir() / "bin"
+    folder.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        body, name = f'@echo off\r\n"{sys.executable}" "{ROSCTL}" %*\r\n', "rosctl.cmd"
+    else:
+        body, name = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(ROSCTL))} "$@"\n', "rosctl"
+    shim = folder / name
+    if not shim.exists() or shim.read_text(encoding="utf-8") != body:
+        shim.write_text(body, encoding="utf-8")
+        shim.chmod(0o755)
+    return folder
+
+
+def shim_command() -> str:
+    folder = rosctl_shim_dir()
+    return str(folder / ("rosctl.cmd" if os.name == "nt" else "rosctl"))
+
+
+def agent_env() -> Dict[str, str]:
+    """PATH for a brain started by the Studio: `rosctl` resolves to this OS first."""
+    return {"PATH": str(rosctl_shim_dir()) + os.pathsep + os.environ.get("PATH", "")}
 
 
 def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
@@ -807,11 +837,13 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
     pfile = _write_script([prompt], ".txt")
     flag = agent.get("interactive", [])
     if plat == "windows":
-        ps = f"$p = Get-Content -Raw '{pfile}'; Set-Location '{root}'; & {cli} {' '.join(flag)} $p"
+        ps = (f"$env:Path = '{rosctl_shim_dir()};' + $env:Path; $p = Get-Content -Raw '{pfile}'; "
+              f"Set-Location '{root}'; & {cli} {' '.join(flag)} $p")
         bat = _write_script(["@echo off", f"title {agent['name']} - Q1 Research OS",
                              f'powershell -NoProfile -NoExit -Command "{ps}"'], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
-    inner = f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\""
+    inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
+             f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
     path, cmd = terminal_script(root, ["bash", "-lc", inner], f"{agent['name']} - Q1 Research OS",
                                 [f"{agent['name']} is starting in {root}", "The task from the Studio is already typed in."])
     return cmd
@@ -1127,7 +1159,7 @@ class Studio:
                                     "task": task, "started": time.time(), "tail": old.get("tail", []),
                                     "history": (old.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
         job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt), root, "agent",
-                              on_end=lambda j: finish_checkpoint(root, cp, j.lines, j.code))
+                              env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, j.lines, j.code))
         return job.summary()
 
     def agent_resume(self, q, b):
@@ -1197,7 +1229,8 @@ class Studio:
         if target.exists() and any(target.iterdir()):
             raise ValueError("that folder already exists and is not empty")
         out = subprocess.run([sys.executable, str(ROSCTL), "init", str(target), "--track", track, "--domain", domain],
-                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=300)
         if out.returncode != 0 or not is_project(target):
             raise ValueError((out.stdout + out.stderr).strip()[-1500:] or "init failed")
         self.root = target.resolve()
