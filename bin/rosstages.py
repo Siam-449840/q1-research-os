@@ -25,6 +25,7 @@ from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks
 from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
+import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 # --------------------------------------------------------------------------- stage checks
 
@@ -358,6 +359,155 @@ def check_render_report(root: Path) -> Report:
     return rep
 
 
+def main_manuscript(root: Path) -> Optional[Path]:
+    """The article itself: manuscript/manuscript.md, else the first manuscript file that is not a supplement."""
+    files = manuscript_files(root)
+    named = [p for p in files if p.stem.lower() == "manuscript"]
+    rest = [p for p in files if not re.search(r"supp|appendix", p.stem, re.I)]
+    return (named or rest or [None])[0]
+
+
+def check_readability(root: Path) -> Report:
+    """Reader-facing text: internal-ID density, length, paragraphs, captions in the main text; leak words in every
+    manuscript file. [C109, C110, C111, C112]"""
+    rep = Report("readability")
+    main = main_manuscript(root)
+    limit = None
+    profile = read_text(root / rosjournal.PROFILE)
+    if profile:
+        try:
+            limit = rosjournal.parse_limit(rosjournal.parse_profile(profile).get("main text word limit", "none"))
+        except ValueError:
+            limit = None  # check_journal_conformance reports the unreadable value
+    if main is not None:
+        rel = str(main.relative_to(root))
+        body = strip_code(body_without_references(read_text(main)))
+        rep.extend(_wrap(rel, rosqa.check_readability(rel, body, limit)))
+        rep.extend(_wrap(rel, rosmanu.check_repetition(rel, body)))
+        rep.extend(_wrap(rel, rosmanu.check_id_key(rel, body, supplement_key(root))))
+    for p in manuscript_files(root):
+        rel = str(p.relative_to(root))
+        rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(body_without_references(read_text(p))))))
+    tables = root / "manuscript/tables"
+    for p in sorted(tables.glob("*")) if tables.is_dir() else []:
+        if p.suffix.lower() in {".md", ".csv", ".tsv"}:
+            rel = str(p.relative_to(root))
+            rep.extend(_wrap(rel, rosqa.check_leaks(rel, read_text(p))))
+    return rep
+
+
+def supplement_files(root: Path) -> List[Path]:
+    return [p for p in manuscript_files(root) if re.search(r"supp|appendix", p.stem, re.I)]
+
+
+def supplement_key(root: Path) -> set:
+    """Codes that a name-to-code table in the supplement explains. [C119]"""
+    return rosmanu.id_key(read_text(p) for p in supplement_files(root))
+
+
+def check_flowchart(root: Path) -> Report:
+    """Study flowchart right before Methods (or opening it), vector, low-text. [C116]"""
+    rep = Report("study flowchart")
+    main = main_manuscript(root)
+    if main is None:
+        return rep
+    rel = str(main.relative_to(root))
+    text = read_text(main)
+    words = None
+    m = next((m for m in rosmanu.IMAGE.finditer(text) if rosmanu.FLOW_WORDS.search(m.group("alt"))
+              or re.search(r"flow", m.group("src"), re.I)), None)
+    if m and m.group("src").lower().endswith(".svg"):
+        words = rosmanu.svg_text((main.parent / m.group("src")).resolve())
+    return _wrap(rel, rosmanu.check_flowchart(rel, text, words))
+
+
+def check_ai_wording(root: Path) -> Report:
+    """No 'the AI wrote this' text in any file the journal receives. [C117]"""
+    rep = Report("ai declaration wording")
+    files = [*manuscript_files(root), *(root / r for r in SUBMISSION_TEXTS), root / "submission/AI_DECLARATION.md"]
+    for p in files:
+        text = read_text(p)
+        if text:
+            rep.extend(_wrap(str(p.relative_to(root)), rosmanu.check_declaration_wording(str(p.relative_to(root)), text)))
+    return rep
+
+
+def graphical_abstract_text(root: Path) -> str:
+    parts = []
+    for d in (root / "submission", root / "submission/graphical_abstract"):
+        for p in sorted(d.glob("*")) if d.is_dir() else []:
+            if not re.search(r"graphical", p.name, re.I) and d.name != "graphical_abstract":
+                continue
+            if p.suffix.lower() == ".svg":
+                parts.append(rosmanu.svg_text(p) or "")
+            elif p.suffix.lower() == ".md":
+                parts.append(read_text(p))
+            elif p.suffix.lower() == ".pdf":
+                parts.append(figure_text(p) or "")
+    return "\n".join(parts)
+
+
+def check_scope(root: Path) -> Report:
+    """Scope qualifiers agree across Abstract, Highlights, graphical abstract and cover letter. [C115]"""
+    main = main_manuscript(root)
+    abstract = rosmanu.abstract_of(read_text(main)) if main else ""
+    others = {"submission/HIGHLIGHTS.md": read_text(root / "submission/HIGHLIGHTS.md"),
+              "graphical abstract": graphical_abstract_text(root),
+              "submission/COVER_LETTER.md": read_text(root / "submission/COVER_LETTER.md")}
+    groups = rosmanu.scope_groups(read_text(root / "submission/SCOPE_TERMS.txt"))
+    return _wrap("scope consistency", rosmanu.check_scope(abstract, others, groups))
+
+
+def check_separation(root: Path) -> Report:
+    """Separate journal parts; bulk tables go to the archive; internal builds are labelled. [C118]"""
+    main = main_manuscript(root)
+    return _wrap("separated files", rosmanu.check_separation(
+        root, str(main.relative_to(root)) if main else None, [str(p.relative_to(root)) for p in supplement_files(root)]))
+
+
+FIGURE_TEXT_SUFFIXES = {".pdf", ".svg"}
+
+
+def figure_text(path: Path) -> Optional[str]:
+    """Text drawn in a vector figure (pdftotext); None when the tool is missing or fails."""
+    tool = shutil.which("pdftotext")
+    if not tool:
+        return None
+    try:
+        out = subprocess.run([tool, "-layout", str(path), "-"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
+
+def check_figure_text(root: Path) -> Report:
+    """Words inside figures get the same leak rules as the text, and internal IDs are refused. [C113]"""
+    rep = Report("figure text")
+    key = supplement_key(root)
+    figs = sorted(p for d in ("manuscript/figures", "submission") for p in (root / d).glob("*")
+                  if p.is_file() and p.suffix.lower() in FIGURE_TEXT_SUFFIXES
+                  and (d == "manuscript/figures" or re.search(r"graphical", p.name, re.I)))
+    for p in figs:
+        rel = str(p.relative_to(root))
+        text = rosmanu.svg_text(p) if p.suffix.lower() == ".svg" else figure_text(p)
+        if text is None:
+            rep.warn(f"{rel}: text could not be read (install poppler's pdftotext: `rosctl doctor`); figure words "
+                     f"not checked [C113]")
+            continue
+        blockers, warnings = rosqa.check_leaks(rel, text)
+        for b in blockers:
+            rep.block(b.replace("[C110]", "[C110,C113]").replace("[C111]", "[C111,C113]"))
+        for w in warnings:
+            rep.warn(w)
+        ids = sorted(set(rosqa.internal_ids(text)) - {""} - key)  # codes the supplement key explains are allowed [C119]
+        if ids and re.match(r"Figure_?S\d", p.name, re.I):  # supplement figures may use codes the key explains
+            rep.warn(f"{rel}: internal IDs in a supplementary figure ({', '.join(ids[:10])}); the supplement needs a "
+                     f"name-to-code key [C109,C113]")
+        elif ids:
+            rep.block(f"{rel}: internal IDs drawn in the figure: {', '.join(ids[:10])}. Use plain labels [C109,C113]")
+    return rep
+
+
 def check_style(root: Path) -> Report:
     """No chatbot residue, truncated sections or stock LLM phrasing in the manuscript. [C74, C75]"""
     return _wrap("style", rosqa.check_style("manuscript", "\n".join(strip_code(read_text(p)) for p in manuscript_files(root))))
@@ -453,6 +603,7 @@ def stage_figures(root: Path, state: dict) -> Report:
             check_figure_width(p, rel, widths, rep)
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
+    rep.extend(check_figure_text(root))
     return rep
 
 
@@ -532,6 +683,9 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_stats(root))
     rep.extend(check_language(root))
     rep.extend(check_style(root))
+    rep.extend(check_readability(root))
+    rep.extend(check_flowchart(root))
+    rep.extend(check_ai_wording(root))
     rep.extend(check_journal_conformance(root))
     rep.extend(check_presentation(root))
     rep.extend(check_ai_log(root))
@@ -743,7 +897,18 @@ def stage_submission(root: Path, state: dict) -> Report:
         rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) or "
                   "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
     rep.extend(check_render_report(root))
+    rep.extend(check_separation(root))
+    rep.extend(check_scope(root))
+    rep.extend(check_ai_wording(root))
+    for rel in SUBMISSION_TEXTS:
+        text = read_text(root / rel)
+        if text:
+            rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(text))))
     return rep
+
+
+SUBMISSION_TEXTS = ("submission/COVER_LETTER.md", "submission/TITLE_PAGE.md", "submission/HIGHLIGHTS.md",
+                    "submission/REPORTING_CHECKLIST.md")
 
 
 def stage_revision(root: Path, state: dict) -> Report:
@@ -810,20 +975,33 @@ def stages_reading(rel: str, excluded: Optional[set] = None) -> List[str]:
     return [st for st in STAGES if any(fnmatch.fnmatchcase(rel, p) for p in STAGE_INPUTS[st])]
 
 
-def stage_input_files(root: Path, stage: str) -> List[str]:
+def _walk_files(root: Path, base: str) -> List[str]:
+    """Every file under root/base as a posix path relative to root (fast: os.walk on strings, no Path objects)."""
+    top = os.path.join(str(root), base) if base else str(root)
+    out = []
+    cut = len(str(root)) + 1
+    for dirpath, dirnames, filenames in os.walk(top):
+        dirnames[:] = [d for d in dirnames if d != "__pycache__"]
+        for name in filenames:
+            if name not in SKIPPED_INPUT_NAMES:
+                out.append(os.path.join(dirpath, name)[cut:].replace(os.sep, "/"))
+    return out
+
+
+def stage_input_files(root: Path, stage: str, listing: Optional[Dict[str, List[str]]] = None) -> List[str]:
+    """Registered input files of `stage`. `listing` caches directory walks across calls of one command."""
     out, excluded = set(), rosloop.excluded_inputs(root)
+    listing = {} if listing is None else listing
     for pattern in STAGE_INPUTS[stage]:
         literal = re.split(r"[*?\[]", pattern)[0]
         if literal == pattern:
             if (root / pattern).is_file():
                 out.add(pattern)
             continue
-        base = root / literal.rsplit("/", 1)[0] if "/" in literal else root
-        for p in base.rglob("*") if base.is_dir() else []:
-            rel = p.relative_to(root).as_posix()
-            if (p.is_file() and p.name not in SKIPPED_INPUT_NAMES and "__pycache__" not in p.parts
-                    and fnmatch.fnmatchcase(rel, pattern)):
-                out.add(rel)
+        base = literal.rsplit("/", 1)[0] if "/" in literal else ""
+        if base not in listing:
+            listing[base] = _walk_files(root, base) if (root / base).is_dir() else []
+        out.update(rel for rel in listing[base] if fnmatch.fnmatchcase(rel, pattern))
     return sorted(out - excluded)
 
 
@@ -837,13 +1015,77 @@ def approval_window(stage: str) -> List[str]:
 def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """sha256 of every registered input file of `stages`; the protocol counts only its frozen part above '## Deviations'."""
     cache = {} if cache is None else cache
+    listing = cache.setdefault("\0listing", {})  # type: ignore[arg-type]  directory walks shared by every stage
+    if "\0stored" not in cache:
+        cache["\0stored"] = load_hash_cache(root)  # type: ignore[assignment]  read once per command
+    stored = cache["\0stored"]  # type: ignore[assignment]
     fp = {}
     for st in stages:
-        for rel in stage_input_files(root, st):
+        for rel in stage_input_files(root, st, listing):
             if rel not in cache:
-                cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else sha256_file(root / rel)
+                cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else cached_sha256(root, rel, stored)
             fp[rel] = cache[rel]
+    save_hash_cache(root, stored)
     return fp
+
+
+def hash_cache_file(root: Path) -> Path:
+    """Outside the project, so git never sees it (an untracked file would mark every run '+dirty', friction #37)."""
+    base = os.environ.get("XDG_CACHE_HOME") or (os.path.join(os.environ["LOCALAPPDATA"], "q1-research-os")
+                                                 if os.name == "nt" and os.environ.get("LOCALAPPDATA") else
+                                                 os.path.join(str(Path.home()), ".cache"))
+    key = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16]
+    return Path(base) / "q1-research-os" / "hashes" / f"{key}.json"
+
+
+def _stat_key(st: os.stat_result) -> str:
+    # ctime changes on every write and on utime(), so restoring an old mtime does not reuse a stale hash
+    return f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}"
+
+
+def hash_cache_usable() -> bool:
+    """Windows st_ctime is the creation time, which a write does not change: always hash there."""
+    return os.name != "nt"
+
+
+def load_hash_cache(root: Path) -> Dict[str, object]:
+    if not hash_cache_usable():
+        return {"\0off": True}
+    try:
+        data = json.loads(hash_cache_file(root).read_text(encoding="utf-8"))
+        return {"entries": data.get("entries", {}) if isinstance(data, dict) else {}, "dirty": False}
+    except (OSError, ValueError):
+        return {"entries": {}, "dirty": False}
+
+
+def cached_sha256(root: Path, rel: str, stored: Dict[str, object]) -> str:
+    path = root / rel
+    if "\0off" in stored:
+        return sha256_file(path)
+    st = path.stat()
+    key = _stat_key(st)
+    entries = stored["entries"]  # type: ignore[index]
+    hit = entries.get(rel)
+    if isinstance(hit, list) and len(hit) == 2 and hit[0] == key:
+        return hit[1]
+    digest = sha256_file(path)
+    entries[rel] = [key, digest]
+    stored["dirty"] = True
+    return digest
+
+
+def save_hash_cache(root: Path, stored: Dict[str, object]) -> None:
+    if "\0off" in stored or not stored.get("dirty") or not (root / ".ros").is_dir():
+        return
+    target = hash_cache_file(root)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"schema": 1, "entries": stored["entries"]}), encoding="utf-8")
+        os.replace(tmp, target)  # atomic: Studio may read while a command writes
+        stored["dirty"] = False
+    except OSError:
+        pass  # a cache that cannot be written only costs time; the hashes above are still computed  # ros: allow-except cache write is optional by design
 
 
 def changed_inputs(old: Dict[str, str], new: Dict[str, str]) -> List[str]:

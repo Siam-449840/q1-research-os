@@ -74,17 +74,17 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 62 | Interpretation | Recommendations bigger than the data | H11 | mandatory human gate | high |
 | 63 | Interpretation | Changing position under pressure | C23, H21 | fail-closed gate + human gate | medium |
 | 64 | Manuscript | Claims without citation | C09, C07, H10, C62, C66 | fail-closed gate + human gate | high |
-| 65 | Manuscript | Internal inconsistency (abstract vs results) | C39 | fail-closed gate | medium |
-| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94 | fail-closed gate + human gate | medium |
+| 65 | Manuscript | Internal inconsistency (abstract vs results) | C39, C115 | fail-closed gate | medium |
+| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94, C113, C116, C118, C119 | fail-closed gate + human gate | medium |
 | 67 | Manuscript | Methods describe work not done | C59, H13, H27, C29 | fail-closed gate + human gate | medium |
-| 68 | Manuscript | Fabricated administrative statements | C44, H22, C108 | fail-closed gate + human gate | medium |
-| 69 | Manuscript | Subtle terminology errors | H15 | mandatory human gate | high |
+| 68 | Manuscript | Fabricated administrative statements | C44, H22, C108, C110, C111 | fail-closed gate + human gate | medium |
+| 69 | Manuscript | Subtle terminology errors | H15, C109, C112, C114, C119 | mandatory human gate | high |
 | 70 | Manuscript | Bangla-English mistranslation of terms | H15 | mandatory human gate | high |
 | 71 | Manuscript | Close paraphrase / tortured phrases | C14, H24 | fail-closed gate + human gate | medium |
 | 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94, C105, C106, C107 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23, C107 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
-| 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28, C99 | fail-closed gate + human gate | low |
+| 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28, C99, C117 | fail-closed gate + human gate | low |
 | 76 | Agent | Claiming everything was verified | C57, C88 | fail-closed gate | low |
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11, C88, C91 | fail-closed gate + human gate | high |
@@ -288,3 +288,14 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C106 | auto | manuscript | `check_guideline_versions` | Reporting-guideline registry: core/GUIDELINES.csv lists each guideline's current version, the versions it supersedes, scope, official URL, the primary-source sentence and its verified_on date (rows enter only after that check; bin/check_discipline_urls.py core/GUIDELINES.csv official_url re-checks every URL live); submission/REPORTING_CHECKLIST.md naming a superseded version without the current one is blocked |
 | C107 | auto | protocol | `cmd_journal` | Journal discovery: `rosctl journal discover "<journal>"` takes ISSN, publisher and homepage from OpenAlex only for an exact name match (otherwise lists the candidates and stops) and writes recent open-access exemplars of the article type to submission/EXEMPLARS.csv, keeping raw answers in submission/discovery_raw/; `rosctl journal save <url> --to guide|exemplar --name <name>` saves a public page (a PDF also as pdftotext text) with its URL, UTC time and SHA-256 in that folder's SOURCES.csv, never overwrites, refuses non-http(s) URLs and shadow libraries, and on 403 or a login page hands the page to the user's own browser |
 | C108 | auto | manuscript | `check_journal_declarations` | Declarations per journal: every declaration the journal's REQUIREMENTS.csv marks required (author contributions, AI disclosure, data and code availability, competing interests, funding, ethics, consent, acknowledgements) is a manuscript section and a prohibited one is absent; author contributions use only the 14 CRediT role names |
+| C109 | auto | manuscript | `check_readability` | Internal IDs (protocol, scenario and control codes, deviation numbers, snake_case variable names) in the main text: >= 3 per 1,000 words blocks; the supplement may keep codes with a name-to-code key; drawn figure labels are scanned too (C113) |
+| C110 | auto | manuscript | `check_leaks` | 'pre-registered' in any manuscript, submission or figure text is blocked unless a registry entry (OSF, AsPredicted, ClinicalTrials.gov, PROSPERO ...) is cited; write 'specified and frozen before the confirmatory runs' |
+| C111 | auto | manuscript | `check_leaks` | Workflow words in reader text are blocked ('by owner', 'the agent', rosctl, 'Stage N', [OWNER: placeholders); 'after the second review' warns because it reads as earlier peer review |
+| C112 | auto | manuscript | `check_readability` | Length is advice, never a cap: a paragraph > 350 words warns (fine if it carries one idea); captions > 80 words warn; when the journal states no word limit, main-text prose > 8,000 words warns |
+| C113 | auto | figures | `check_figure_text` | Text drawn in figure PDFs and the graphical abstract (pdftotext) gets the leak rules and the internal-ID rule; codes in supplementary figures only warn; a missing pdftotext is a visible warning, never a silent pass |
+| C114 | auto | manuscript | `check_readability` | The same sentence (>= 12 words) twice in the main text warns: keep it once and point to it (information-preserving conciseness, no word cap) |
+| C115 | auto | submission | `check_scope` | Scope qualifiers (irrigated/rainfed, pinned/default inputs, in-/out-of-sample, simulated/observed, plus submission/SCOPE_TERMS.txt) agree across Abstract, Highlights, graphical abstract and cover letter; a qualifier the abstract never uses blocks |
+| C116 | auto | manuscript | `check_flowchart` | A low-text, vector study flowchart sits right before Methods or opens it; `rosctl flowchart` draws one from manuscript/flowchart.json through a logged run |
+| C117 | auto | manuscript | `check_ai_wording` | No 'written entirely by AI' / 'the AI wrote the manuscript' text in any file the journal receives; `rosctl declare-ai` drafts an accurate, publisher-aware statement from the AI usage log |
+| C118 | auto | submission | `check_separation` | Separate journal parts: main manuscript without a bulky appendix, supplement without per-run tables (> 60 rows go to the archive), vector + PNG per figure, the submission pack incl. HUMAN_SUBMISSION_PLAYBOOK.md, combined builds named INTERNAL_ |
+| C119 | auto | manuscript | `check_readability` | A code left in the main text (A1, S01, Deviation 3, NC-/PC- names) is defined at first use or listed in a name-to-code table in the supplement; keyed codes are allowed in figures |

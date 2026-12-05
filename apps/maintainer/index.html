@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q1 Research OS · Maintainer</title>
+<link rel="stylesheet" href="/common.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Maintainer studio</h1>
+    <div class="sub" id="inbox"></div>
+  </div>
+  <div class="spacer"></div>
+  <label class="muted">Show <select id="filter">
+    <option value="open">open</option><option value="all">all</option>
+  </select></label>
+  <button class="btn" id="refresh">Refresh</button>
+</header>
+<main class="single">
+  <section>
+    <div class="banner info">Each card is one friction: Hermes bundles with the same codes, check and message shape.
+      Write the regression test first, see it fail, then fix the core. A release is the owner's decision; this app
+      never changes the OS or any project.</div>
+    <div class="summary" id="summary"></div>
+    <div id="list"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+async function api(path, body) {
+  const opts = {headers: {"X-Ros-Token": TOKEN}};
+  if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+}
+const STATUSES = ["open", "accepted", "duplicate", "wontfix", "fixed"];
+async function load() {
+  const list = document.getElementById("list");
+  let d;
+  try { d = await api("/api/clusters"); } catch (e) { list.replaceChildren(el("div", {class: "banner bad"}, e.message)); return; }
+  document.getElementById("inbox").textContent = d.inbox;
+  const all = d.clusters, open = all.filter(c => c.status === "open");
+  const reports = all.reduce((n, c) => n + c.count, 0);
+  document.getElementById("summary").replaceChildren(
+    ...[["Reports", reports], ["Frictions", all.length], ["Open", open.length],
+        ["Fixed", all.filter(c => c.status === "fixed").length]].map(([k, v]) =>
+      el("div", {class: "panel"}, el("div", {class: "muted"}, k), el("div", {class: "big"}, v))));
+  const shown = document.getElementById("filter").value === "all" ? all : open;
+  list.replaceChildren();
+  if (!shown.length) list.append(el("p", {class: "muted"}, all.length ? "No open frictions." : "No bundles in the inbox yet."));
+  for (const c of shown) {
+    const sel = el("select", {}, STATUSES.map(s => { const o = el("option", {value: s}, s); if (s === c.status) o.selected = true; return o; }));
+    const note = el("input", {type: "text", placeholder: "note (scrubbed)", size: "40"});
+    note.value = c.note || "";
+    const save = el("button", {class: "small"}, "Save triage");
+    const msg = el("span", {class: "muted"});
+    save.addEventListener("click", async () => {
+      try { await api("/api/triage", {signature: c.signature, status: sel.value, note: note.value}); msg.textContent = "saved"; load(); }
+      catch (e) { msg.textContent = e.message; }
+    });
+    const stubBox = el("div");
+    const stubBtn = el("button", {class: "small"}, "Draft regression test");
+    stubBtn.addEventListener("click", async () => {
+      const s = await api("/api/stub?sig=" + encodeURIComponent(c.signature));
+      const copy = el("button", {class: "small"}, "Copy");
+      copy.addEventListener("click", () => navigator.clipboard.writeText(s.stub));
+      stubBox.replaceChildren(el("pre", {}, s.stub), copy);
+    });
+    list.append(el("div", {class: "card " + (c.status === "open" ? "bad" : c.status === "fixed" ? "ok" : "warn")},
+      el("div", {class: "fix"}, `${c.count}×  ${c.codes.join(", ") || "no code"}  ·  ${c.check || "?"}  ·  stage ${c.stage || "?"}`),
+      el("div", {}, c.example),
+      el("div", {class: "muted"}, `versions ${c.versions.join(", ")} · ${c.os.join(", ")} · ${c.first_seen} → ${c.last_seen} · ${c.signature}`),
+      el("div", {style: "margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"}, sel, note, save, stubBtn, msg),
+      stubBox));
+  }
+}
+document.getElementById("refresh").addEventListener("click", load);
+document.getElementById("filter").addEventListener("change", load);
+load();
+</script>
+</body>
+</html>

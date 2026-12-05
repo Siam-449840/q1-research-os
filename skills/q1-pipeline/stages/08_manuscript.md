@@ -11,7 +11,7 @@ Keywords / Highlights → statements (data, code, AI use, CRediT, competing inte
 ## Section recipes
 
 - **Methods:** enough detail to replicate: data (IDs, versions, access dates), preprocessing, models,
-  hyperparameter search, validation design, metrics, statistics as pre-registered, software versions
+  hyperparameter search, validation design, metrics, statistics as specified in the frozen protocol, software versions
   (in `code spans`), seeds, hardware, and a "Deviations from protocol" paragraph. The Deviations paragraph must match
   `ledgers/PROTOCOL_EXECUTION.csv`; the manuscript gate blocks "no deviations" while any analysis is a deviation or unexecuted. Cite the reporting
   guideline you followed.
@@ -74,6 +74,33 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
   sign without SD/SE/CI [E44]; five or more decimals [E113]; tortured phrases [E71]; hype words [E20]. Causal
   verbs are listed for reviewers [E48].
 - Every pre-registered hypothesis appears in the manuscript [E60,E80]; Limitations has >= 120 words [E61].
+
+## v3.1 reader rules (enforced, from the p2 pilot)
+
+Write for a reader who never saw the protocol. `rosctl check readability` and `rosctl check figure-text` enforce:
+
+- **No internal IDs in the main text** (A1, S01, NC1, PC-INSTALL, Deviation 21, `not_ok_asis`): 3 or more per
+  1,000 words blocks [C109]. Use plain names ("the parameter-perturbation control"). The supplement may keep codes,
+  with one name-to-code key table.
+- **"Pre-registered" only with a registry entry** (OSF, AsPredicted, ClinicalTrials.gov ...). A protocol frozen in
+  the project is "specified and frozen before the confirmatory runs" [C110].
+- **No workflow words**: "by owner", "the agent", "Stage 9", rosctl, `[OWNER: ...]`. "After the second review"
+  reads as earlier peer review: write "after internal review" [C111].
+- **Concise without losing information** (no word cap): one idea per paragraph, however long it needs to be; never
+  drop a fact, number, method or action to save words; never say the same thing twice (a repeated sentence warns,
+  C114); captions of 80 words or fewer; about 8,000 words of main text when the journal states no limit. Methods give
+  a short protocol-deviation summary; the full deviation table goes to the supplement or the archive [C112].
+- **Codes are defined or keyed**: a code left in the main text (A1, S01, Deviation 3) is defined at first use
+  ("the pinned-input scenario (S01)") or listed in a name-to-code table in the supplement [C119].
+- **Study flowchart before Methods**: fill `manuscript/flowchart.json` (inputs, design and controls, analysis,
+  verification, outputs; 2-5 short labels each), run `rosctl flowchart`, and put the figure right before the Methods
+  heading [C116].
+- **Scope words agree** across Abstract, Highlights, graphical abstract and cover letter (irrigated vs rainfed,
+  pinned vs default inputs, ...; add your own pairs in `submission/SCOPE_TERMS.txt`) [C115].
+- **AI declaration**: `rosctl declare-ai` drafts it from the AI usage log for the journal's publisher. Never write
+  that the AI wrote or drafted the paper: the author conceived, directed, verified and revised it [C117].
+- **Figures follow the same rules**: the text drawn in each figure PDF and the graphical abstract is scanned [C113].
+
 - Performance numbers traced only to training data block [E47]; participant quotes must occur verbatim in
   `data/raw` transcripts [E122].
 - Log every AI-assisted step in `ledgers/AI_USAGE_LOG.csv` (tool, model, version, date, purpose, prompt and

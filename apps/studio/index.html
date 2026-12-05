@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q1 Research Studio</title>
+<link rel="stylesheet" href="/studio.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">Q1</div>
+      <div>
+        <div class="brand-name">Research Studio</div>
+        <div class="brand-sub" data-t="brand_sub">Q1 Research OS</div>
+      </div>
+    </div>
+    <button class="project-switch" id="projectSwitch" title="Projects">
+      <span class="ps-label" data-t="project">Project</span>
+      <span class="ps-name" id="projectName">—</span>
+    </button>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <label class="lang">
+        <span data-t="language">Language</span>
+        <select id="lang" aria-label="Language">
+          <option value="en">English</option>
+          <option value="bn">বাংলা</option>
+        </select>
+      </label>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top">
+      <div>
+        <div class="crumb" id="crumb"></div>
+        <h1 id="pageTitle">Home</h1>
+      </div>
+      <div class="top-actions">
+        <button class="jobpill" id="jobPill" hidden></button>
+        <button class="btn ghost" id="refresh"><span data-t="refresh">Refresh</span></button>
+      </div>
+    </header>
+    <div id="view" class="view"></div>
+  </div>
+</div>
+<section class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title" id="drawerTitle"></div>
+      <div class="drawer-sub" id="drawerSub"></div>
+    </div>
+    <div class="drawer-btns">
+      <button class="btn small" id="drawerStop" data-t="stop">Stop</button>
+      <button class="btn small" id="drawerClose" data-t="close">Close</button>
+    </div>
+  </div>
+  <pre class="console" id="drawerOut"></pre>
+</section>
+<div class="modal-wrap" id="modal" hidden><div class="modal" id="modalBox"></div></div>
+<div class="toasts" id="toasts"></div>
+<script src="/studio.js"></script>
+</body>
+</html>

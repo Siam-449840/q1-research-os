@@ -67,13 +67,31 @@ def dataset_files(path: Path) -> List[Path]:
     return sorted(f for f in path.rglob("*") if f.is_file() and f.name not in IGNORED_FILES) if path.is_dir() else [path]
 
 
+# git rewrites these on read-only commands (`git status` refreshes .git/index; fetch/merge/reset write the rest), so
+# they are bookkeeping, not data. HEAD, refs, packed-refs, objects and every tracked file stay in the hash. [E104]
+VOLATILE_GIT_FILES = {"index", "FETCH_HEAD", "ORIG_HEAD"}
+VOLATILE_GIT_DIRS = {"logs"}
+
+
+def volatile_git_file(rel: Path) -> bool:
+    """True for git bookkeeping inside a .git directory of a cloned dataset: .git/index, .git/FETCH_HEAD,
+    .git/ORIG_HEAD and anything under .git/logs/ (reflogs)."""
+    parts = rel.parts
+    for i, part in enumerate(parts[:-1]):
+        if part == ".git":
+            rest = parts[i + 1:]
+            return (len(rest) == 1 and rest[0] in VOLATILE_GIT_FILES) or rest[0] in VOLATILE_GIT_DIRS
+    return False
+
+
 def dataset_hash(path: Path, sha256: Callable[[Path], str]) -> str:
     """sha256 of a file, or of a folder's sorted 'relative-path TAB file-sha256' lines (so any changed, added or
-    removed file changes the hash)."""
+    removed file changes the hash). Volatile git bookkeeping files of a cloned repository are left out."""
     if path.is_file():
         return sha256(path)
     import hashlib
-    lines = "".join(f"{f.relative_to(path).as_posix()}\t{sha256(f)}\n" for f in dataset_files(path))
+    lines = "".join(f"{f.relative_to(path).as_posix()}\t{sha256(f)}\n" for f in dataset_files(path)
+                    if not volatile_git_file(f.relative_to(path)))
     return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 

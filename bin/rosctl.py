@@ -2,7 +2,7 @@
 """rosctl - the gatekeeper of Q1 Research OS.
 
 Turns research-quality rules into machine-checked gates so an AI agent
-(Claude Code, Antigravity, Gemini CLI, Codex, ...) cannot silently skip them.
+(Antigravity, Claude Code, Codex, OpenCode, ...) cannot silently skip them.
 
 Stdlib only. Python >= 3.9.  Run `rosctl --help`.
 """
@@ -35,9 +35,15 @@ from rosstages import *  # noqa: E402,F401,F403
 from rosstages import _check_search_log  # noqa: E402,F401  (used by tests through rosctl)
 from rospacket import *  # noqa: E402,F401,F403
 import rossetup  # noqa: E402
+import rosapps  # noqa: E402
+import rosstudio  # noqa: E402
+import rosmanu  # noqa: E402
 
 
 # --------------------------------------------------------------------------- commands
+SUBMIT_YOURSELF = ("Package ready. You submit it yourself, in your own browser. The agent will not submit. "
+                   "Stage 11 (revision) starts only when a decision letter arrives (owner decision 2026-12-05).")
+
 
 def find_root(start: Path) -> Path:
     for p in [start, *start.parents]:
@@ -312,9 +318,48 @@ def cmd_lint_proposal(args: argparse.Namespace) -> int:
     return 0 if rep.ok else 1
 
 
+CODE_TAG = re.compile(r"\s*\[((?:[CEH]\d+[a-z]?)(?:\s*,\s*[CEH]\d+[a-z]?)*)\]\s*$")
+
+
+def plain_item(text: str) -> dict:
+    """A blocker or warning split into the reader's sentence, its control codes and the command that fixes it."""
+    m = CODE_TAG.search(text)
+    codes = [c.strip() for c in m.group(1).split(",")] if m else []
+    body = CODE_TAG.sub("", text)
+    prefix = re.match(r"^(\s*\[[^\]]+\])+\s*", body)
+    where = re.findall(r"\[([^\]]+)\]", prefix.group(0)) if prefix else []
+    checks = [w for w in where if "/" not in w and "." not in w]  # drop file-name tags
+    return {"text": body[prefix.end():] if prefix else body, "codes": codes, "check": (checks or [""])[-1],
+            "fix": next((h for needle, h in NEXT_HINTS if needle in text), "")}
+
+
+def report_dict(rep: Report) -> dict:
+    return {"title": rep.title, "ok": rep.ok, "blockers": [plain_item(b) for b in rep.blockers],
+            "warnings": [plain_item(w) for w in rep.warnings]}
+
+
+def emit_json(obj: dict) -> None:
+    """One JSON document on stdout (schema 1): the desktop apps read this instead of scraping text."""
+    print(json.dumps({"schema": 1, "rosctl": VERSION, **obj}, ensure_ascii=False, indent=1))
+
+
+def status_dict(root: Path, state: dict) -> dict:
+    stale = stale_stages(root, state)
+    stages = []
+    for pos, st in enumerate(STAGES):
+        stages.append({"id": st, "position": pos, "name": STAGE_NAMES[st], "passed": st in state.get("passed", {}),
+                       "stale": st in stale, "needs_approval": st in APPROVAL_STAGES,
+                       "approved": st in state.get("approvals", {})})
+    return {"project": str(root), "domain": state.get("domain"), "current": current_stage(state), "stages": stages,
+            "blocked": state.get("blocked"), "overrides": override_lines(root)}
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     state = load_state(root)
+    if getattr(args, "json", False):
+        emit_json({"command": "status", **status_dict(root, state)})
+        return 0
     print(f"Project: {root}  domain={state.get('domain')}  modes={','.join(project_modes(state))}  "
           f"framework={state.get('framework_version')}")
     print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
@@ -442,8 +487,12 @@ def cmd_gate(args: argparse.Namespace) -> int:
     rep = run_stage_checks(root, state, stage)
     if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
-    print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
-    rep.print()
+    as_json = getattr(args, "json", False)
+    if as_json:
+        emit_json({"command": "gate", "stage": stage, "report": report_dict(rep)})
+    else:
+        print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
+        rep.print()
     if rep.ok:
         inputs = fingerprint(root, [stage])
         state.setdefault("passed", {})[stage] = {"at": now_utc(), "commit": git_commit(root), "inputs": inputs,
@@ -452,9 +501,13 @@ def cmd_gate(args: argparse.Namespace) -> int:
             state.pop("blocked")
         if stage == "analysis" and not state.get("tests_lock"):
             state["tests_lock"] = test_files(root)
-            print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
+            if not as_json:
+                print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
         save_state(root, state)
-        print(f"{stage} PASSED. Next stage: {current_stage(state)}")
+        if not as_json:
+            print(f"{stage} PASSED. Next stage: {current_stage(state)}")
+            if stage == "submission":
+                print(SUBMIT_YOURSELF)
         return 0
     for later in STAGES[STAGES.index(stage):]:  # a regression invalidates every later pass too
         state.get("passed", {}).pop(later, None)
@@ -765,6 +818,174 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
     return 0
 
 
+RUN_STAMP_RE = re.compile(r"(\d{8}T\d{6}Z)$")
+RUN_MATCH_SECONDS = 10  # a run folder is stamped within seconds of its process start
+
+
+def _run_log_reference(root: Path, folder: str, explicit: str) -> Optional[dict]:
+    """The RUN_LOG row of the run that wrote `folder`: the row whose timestamp is `explicit`, or else the row whose start
+    (end time minus duration) is closest to the folder's UTC stamp, within RUN_MATCH_SECONDS."""
+    rows = read_csv(root / "ledgers/RUN_LOG.csv")
+    pick = lambda r, how: {"timestamp_utc": r.get("timestamp_utc", ""), "exit_code": r.get("exit_code", ""),  # noqa: E731
+                           "command": r.get("command", ""), "match": how}
+    if explicit:
+        row = next((r for r in rows if r.get("timestamp_utc") == explicit), None)
+        return pick(row, "explicit") if row else None
+    m = RUN_STAMP_RE.search(Path(folder).name)
+    if not m:
+        return None
+    stamp = datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    best, gap = None, None
+    for r in rows:
+        try:
+            end = datetime.strptime(r.get("timestamp_utc", ""), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            start = end.timestamp() - float(r.get("duration_s") or 0)
+        except ValueError:
+            continue
+        d = abs(start - stamp.timestamp())
+        if d <= RUN_MATCH_SECONDS and (gap is None or d < gap):
+            best, gap = r, d
+    return pick(best, f"start time within {gap:.1f} s of the folder stamp") if best else None
+
+
+def _decision_reference(root: Path, folder: str, timestamp: str) -> Optional[dict]:
+    """The DECISION_LOG row with this timestamp, accepted only if its text names the folder."""
+    for r in read_csv(root / "ledgers/DECISION_LOG.csv"):
+        if r.get("timestamp_utc") == timestamp:
+            text = " ".join(v or "" for v in r.values())
+            return {"timestamp_utc": timestamp, "excerpt": text[:300]} if folder in text else None
+    return None
+
+
+def cmd_retain_run(args: argparse.Namespace) -> int:
+    """HUMAN ONLY: keep a failed or aborted run's folder unchanged (Rule 8) as a recorded, never-cited artefact. [E31]
+
+    Writes every file's SHA-256, the RUN_LOG row (exit code) and/or the DECISION_LOG entry that explains the run, and
+    the reason to the hash-chained ledgers/RETAINED_RUNS.jsonl, chained into STAGE_MANIFEST. check_outputs then
+    reports those files as a warning while every byte matches, and blocks if one changes, disappears or is cited."""
+    root = find_root(Path.cwd())
+    if _human_guard():
+        return 3
+    if len(args.reason.split()) < 5:
+        print("error: --reason must explain in >= 5 words why the run failed or was aborted and why it is kept")
+        return 2
+    folder_path = (Path.cwd() / args.folder).resolve()
+    try:
+        folder = folder_path.relative_to(root).as_posix()
+    except ValueError:
+        print(f"error: {args.folder} is outside the project")
+        return 2
+    if not folder_path.is_dir() or not any(folder.startswith(d + "/") for d in OUTPUT_DIRS):
+        print(f"error: {folder} must be an existing run folder inside {', '.join(OUTPUT_DIRS)}")
+        return 2
+    entries, problems = read_retained(root)
+    if problems:
+        print(f"error: {problems[0]}")
+        return 2
+    if any(e["folder"] == folder or folder.startswith(e["folder"] + "/") or e["folder"].startswith(folder + "/")
+           for e in entries):
+        print(f"error: {folder} (or a folder inside or around it) is already retained")
+        return 2
+    files = {k: v for k, v in tracked_outputs(root).items() if k.startswith(folder + "/")}
+    if not files:
+        print(f"error: {folder} has no output files")
+        return 2
+    cited = {r.get("results_file") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")}
+    cited |= {r.get("figure_file") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")}
+    if set(files) & cited:
+        print(f"error: {sorted(set(files) & cited)[0]} is cited as evidence; a retained run can never be cited")
+        return 2
+    run = _run_log_reference(root, folder, args.run_log)
+    if args.run_log and run is None:
+        print(f"error: no RUN_LOG row has timestamp_utc {args.run_log}")
+        return 2
+    decision = _decision_reference(root, folder, args.decision) if args.decision else None
+    if args.decision and decision is None:
+        print(f"error: no DECISION_LOG row at {args.decision} names {folder}")
+        return 2
+    if run is None and decision is None:
+        print(f"error: no RUN_LOG row starts within {RUN_MATCH_SECONDS} s of the folder stamp; give --run-log "
+              f"<timestamp_utc> or --decision <DECISION_LOG timestamp_utc that names {folder}>")
+        return 2
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": getpass.getuser(), "folder": folder,
+             "reason": args.reason, "run_log": run, "decision": decision, "files": files,
+             "prev": entries[-1]["hash"] if entries else ""}
+    entry["hash"] = retained_entry_hash(entry)
+    append_manifest(root, "retain-run", "analysis", folder=folder, retained=entry["hash"], n_files=len(files))
+    with (root / RETAINED_RUNS).open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    ref = f"RUN_LOG {run['timestamp_utc']} (exit {run['exit_code']})" if run else "no RUN_LOG row"
+    ref += f"; DECISION_LOG {decision['timestamp_utc']}" if decision else ""
+    print(f"Retained {folder}: {len(files)} files hashed; {ref}. Any change to these files blocks again.")
+    return 0
+
+
+def _git(path: Path, *cmd: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}  # never rewrite .git/index while checking
+    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, env=env, timeout=600)
+
+
+def cmd_rehash_data(args: argparse.Namespace) -> int:
+    """HUMAN ONLY: re-record the hash of a git-clone dataset after git bookkeeping changed it, once git proves the
+    content is untouched: HEAD equals the HEAD recorded in DATA_PROVENANCE notes (if any), no tracked, untracked or
+    ignored file differs from HEAD, and the object store is connected. Old and new hashes go to DATA_PROVENANCE
+    notes and STAGE_MANIFEST. Other datasets are never rehashed: changed raw data is added as a new version. [E104]"""
+    root = find_root(Path.cwd())
+    if _human_guard():
+        return 3
+    if len(args.reason.split()) < 5:
+        print("error: --reason must explain in >= 5 words what changed the hash")
+        return 2
+    prov = root / "ledgers/DATA_PROVENANCE.csv"
+    with prov.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        header, rows = list(reader.fieldnames or []), list(reader)
+    row = next((r for r in rows if r.get("dataset_id") == args.dataset_id), None)
+    if row is None:
+        print(f"error: no dataset {args.dataset_id} in ledgers/DATA_PROVENANCE.csv")
+        return 2
+    path = root / row.get("path", "")
+    if not (path / ".git").is_dir():
+        print(f"error: {args.dataset_id} is not a git clone ({row.get('path')}/.git missing); raw data that changed is "
+              f"added again as a new dataset version, never rehashed")
+        return 2
+    head = _git(path, "rev-parse", "HEAD")
+    if head.returncode != 0:
+        print(f"error: git cannot read HEAD of {row.get('path')}: {head.stderr.strip()}")
+        return 2
+    head_sha = head.stdout.strip()
+    recorded = re.search(r"\bHEAD ([0-9a-f]{40})\b", row.get("notes", "") + " " + row.get("source_url", ""))
+    if recorded and recorded.group(1) != head_sha:
+        print(f"error: HEAD is {head_sha}, but DATA_PROVENANCE records {recorded.group(1)}")
+        return 2
+    status = _git(path, "-c", "core.fileMode=false", "status", "--porcelain", "--untracked-files=all", "--ignored")
+    if status.returncode != 0 or status.stdout.strip():
+        print(f"error: {row.get('path')} differs from HEAD (tracked, untracked or ignored files):\n"
+              f"{(status.stdout or status.stderr).strip()[:2000]}")
+        return 2
+    fsck = _git(path, "fsck", "--connectivity-only", "--no-dangling")
+    if fsck.returncode != 0:
+        print(f"error: git fsck failed for {row.get('path')}: {fsck.stderr.strip()[:2000]}")
+        return 2
+    old, new = row.get("sha256", ""), rosauto.dataset_hash(path, sha256_file)
+    if old == new:
+        print(f"{args.dataset_id}: recorded hash already matches; nothing to do.")
+        return 0
+    note = (f"rehash {now_utc()} by {getpass.getuser()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
+            f"{head_sha} verified, no file differs from HEAD (file modes ignored), fsck connected; reason: {args.reason}")
+    row["notes"] = (row.get("notes", "") + " | " + note).strip(" |")
+    row["sha256"] = new
+    append_manifest(root, "rehash-data", "data", dataset=args.dataset_id, old_sha256=old, new_sha256=new,
+                    git_head=head_sha, reason=args.reason)
+    with prov.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    print(f"{args.dataset_id}: sha256 {old[:16]}... -> {new[:16]}... (HEAD {head_sha[:12]} verified). "
+          f"Next: rosctl change --reason \"...\" and rosctl gate data.")
+    return 0
+
+
 def cmd_verify_deps(args: argparse.Namespace) -> int:
     """Network step: check declared packages exist on PyPI/CRAN and are not brand new. [E105]"""
     root = find_root(Path.cwd())
@@ -816,9 +1037,15 @@ def cmd_next(args: argparse.Namespace) -> int:
     state = load_state(root)
     stage = current_stage(state)
     if stage == "DONE":
-        print("All stages passed.")
+        if getattr(args, "json", False):
+            emit_json({"command": "next", "stage": "DONE", "report": None})
+        else:
+            print("All stages passed.")
         return 0
     rep = run_stage_checks(root, state, stage)
+    if getattr(args, "json", False):
+        emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "report": report_dict(rep)})
+        return 0 if rep.ok else 1
     print(f"Current stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:
@@ -1162,6 +1389,95 @@ def cmd_log_ai(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_flowchart(args: argparse.Namespace) -> int:
+    """Study flowchart (inputs -> design/controls -> analysis -> verification -> outputs) as a vector SVG, drawn
+    through a logged `rosctl run` so it is a traceable output like every other figure. [C116]"""
+    root = find_root(Path.cwd())
+    spec_rel = args.spec or "manuscript/flowchart.json"
+    spec_path = root / spec_rel
+    if not spec_path.is_file():
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+        spec_path.write_text(json.dumps(rosmanu.default_flow_spec(), indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {spec_rel}: replace each <short label> with your study's own words (2-5 short items per lane), "
+              f"then run `rosctl flowchart` again")
+        return 1
+    try:
+        rosmanu.load_flow_spec(spec_path)
+    except (ValueError, KeyError) as exc:
+        print(f"BLOCKED: {exc}")
+        return 1
+    out_rel = args.out or "manuscript/figures/Figure_1_study_flowchart.svg"
+    code = cmd_run(argparse.Namespace(command=[sys.executable, str(Path(rosmanu.__file__).resolve()), "draw", spec_rel,
+                                               out_rel], note="study flowchart [C116]"))
+    if code == 0:
+        rel = out_rel[len("manuscript/"):] if out_rel.startswith("manuscript/") else out_rel
+        print(f"wrote {out_rel} (logged). Place it right before the Methods heading:\n"
+              f"![Study flowchart: inputs, design and controls, analysis, verification and outputs.]({rel})")
+    return code
+
+
+def cmd_declare_ai(args: argparse.Namespace) -> int:
+    """Accurate, journal-policy-aware AI declaration from the AI usage log; never 'the AI wrote this'. [C117]"""
+    root = find_root(Path.cwd())
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("purpose")]
+    publisher = args.publisher or rosmanu.detect_publisher(read_text(root / "submission/JOURNAL_PROFILE.md"))
+    try:
+        text = rosmanu.ai_declaration(rows, publisher, args.authors > 1)
+    except ValueError as exc:
+        print(f"BLOCKED: {exc}")
+        return 1
+    out = root / "submission/AI_DECLARATION.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(text)
+    print(f"saved to {out.relative_to(root)}. Read it, correct anything that is not true, then paste it into the "
+          f"manuscript where it says.")
+    return 0
+
+
+def cmd_brain(args: argparse.Namespace) -> int:
+    """Brain checkpoint: status, resume with the same brain or switch to another, clear."""
+    root = find_root(Path.cwd())
+    cp = rosstudio.load_checkpoint(root)
+    if args.action == "status":
+        if not cp:
+            print("no saved brain checkpoint for this project")
+            return 0
+        label = {"paused_quota": "Paused - Brain Quota Exhausted", "stopped_error": "Stopped - error",
+                 "finished": "Finished", "running": "Running", "open_in_window": "Working in its own window"}
+        print(f"{label.get(cp.get('status'), cp.get('status'))}: {cp.get('agent_name')} on stage {cp.get('stage')}")
+        if cp.get("reason"):
+            print(f"reason: {cp['reason']}")
+        print("next: `rosctl brain resume` (same brain) or `rosctl brain resume --with claude|codex|opencode|antigravity`")
+        return 0
+    if args.action == "clear":
+        rosstudio.clear_checkpoint(root)
+        print("checkpoint cleared")
+        return 0
+    if not cp:
+        print("BLOCKED: there is no saved checkpoint to resume from")
+        return 1
+    aid = args.with_ or cp.get("agent", "")
+    agent = next((a for a in rosstudio.detect_agents(root) if a["id"] == aid), None)
+    if agent is None:
+        print(f"BLOCKED: unknown brain '{aid}' (antigravity, claude, codex, opencode)")
+        return 1
+    prompt = rosstudio.resume_prompt(cp, cp.get("task", ""))
+    if args.print or not agent["can_background"]:
+        print(prompt)
+        if not agent["can_background"]:
+            print(f"\n{agent['name']} cannot run headless here: open it on the project and paste the task above.")
+        return 0
+    full = {**next(a for a in rosstudio.AGENTS if a["id"] == aid), **agent}
+    cp = rosstudio.save_checkpoint(root, {**cp, "agent": aid, "agent_name": agent["name"], "status": "running"})
+    proc = subprocess.run(rosstudio.agent_background_argv(full, prompt), cwd=str(root), stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    print(proc.stdout)
+    cp = rosstudio.finish_checkpoint(root, cp, proc.stdout.splitlines(), proc.returncode)
+    print(f"brain status: {cp['status']}")
+    return 0 if cp["status"] == "finished" else 1
+
+
 def cmd_hash(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     w = csv.writer(sys.stdout, lineterminator="\n")
@@ -1203,6 +1519,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "reviewers": check_reviewer_diversity, "permissions": check_claude_settings,
     "execution": lambda root: check_execution(root, load_state(root)),
     "journal": lambda root: _merge(check_journal_profile(root), check_journal_conformance(root)), "style": check_style,
+    "readability": check_readability, "figure-text": check_figure_text,
 }
 
 
@@ -1214,7 +1531,10 @@ def _merge(first: Report, second: Report) -> Report:
 def cmd_check(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     rep = CHECKS[args.what](root)
-    rep.print()
+    if getattr(args, "json", False):
+        emit_json({"command": "check", "check": args.what, "report": report_dict(rep)})
+    else:
+        rep.print()
     return 0 if rep.ok else 1
 
 
@@ -1446,9 +1766,134 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------- the three local apps (bin/rosapps.py)
+
+def _run_rows(root: Path, limit: int = 200) -> List[Dict[str, str]]:
+    rows = read_csv(root / "ledgers/RUN_LOG.csv")
+    return [{k: (v or "")[:300] for k, v in r.items() if k} for r in rows[-limit:]][::-1]
+
+
+def studio_routes(root: Optional[Path], **kw) -> Dict[Tuple[str, str], Callable]:
+    """The Studio's API (bin/rosstudio.py). Nothing here approves, freezes or submits: owner-only decisions open a
+    separate terminal window where the owner types them, so `approval_refusal` still decides."""
+    return rosstudio.Studio(sys.modules[__name__], root, **kw).routes()
+
+
+def cmd_studio(args: argparse.Namespace) -> int:
+    root: Optional[Path] = None
+    if args.project:
+        root = Path(args.project).expanduser().resolve()
+        if not rosstudio.is_project(root):
+            print(f"error: {root} is not a project (no .ros/state.json)")
+            return 2
+    else:
+        try:
+            root = find_root(Path.cwd())
+        except SystemExit:
+            last = Path(rosstudio.load_prefs().get("last", "") or "/nonexistent")
+            root = last if rosstudio.is_project(last) else None  # no project: the Studio opens on the Projects page
+    if args.shortcut:
+        print(f"Desktop shortcut written: {rosstudio.make_shortcut()}")
+        return 0
+    return rosapps.serve(rosapps.AppServer(args.port, "studio", studio_routes(root)), not args.no_browser)
+
+
+def maintainer_routes(inbox: Path) -> Dict[Tuple[str, str], Callable]:
+    def clusters(q, b):
+        return 200, {"inbox": str(inbox), "clusters": rosapps.clusters(rosapps.load_bundles(inbox), rosapps.read_triage(inbox))}
+
+    def stub(q, b):
+        sig = (q.get("sig") or [""])[0]
+        for c in rosapps.clusters(rosapps.load_bundles(inbox)):
+            if c["signature"] == sig:
+                return 200, {"stub": rosapps.test_stub(c)}
+        raise ValueError("no such cluster")
+
+    def triage(q, b):
+        rosapps.write_triage(inbox, str(b.get("signature", "")), str(b.get("status", "")), str(b.get("note", "")))
+        return 200, {"ok": True}
+
+    return {("GET", "/api/clusters"): clusters, ("GET", "/api/stub"): stub, ("POST", "/api/triage"): triage}
+
+
+def cmd_maintainer(args: argparse.Namespace) -> int:
+    inbox = Path(args.inbox).expanduser() if args.inbox else rosapps.hermes_dir() / "outbox"
+    inbox.mkdir(parents=True, exist_ok=True)
+    return rosapps.serve(rosapps.AppServer(args.port, "maintainer", maintainer_routes(inbox)), not args.no_browser)
+
+
+def hermes_routes() -> Dict[Tuple[str, str], Callable]:
+    """Describe a problem in your own words, see the scrubbed bundle, save it to the local outbox."""
+    def state(q, b):
+        return 200, {"enabled": rosapps.hermes_enabled(), "outbox": str(rosapps.hermes_dir() / "outbox"),
+                     "bundles": [json.loads(p.read_text(encoding="utf-8")) for p in rosapps.outbox()[-50:]][::-1]}
+
+    def build(b):
+        return rosapps.make_bundle(version=VERSION, command=str(b.get("command", ""))[:300],
+                                   message=str(b.get("message", ""))[:4000])
+
+    def preview(q, b):
+        bundle = build(b)
+        return 200, {"bundle": bundle, "bytes": rosapps.bundle_bytes(bundle)}
+
+    def save(q, b):
+        bundle = build(b)
+        if bundle["id"] != b.get("id"):
+            raise ValueError("the text changed after the preview; preview again")
+        return 200, {"saved": str(rosapps.save_bundle(bundle))}
+
+    return {("GET", "/api/state"): state, ("POST", "/api/preview"): preview, ("POST", "/api/save"): save}
+
+
+def cmd_hermes(args: argparse.Namespace) -> int:
+    """Opt-in friction capture. Off by default; nothing leaves this computer."""
+    if args.action == "enable":
+        print(f"Hermes is on ({rosapps.set_hermes(True)}). Bundles are scrubbed, previewed and kept in the local outbox; "
+              f"nothing is sent anywhere.")
+        return 0
+    if args.action == "disable":
+        rosapps.set_hermes(False)
+        print("Hermes is off.")
+        return 0
+    if args.action == "status":
+        print(f"Hermes: {'on' if rosapps.hermes_enabled() else 'off'}; outbox {rosapps.hermes_dir() / 'outbox'} "
+              f"({len(rosapps.outbox())} bundles)")
+        return 0
+    if args.action == "ui":
+        return rosapps.serve(rosapps.AppServer(args.port, "hermes", hermes_routes()), not args.no_browser)
+    if args.action == "list":
+        for p in rosapps.outbox():
+            print(p)
+        return 0
+    if args.message:
+        bundles = [rosapps.make_bundle(version=VERSION, command=args.command or "", message=args.message)]
+    else:
+        bundles = rosapps.bundle_from_blocked(load_state(find_root(Path.cwd())), VERSION)
+    if not bundles:
+        print("Nothing to capture: the project is not blocked. Use --message \"what went wrong\".")
+        return 0
+    if args.action == "preview":
+        for b in bundles:
+            print(rosapps.bundle_bytes(b))
+        print(f"\n{len(bundles)} bundle(s). This is everything that would be kept. Save one with "
+              f"`rosctl hermes save --id <id>`.")
+        return 0
+    chosen = [b for b in bundles if b["id"] == args.id]
+    if not chosen:
+        print(f"no bundle with id '{args.id}'; run `rosctl hermes preview` first")
+        return 1
+    try:
+        print(f"saved {rosapps.save_bundle(chosen[0])}")
+    except (PermissionError, ValueError) as exc:
+        print(str(exc))
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rosctl", description="Q1 Research OS gatekeeper")
     p.add_argument("--version", action="version", version=VERSION)
+    p.add_argument("--json", action="store_true", help="machine-readable output (status, gate, next, check)")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("init", help="create a new research project")
     s.add_argument("dir")
@@ -1564,9 +2009,34 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--prompt-ref", default="")
     s.add_argument("--output-ref", default="")
     s.set_defaults(fn=cmd_log_ai)
+    s = sub.add_parser("flowchart", help="draw the study flowchart (SVG) from manuscript/flowchart.json, as a logged run [C116]")
+    s.add_argument("--spec", default="", help="spec file inside the project (default manuscript/flowchart.json)")
+    s.add_argument("--out", default="", help="output inside the project (default manuscript/figures/Figure_1_study_flowchart.svg)")
+    s.set_defaults(fn=cmd_flowchart)
+    s = sub.add_parser("declare-ai", help="write an accurate, journal-aware AI declaration from the AI usage log [C117]")
+    s.add_argument("--publisher", default="", choices=["", *rosmanu.PLACEMENT], help="default: read JOURNAL_PROFILE.md")
+    s.add_argument("--authors", type=int, default=1, help="number of authors (wording)")
+    s.set_defaults(fn=cmd_declare_ai)
+    s = sub.add_parser("brain", help="AI brain checkpoint: status | resume [--with BRAIN] | clear")
+    s.add_argument("action", choices=["status", "resume", "clear"])
+    s.add_argument("--with", dest="with_", default="", choices=["", "antigravity", "claude", "codex", "opencode"])
+    s.add_argument("--print", action="store_true", help="print the resume task instead of running it")
+    s.set_defaults(fn=cmd_brain)
     s = sub.add_parser("relock-tests", help="HUMAN ONLY: accept changed tests after review")
     s.add_argument("--reason", required=True)
     s.set_defaults(fn=cmd_relock_tests)
+    s = sub.add_parser("retain-run", help="HUMAN ONLY: keep a failed/aborted run folder unchanged as a hashed, never-cited "
+                                         "artefact (E31 becomes a warning while every byte matches)")
+    s.add_argument("folder")
+    s.add_argument("--reason", required=True, help="why the run failed or was aborted and why it is kept (>= 5 words)")
+    s.add_argument("--run-log", default="", help="timestamp_utc of the RUN_LOG row (default: matched by start time)")
+    s.add_argument("--decision", default="", help="timestamp_utc of a DECISION_LOG row that names the folder")
+    s.set_defaults(fn=cmd_retain_run)
+    s = sub.add_parser("rehash-data", help="HUMAN ONLY: re-record a git-clone dataset's hash after git verifies its "
+                                          "content is unchanged")
+    s.add_argument("dataset_id")
+    s.add_argument("--reason", required=True, help="what changed the hash (>= 5 words)")
+    s.set_defaults(fn=cmd_rehash_data)
     s = sub.add_parser("ack-injection", help="HUMAN ONLY: acknowledge an inspected source flagged for prompt injection")
     s.add_argument("file")
     s.set_defaults(fn=cmd_ack_injection)
@@ -1592,6 +2062,27 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--evidence", required=True, help="project file path, @citekey or DOI in refs.bib")
     s.set_defaults(fn=cmd_lesson)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
+    s = sub.add_parser("studio", help="app 1: the Research Studio in your browser: every step from buttons (this computer "
+                                      "only; owner-only decisions open a secure terminal window)")
+    s.add_argument("--project", default="", help="project folder (default: this folder, else the last one opened)")
+    s.add_argument("--shortcut", action="store_true", help="write a double-click Desktop launcher and exit")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--no-browser", action="store_true")
+    s.set_defaults(fn=cmd_studio)
+    s = sub.add_parser("hermes", help="app 2: opt-in friction capture: status|enable|disable|preview|save|list|ui "
+                                      "(scrubbed, previewed, local outbox only)")
+    s.add_argument("action", choices=["status", "enable", "disable", "preview", "save", "list", "ui"])
+    s.add_argument("--id", default="")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--no-browser", action="store_true")
+    s.add_argument("--message", default="", help="describe a problem instead of using the saved BLOCKED state")
+    s.add_argument("--command", default="", help="the command that failed (with --message)")
+    s.set_defaults(fn=cmd_hermes)
+    s = sub.add_parser("maintainer", help="app 3: cluster Hermes bundles, draft regression-test stubs, track triage")
+    s.add_argument("--inbox", default="", help="folder of bundles (default: your Hermes outbox)")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--no-browser", action="store_true")
+    s.set_defaults(fn=cmd_maintainer)
     sub.add_parser("migrate", help="convert a v1 project (S0-S10) to the v2 named stages; backs up the state").set_defaults(
         fn=cmd_migrate)
     s = sub.add_parser("export-docx", help="build submission/out/manuscript.docx from the checked manuscript (pandoc)")
@@ -1623,6 +2114,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--json" in argv and "--" not in argv[:argv.index("--json")]:  # `rosctl status --json` works too
+        argv.remove("--json")
+        argv.insert(0, "--json")
     args = build_parser().parse_args(argv)
     return args.fn(args)
 

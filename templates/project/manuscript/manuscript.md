@@ -14,9 +14,11 @@ ledgers/CLAIM_SUPPORT.csv. Put software versions, seeds and IDs in `code spans`.
 
 <problem and stakes → what is known → the gap (evidenced) → our contribution (bulleted) → paper structure>
 
+![Study flowchart: inputs, design and controls, analysis, verification and outputs.](figures/Figure_1_study_flowchart.svg)
+
 ## 2. Materials and Methods
 
-<study area/data, variables, analysis, validation, robustness, statistics (as pre-registered), software, deviations>
+<study area/data, variables, analysis, validation, robustness, statistics (as specified in the frozen protocol; plain names, not protocol codes), software, deviations>
 
 ## 3. Results
 
@@ -44,7 +46,7 @@ ledgers/CLAIM_SUPPORT.csv. Put software versions, seeds and IDs in `code spans`.
 
 ## Declaration of Generative AI Use
 
-<name the tools and exactly what they were used for; state that the authors verified all content and take responsibility>
+<run `rosctl declare-ai` and paste its statement here after checking it is true; name the tasks the tools assisted with, never 'written by AI'>
 
 ## Author Contributions (CRediT)
 

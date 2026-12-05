@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
 Findings = Tuple[List[str], List[str]]
-ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
+ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings|factor)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
 
 # ----------------------------------------------------------------------------- manuscript language
 
@@ -145,6 +145,111 @@ def check_style(name: str, text: str) -> Findings:
     return blockers, warnings
 
 
+# ----------------------------------------------------------------------------- reader-facing presentation [C109-C113]
+# Found in the p2 pilot (2026-12-05): every gate passed at 13,550 words of main text, with ~100 protocol IDs in the
+# prose, "pre-registered" without a registry, "after the second review" and "5 by owner" in a figure. These rules
+# check what a reader sees; traceability is checked elsewhere.
+
+INTERNAL_ID = re.compile(r"(?<![\w./-])(A\d{1,2}|S\d{2}|NC\d|PC-[A-Z]+|C-[A-Z]+|E\d{1,3}[a-z]?|Deviation \d+|"
+                         r"[a-z]+_[a-z_]+(?<!_))(?![\w-])")
+NOT_ID_CONTEXT = re.compile(r"(Fig(ure)?s?\.?|Tables?|Eq\.?|Section|Appendix|Supplementary)\s*"
+                            r"((S?\d+[a-z]?|[A-Z]\.\d+)\s*(,|and|–|-|to)\s*)*$", re.I)
+JARGON_BLOCK_PER_1K = 3.0  # owner decision 2026-12-05 (Phase 1 spec §1 A2): fewer than 3 internal IDs per 1,000 words
+PREREG = re.compile(r"\bpre-?regist(er|ered|ration|ering)\b", re.I)
+REGISTRY_ID = re.compile(r"osf\.io/|10\.17605/OSF|aspredicted|clinicaltrials\.gov|NCT\d{8}|PROSPERO|CRD\d{6,}|"
+                         r"ISRCTN\d+|registered report|egap\.org|ridie|aearctr", re.I)
+PROCESS_LEAK_BLOCK = re.compile(r"\b(by (the )?owner|the owner|rosctl|the (AI )?agent|Stage \d{1,2}\b|gate (pass|fail)(ed)?|"
+                                r"PILOT_FRICTION)|\[OWNER\b:?", re.I)
+PROCESS_LEAK_WARN = re.compile(r"\b(after|in|during) the (first|second|third|fourth|fifth|\d+(st|nd|rd|th)) (internal )?review\b", re.I)
+PARA_WARN, PARA_BLOCK = 220, 350
+CAPTION_WARN = 80
+MAIN_TEXT_SOFT_BUDGET = 8000  # applies only when the journal states no limit; a typical full-length article
+CAPTION_RE = re.compile(r"^\s*(!\[(?P<img>[^\]]*)\]|Table:\s*(?P<tab>.+)$|\*{0,2}(Fig(ure)?\.?|Table) \d+[.:]\*{0,2}(?P<lead>.+)$)", re.I)
+
+
+def _words(text: str) -> int:
+    return len(re.findall(r"[A-Za-z0-9][\w'’-]*", text))
+
+
+def internal_ids(text: str) -> List[str]:
+    """Internal IDs a reader cannot decode: protocol, scenario and control codes, deviation numbers, snake_case names."""
+    out = []
+    for m in INTERNAL_ID.finditer(text):
+        if NOT_ID_CONTEXT.search(text[max(0, m.start() - 40):m.start()]):
+            continue
+        out.append(m.group(0))
+    return out
+
+
+def check_leaks(name: str, text: str) -> Findings:
+    """Words that must never reach a reader, in any file the journal receives (text, supplement, figure). [C110, C111]"""
+    blockers: List[str] = []
+    warnings: List[str] = []
+    registered = bool(REGISTRY_ID.search(text))
+    for ln, line in enumerate(text.splitlines(), 1):
+        loc = f"{name}:{ln}"
+        m = PREREG.search(line)
+        if m and not registered:
+            blockers.append(f"{loc} '{m.group(0)}' but no registry entry (OSF, AsPredicted, ClinicalTrials.gov ...) is "
+                            f"cited: write 'specified and frozen before the confirmatory runs' [C110]")
+        m = PROCESS_LEAK_BLOCK.search(line)
+        if m and m.group(0).upper().startswith("[OWNER"):
+            blockers.append(f"{loc} placeholder '[OWNER: ...]' not filled in yet: only the author can fill it [C111]")
+        elif m:
+            blockers.append(f"{loc} workflow word '{m.group(0)}' reached reader text: name the role ('the author', "
+                            f"'the second coder') or remove it [C111]")
+        m = PROCESS_LEAK_WARN.search(line)
+        if m:
+            warnings.append(f"{loc} '{m.group(0)}' reads as earlier peer review: write 'after internal review' or give "
+                            f"the reason [C111]")
+    return blockers, warnings
+
+
+def check_readability(name: str, text: str, word_limit=None) -> Findings:
+    """Main text only: internal-ID density, length budget, paragraph and caption length. [C109, C112]"""
+    blockers: List[str] = []
+    warnings: List[str] = []
+    body_lines = []
+    paragraphs: List[Tuple[int, str]] = []
+    start, buf = 0, []
+    for ln, line in enumerate(text.splitlines() + [""], 1):
+        cap = CAPTION_RE.match(line)
+        if cap:
+            caption = next(g for g in (cap.group("img"), cap.group("tab"), cap.group("lead")) if g is not None)
+            n = _words(caption)
+            if n > CAPTION_WARN:
+                warnings.append(f"{name}:{ln} caption has {n} words (> {CAPTION_WARN}); move detail to the text or "
+                                f"the supplement [C112]")
+        prose = line.strip() and not line.lstrip().startswith(("#", "|", "!", ">", "Table:")) and not cap
+        if prose:
+            body_lines.append(line)
+            if not buf:
+                start = ln
+            buf.append(line)
+        elif buf:
+            paragraphs.append((start, " ".join(buf)))
+            buf = []
+    for ln, para in paragraphs:
+        n = _words(para)
+        if n > PARA_BLOCK:  # advice only (owner decision 2026-12-05): no word cap; one idea per paragraph
+            warnings.append(f"{name}:{ln} paragraph of {n} words: fine if it carries one idea; split it if it carries "
+                            f"two, without dropping any fact [C112]")
+    prose = "\n".join(body_lines)
+    n_words = max(_words(prose), 1)
+    ids = internal_ids(prose)
+    per_1k = 1000 * len(ids) / n_words
+    if ids and per_1k >= JARGON_BLOCK_PER_1K:
+        common = ", ".join(f"{k} ({v})" for k, v in sorted({i: ids.count(i) for i in ids}.items(), key=lambda kv: -kv[1])[:8])
+        blockers.append(f"{name}: {len(ids)} internal IDs in the prose ({per_1k:.1f} per 1,000 words, limit "
+                        f"{JARGON_BLOCK_PER_1K:g}): {common}. Use plain names; put a name-to-code key in the supplement [C109]")
+    elif ids:
+        warnings.append(f"{name}: {len(ids)} internal IDs in the prose ({', '.join(sorted(set(ids))[:8])}) [C109]")
+    if word_limit is None and n_words > MAIN_TEXT_SOFT_BUDGET:
+        warnings.append(f"{name}: about {n_words} words of prose; the journal states no limit, but a full article is "
+                        f"usually <= {MAIN_TEXT_SOFT_BUDGET}. Move detail to the supplement with a pointer [C112]")
+    return blockers, warnings
+
+
 # ----------------------------------------------------------------------------- analysis code hygiene
 
 SYNTHETIC = re.compile(
@@ -212,20 +317,107 @@ def check_code(files: List[Path], root: Path) -> Findings:
     return blockers, []
 
 
-def check_factor_formulas(files: List[Path], root: Path, coded_categoricals: List[str]) -> Findings:
-    """Numeric-coded categorical columns used in a model formula must be wrapped as factors. [E115]"""
+FORMULA_STRING_RE = re.compile(r"""(['"])((?:(?!\1).)*~(?:(?!\1).)*)\1""")  # a quoted string containing ~
+JULIA_FORMULA_RE = re.compile(r"@formula\s*\((.*)\)")
+FACTOR_WRAP_RE = re.compile(r"(C|factor|as\.factor|as_factor)\(\s*$")
+BINARY_VALUES = {"0", "1", "0.0", "1.0"}
+
+
+def _r_code(line: str) -> str:
+    """An R line without its trailing comment ('#' outside quotes)."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            quote = "" if ch == quote and line[i - 1] != "\\" else quote
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#":
+            return line[:i]
+    return line
+
+
+def formula_rhs(line: str, suffix: str) -> List[str]:
+    """Right-hand sides of the model formulas on one line. R: every '~' is a formula operator. Python and MATLAB: only
+    formulas written as string literals ('y ~ x + C(g)'), so bitwise or logical not (`X[~mask]`, `~held`) never
+    counts. Julia: @formula(...) and string literals. The outcome on the left of '~' is never a covariate."""
+    suffix = suffix.lower()
+    if suffix == ".r":
+        code = _r_code(line)
+        return [code.split("~", 1)[1]] if "~" in code else []
+    found = [m.group(2) for m in FORMULA_STRING_RE.finditer(line)]
+    if suffix == ".jl":
+        found += [m.group(1) for m in JULIA_FORMULA_RE.finditer(line) if "~" in m.group(1)]
+    return [f.split("~", 1)[1] for f in found if "~" in f]
+
+
+def _dataset_tokens(file: str) -> List[str]:
+    """Ways a script names a dataset file: its basename, its stem, and the stem without a trailing number
+    (census_sim_01.csv is also named by a 'census_sim_*' pattern)."""
+    p = Path(file)
+    tokens = {p.name, p.stem}
+    base = re.sub(r"[_\-.]?\d+$", "", p.stem)
+    if len(base) >= 3:
+        tokens.add(base)
+    return sorted(tokens)
+
+
+def _binary_column(row: Dict[str, str], root: Path, cache: Dict[Tuple[str, str], bool]) -> bool:
+    """A 0/1-coded column needs no factor wrapper: its coefficient is the contrast either way. Binary if SCHEMA gives
+    min 0 and max 1, or if every non-empty value in the (CSV, <= 50 MB) data file is 0 or 1."""
+    key = (row.get("file", ""), row.get("column", ""))
+    if key in cache:
+        return cache[key]
+    lo, hi = (row.get("min") or "").strip(), (row.get("max") or "").strip()
+    result = False
+    if lo in {"0", "0.0"} and hi in {"1", "1.0"}:
+        result = True
+    elif key[0]:
+        path = root / key[0]
+        if path.is_file() and path.suffix.lower() == ".csv" and path.stat().st_size <= 50 * 2 ** 20:
+            with path.open(newline="", encoding="utf-8", errors="replace") as fh:
+                reader = csv.DictReader(fh)
+                if reader.fieldnames and key[1] in reader.fieldnames:
+                    values = {(r.get(key[1]) or "").strip() for r in reader} - {"", "NA", "nan"}
+                    result = bool(values) and values <= BINARY_VALUES
+    cache[key] = result
+    return result
+
+
+def check_factor_formulas(files: List[Path], root: Path, coded_categoricals: List) -> Findings:
+    """Numeric-coded categorical columns used as covariates in a model formula must be wrapped as factors. [E115]
+
+    coded_categoricals: SCHEMA rows (dicts with file, column, min, max) or bare column names (applied everywhere).
+    A script that names one or more SCHEMA dataset files is checked against those datasets' columns only; a script
+    that names none is checked against all of them. Outcomes (left of '~'), 0/1 binary columns and lines annotated
+    '# ros: allow-factor <reason>' are not reported; each (file, line, column) is reported once."""
+    rows = [{"file": "", "column": c} if isinstance(c, str) else c for c in coded_categoricals]
     blockers: List[str] = []
+    seen = set()
+    cache: Dict[Tuple[str, str], bool] = {}
     for f in files:
-        for ln, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-            if "~" not in line:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        lines = text.splitlines()
+        named = [r for r in rows if r.get("file") and any(re.search(rf"(?<![\w]){re.escape(t)}", text)
+                                                          for t in _dataset_tokens(r["file"]))]
+        scope = named + [r for r in rows if not r.get("file")] if named else rows
+        by_col: Dict[str, List[Dict[str, str]]] = {}
+        for r in scope:
+            by_col.setdefault(r["column"], []).append(r)
+        for ln, line in enumerate(lines, 1):
+            if "~" not in line or _annotated(lines, ln - 1, "factor"):
                 continue
-            for col in coded_categoricals:
-                for m in re.finditer(rf"(?<![\w.]){re.escape(col)}(?![\w.])", line):
-                    before = line[:m.start()]
-                    if not re.search(r"(C|factor|as\.factor|as_factor)\(\s*$", before):
-                        blockers.append(f"{f.relative_to(root)}:{ln} numeric-coded categorical '{col}' used in a formula "
-                                        f"without C()/factor(): it would be treated as continuous [E115]")
-                        break
+            for rhs in formula_rhs(line, f.suffix):
+                for col, col_rows in by_col.items():
+                    key = (str(f.relative_to(root)), ln, col)
+                    if key in seen or all(_binary_column(r, root, cache) for r in col_rows):
+                        continue
+                    for m in re.finditer(rf"(?<![\w.]){re.escape(col)}(?![\w.])", rhs):
+                        if not FACTOR_WRAP_RE.search(rhs[:m.start()]):
+                            seen.add(key)
+                            blockers.append(f"{key[0]}:{ln} numeric-coded categorical '{col}' used in a formula "
+                                            f"without C()/factor(): it would be treated as continuous (if intended, "
+                                            f"annotate '# ros: allow-factor <reason>') [E115]")
+                            break
     return blockers, []
 
 
@@ -438,7 +630,7 @@ PROTOCOL_RULES = [
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"baseline", "ML needs named, equally tuned baselines [E53]"),
     (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
     (r"benchmark|public dataset|kaggle|imagenet|plantvillage|well-known dataset", r"contamination|leak|memori", "public benchmarks need a contamination/leakage statement [E109]"),
-    (r"genom|sequenc|rna-seq|gwas|snp|annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
+    (r"genom|\bsequenc|rna-seq|gwas|snp|annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
     (r"github|repositor(y|ies)|mining software", r"bot|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
 ]
 

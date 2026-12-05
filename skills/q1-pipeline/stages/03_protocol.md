@@ -1,4 +1,4 @@
-# protocol: Protocol and pre-registration freeze
+# protocol: Protocol specification and freeze
 
 Before anything else: `rosctl proposal status` must report a valid approval. The protocol gate blocks while PROPOSAL.md (or proposal/SUGGESTIONS.csv) differs by even one byte from what the owner approved with `rosctl approve proposal` [C101].
 

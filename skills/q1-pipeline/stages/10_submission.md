@@ -36,9 +36,19 @@
    (methodology, statistics, ethics, originality, reviewer) that `rosctl export-docx` needs for the final Word
    file. Show the owner the Failed and Unverified lists; never shorten them.
 
+## Separated package (C118)
+
+The journal receives separate files, never one combined document: `manuscript/manuscript.md` (main manuscript only),
+`manuscript/supplementary_material.md` (compact supplementary tables and figures; tables over 60 rows and per-run
+data go to the replication archive), `manuscript/figures/` (one vector PDF/SVG and one high-resolution PNG/TIFF per
+figure), and the pack: `submission/TITLE_PAGE.md`, `HIGHLIGHTS.md`, graphical abstract, `COVER_LETTER.md`,
+`REPORTING_CHECKLIST.md` and `HUMAN_SUBMISSION_PLAYBOOK.md`. A combined preview is named `INTERNAL_...` and is never
+uploaded. Fill in `submission/HUMAN_SUBMISSION_PLAYBOOK.md` with anything specific to this journal: it is the A-to-Z
+list the owner follows after this stage.
+
 ## Human gate
 
-The owner reviews everything, runs `rosctl approve submission`, and **submits personally**. The agent never
+**HARD STOP.** The Stage 10 output is a verified candidate, not the final paper. The owner works through `HUMAN_SUBMISSION_PLAYBOOK.md` (rewrite in their own voice, similarity check, Zenodo DOI, portal metadata), runs `rosctl approve submission`, and **submits personally**. The agent never
 submits, never creates journal accounts, never emails editors.
 
 ## v1.2 requirements (enforced)
