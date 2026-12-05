@@ -133,6 +133,16 @@ class TestAiDeclaration(ProjectCase):
         self.assertIn("OpenCode (m3)", (self.proj / "submission/AI_DECLARATION.md").read_text())
 
 
+class TestManuscriptGateRunsTheNewChecks(ProjectCase):
+    def test_manuscript_gate_includes_flowchart_and_ai_wording(self):
+        (self.proj / "manuscript/manuscript.md").write_text(
+            "# T\n## Abstract\nx\n## 2. Methods\nThis manuscript was written entirely by AI.\n")
+        rep = rosctl.stage_manuscript(self.proj, rosctl.load_state(self.proj))
+        text = " ".join(rep.blockers)
+        self.assertIn("[C116]", text)
+        self.assertIn("[C117]", text)
+
+
 class TestSeparation(ProjectCase):
     def test_separation_blocks_bulk_tables_missing_pack_and_inline_appendix(self):
         main = self.proj / "manuscript/manuscript.md"
