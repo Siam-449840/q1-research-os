@@ -1,0 +1,33 @@
+## Download
+
+| Your computer | File | How to install |
+|---|---|---|
+| Mac (Apple silicon, M1 or later) | `Q1-Research-Studio-<version>-macos-arm64.dmg` | Open the .dmg and drag **Q1 Research Studio** to **Applications** |
+| Windows 10/11 (64-bit) | `Q1-Research-Studio-<version>-windows-x64-setup.exe` | Run the installer (no administrator needed) |
+| Windows, no install | `Q1-Research-Studio-<version>-windows-x64-portable.zip` | Unzip, then open `Q1 Research Studio.exe` |
+| Ubuntu / Debian (64-bit) | `q1-research-studio_<version>_amd64.deb` | `sudo apt install ./q1-research-studio_<version>_amd64.deb` |
+| Other Linux (64-bit) | `Q1-Research-Studio-<version>-linux-x64.tar.gz` | Unpack and run `./q1-research-studio` |
+
+No Python, git or terminal is needed to start the app: it carries its own Python. The AI brains (Antigravity,
+Claude Code, Codex, OpenCode) are separate programs; the Studio's Step 0 explains how to install and sign in to one.
+The installed app also works as the `rosctl` command (`"Q1 Research Studio" --help`, or `q1-research-studio --help`
+on Linux). Intel Macs: use the source install in the README (`./install.sh`).
+
+## First launch: the app is not code-signed yet
+
+These builds are not signed with an Apple or Microsoft certificate, so your computer warns you the first time:
+
+- **macOS** says the app "cannot be opened" or is from an unidentified developer: in Finder, **right-click the app →
+  Open → Open**. Once only. (Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Q1 Research Studio.app"`)
+- **Windows SmartScreen** says "Windows protected your PC": click **More info → Run anyway**.
+- **Windows** without the Edge WebView2 runtime (rare on Windows 10/11) opens the Studio in your browser instead of
+  its own window. Everything works the same.
+- **Linux** opens the Studio in your browser; close the terminal window it starts to stop it.
+
+Check a download against `SHA256SUMS.txt` (`shasum -a 256 <file>` on macOS/Linux, `certutil -hashfile <file> SHA256`
+on Windows).
+
+## What the app will never do
+
+It never submits to a journal, never approves a gate for you (approvals open a separate terminal for you to type),
+and never updates itself in the middle of a study.

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased: v3.2.0 desktop release (2026-12-05)
+
+- **Desktop app:** downloadable Research Studio for macOS (`.dmg`, Apple silicon), Windows (setup `.exe` and a
+  portable `.zip`) and Linux (`.deb` and `.tar.gz`), each with its own Python (PyInstaller). Double-click opens the
+  Studio in its own window (pywebview on macOS and Windows) or the browser; the same binary is `rosctl` on the
+  command line. The OS ships as source inside the bundle, so it behaves exactly like a checkout. Approvals still open
+  a separate terminal; the app never updates itself.
+- **Release workflow:** a tag `vX.Y.Z` (must equal `VERSION`) builds and smoke-tests on macOS, Windows and Linux and
+  publishes a GitHub Release with `SHA256SUMS.txt`; pull requests that touch packaging build all three without
+  publishing. Builds are unsigned (Gatekeeper / SmartScreen steps in the release notes).
+- `VERSION` is now 3.2.0 (it was still 1.6.0).
+
 ## Unreleased: v3.2 four brains with quota failover, journal-ready manuscript architecture (2026-12-05)
 
 - **Brains:** exactly four, Antigravity (agy), Claude Code, Codex and the new OpenCode (detection, sign-in evidence

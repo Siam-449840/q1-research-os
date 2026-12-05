@@ -1,0 +1,35 @@
+# PyInstaller spec for the Q1 Research Studio desktop app (macOS .app, Windows .exe, Linux folder).
+# Build from the repository root:  pyinstaller --noconfirm packaging/q1studio.spec
+# The OS itself is bundled as SOURCE under bin/ (with core/, apps/, skills/, templates/, ...), never as frozen
+# bytecode, so it finds its files exactly as in a git checkout. Analysis still traces bin/rosctl.py so every
+# standard-library module the OS uses is included.
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(SPECPATH).resolve().parent
+NAME = "Q1 Research Studio"
+VERSION = os.environ.get("ROS_APP_VERSION", "0.0.0")
+
+datas = [(str(ROOT / d), d) for d in ("bin", "core", "apps", "skills", "templates", "domains", "knowledge", "examples")]
+datas += [(str(ROOT / f), ".") for f in ("tools.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "CITATION.cff")]
+
+hidden = ["rosctl", "rosmanu"]
+try:
+    import webview  # noqa: F401  (native window on macOS and Windows; Linux falls back to the browser)
+    hidden.append("webview")
+except ImportError:
+    pass
+
+a = Analysis([str(ROOT / "bin" / "rosdesktop.py")], pathex=[str(ROOT / "bin")], hiddenimports=hidden,
+             datas=datas, excludes=["tkinter", "test", "unittest.test"], noarchive=False)
+# keep the OS out of the frozen archive: it runs from the bundled source in bin/
+a.pure = [m for m in a.pure if not (m[0].startswith("ros") and (ROOT / "bin" / f"{m[0]}.py").exists())]
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME if sys.platform != "linux" else "q1-research-studio",
+          console=sys.platform.startswith("linux"), icon=None)
+coll = COLLECT(exe, a.binaries, a.datas, name=NAME if sys.platform != "linux" else "q1-research-studio")
+if sys.platform == "darwin":
+    app = BUNDLE(coll, name=f"{NAME}.app", bundle_identifier="org.q1researchos.studio", version=VERSION,
+                 info_plist={"CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
+                             "LSMinimumSystemVersion": "11.0"})

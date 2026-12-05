@@ -1,0 +1,114 @@
+"""Desktop entry for the packaged Research Studio (.app / .exe / Linux package).
+
+The packaged app carries its own Python, so a researcher needs no Python, git or terminal to start it. One binary
+plays three roles:
+
+- double-click (no arguments): start the Studio and show it in a native window (pywebview, when bundled) or, if no
+  native window is available, in the default browser;
+- `<app> /path/to/bin/rosctl.py <args>` or `<app> /path/to/bin/rosmanu.py <args>`: the Studio starts its jobs as
+  `[sys.executable, ROSCTL, ...]`, and in a frozen app sys.executable is this binary, so it runs that script;
+- `<app> <rosctl args>`: the binary also works as `rosctl` on the command line.
+
+Owner-only approvals still open a separate terminal window (rosstudio.terminal_script); this file adds no way to
+approve.
+"""
+from __future__ import annotations
+
+import os
+import runpy
+import sys
+import threading
+from pathlib import Path
+
+# Frozen: the OS ships as source under <bundle>/bin (the build keeps ros*.py out of the frozen archive), so every
+# module finds core/, apps/, skills/ and templates/ next to it exactly as in a git checkout.
+BIN = (Path(getattr(sys, "_MEIPASS", "")) / "bin").resolve() if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
+if str(BIN) not in sys.path:
+    sys.path.insert(0, str(BIN))
+sys.dont_write_bytecode = True  # the app bundle may be read-only (e.g. /Applications)
+# A windowed Windows build started by double-click has no console: give print() somewhere harmless to go. When the
+# Studio starts it as a job, stdout/stderr are pipes and stay as they are.
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name) is None:
+        setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+
+RUNNABLE = {"rosctl.py", "rosmanu.py"}
+APP_NAME = "Q1 Research Studio"
+
+
+def frozen() -> bool:
+    return bool(getattr(sys, "frozen", False))
+
+
+def run_script(path: str, args: list) -> int:
+    """Run one of the OS's own scripts as __main__ (only files inside this app's bin/)."""
+    target = Path(path).resolve()
+    if target.parent != BIN or target.name not in RUNNABLE:
+        print(f"refusing to run {path}: only this app's own rosctl.py / rosmanu.py", file=sys.stderr)
+        return 2
+    sys.argv = [str(target), *args]
+    try:
+        runpy.run_path(str(target), run_name="__main__")
+    except SystemExit as exc:
+        code = exc.code
+        return code if isinstance(code, int) else (0 if code is None else 1)
+    return 0
+
+
+def start_server():
+    """The Studio server on a free local port, for the last project (or the Projects page)."""
+    import rosctl
+    import rosapps
+    import rosstudio
+    last = Path(rosstudio.load_prefs().get("last", "") or "/nonexistent")
+    root = last if rosstudio.is_project(last) else None
+    server = rosapps.AppServer(0, "studio", rosctl.studio_routes(root))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def native_window(url: str) -> bool:
+    """Show the Studio in a native window; False when pywebview is not available here."""
+    try:
+        import webview  # pywebview, bundled in the macOS and Windows builds
+    except Exception:  # noqa: BLE001  (any import failure means: use the browser)
+        return False
+    try:
+        webview.create_window(APP_NAME, url, width=1360, height=880, min_size=(980, 640))
+        webview.start()
+        return True
+    except Exception:  # noqa: BLE001  (e.g. no WebView2 runtime): fall back to the browser
+        return False
+
+
+def desktop() -> int:
+    server = start_server()
+    if native_window(server.url):
+        server.shutdown()  # the window was closed: the app quits
+        return 0
+    import webbrowser
+    webbrowser.open(server.url)
+    print(f"{APP_NAME} is open in your browser:\n  {server.url}\nClose this window (or press Ctrl+C) to stop it.",
+          flush=True)
+    try:
+        threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
+    server.shutdown()
+    return 0
+
+
+def main(argv: list) -> int:
+    if argv and Path(argv[0]).name in RUNNABLE:
+        return run_script(argv[0], argv[1:])
+    if not argv or argv[0].startswith("-psn_"):  # double-click (macOS adds -psn_ on old systems)
+        return desktop()
+    import rosctl
+    return rosctl.main(argv)
+
+
+if __name__ == "__main__":
+    if frozen() and os.name == "nt":
+        import multiprocessing
+        multiprocessing.freeze_support()
+    sys.exit(main(sys.argv[1:]))
