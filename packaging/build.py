@@ -137,6 +137,8 @@ def linux(version: str) -> list:
     tgz = OUT / f"Q1-Research-Studio-{version}-linux-x64.tar.gz"
     with tarfile.open(tgz, "w:gz") as t:
         t.add(folder, arcname=f"{SLUG}-{version}")
+        t.add(PACK / "icons" / "ros-256.png", arcname=f"{SLUG}-{version}/{SLUG}.png")
+        t.add(PACK / "linux" / f"{SLUG}.desktop", arcname=f"{SLUG}-{version}/{SLUG}.desktop")
     out = [tgz]
     if not shutil.which("dpkg-deb"):
         print("dpkg-deb not found: only the .tar.gz was made", file=sys.stderr)
@@ -149,6 +151,10 @@ def linux(version: str) -> list:
         apps = pkg / "usr" / "share" / "applications"
         apps.mkdir(parents=True)
         shutil.copy(PACK / "linux" / f"{SLUG}.desktop", apps / f"{SLUG}.desktop")
+        for px in (256, 512):  # the ROS logo for menus and docks
+            icons = pkg / "usr" / "share" / "icons" / "hicolor" / f"{px}x{px}" / "apps"
+            icons.mkdir(parents=True)
+            shutil.copy(PACK / "icons" / f"ros-{px}.png", icons / f"{SLUG}.png")
         size = sum(p.stat().st_size for p in pkg.rglob("*") if p.is_file() and not p.is_symlink()) // 1024
         (pkg / "DEBIAN").mkdir()
         control = (PACK / "linux" / "control").read_text(encoding="utf-8")

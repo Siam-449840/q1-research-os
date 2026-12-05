@@ -13,6 +13,10 @@ Claude Code, Codex, OpenCode) are separate programs; the Studio's Step 0 explain
 The installed app also works as the `rosctl` command (`"Q1 Research Studio" --help`, or `q1-research-studio --help`
 on Linux). Intel Macs: use the source install in the README (`./install.sh`).
 
+The brains keep working the way they do in a terminal: the Studio opens each one in its own terminal window (or runs
+it in the background) on your project, and gives it a `rosctl` command that runs this app. The Studio shows what they
+did; you still connect and sign in to each brain in its own terminal.
+
 ## First launch: the app is not code-signed yet
 
 These builds are not signed with an Apple or Microsoft certificate, so your computer warns you the first time:

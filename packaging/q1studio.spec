@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(SPECPATH).resolve().parent
 NAME = "Q1 Research Studio"
 VERSION = os.environ.get("ROS_APP_VERSION", "0.0.0")
+ICONS = ROOT / "packaging" / "icons"  # the ROS logo (make_icons.py)
+ICON = str(ICONS / ("ros.ico" if sys.platform == "win32" else "ros.icns")) if sys.platform != "linux" else None
 
 datas = [(str(ROOT / d), d) for d in ("bin", "core", "apps", "skills", "templates", "domains", "knowledge", "examples")]
 datas += [(str(ROOT / f), ".") for f in ("tools.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "CITATION.cff")]
@@ -27,9 +29,9 @@ a = Analysis([str(ROOT / "bin" / "rosdesktop.py")], pathex=[str(ROOT / "bin")], 
 a.pure = [m for m in a.pure if not (m[0].startswith("ros") and (ROOT / "bin" / f"{m[0]}.py").exists())]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME if sys.platform != "linux" else "q1-research-studio",
-          console=sys.platform.startswith("linux"), icon=None)
+          console=sys.platform.startswith("linux"), icon=ICON)
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME if sys.platform != "linux" else "q1-research-studio")
 if sys.platform == "darwin":
-    app = BUNDLE(coll, name=f"{NAME}.app", bundle_identifier="org.q1researchos.studio", version=VERSION,
+    app = BUNDLE(coll, name=f"{NAME}.app", bundle_identifier="org.q1researchos.studio", version=VERSION, icon=ICON,
                  info_plist={"CFBundleShortVersionString": VERSION, "NSHighResolutionCapable": True,
                              "LSMinimumSystemVersion": "11.0"})

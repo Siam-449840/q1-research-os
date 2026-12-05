@@ -1,3 +1,5 @@
+<p align="center"><img src="packaging/icons/ros.svg" width="120" alt="ROS logo"></p>
+
 # Q1 Research OS
 
 **A research framework and desktop-style app for AI coding agents (Antigravity, Claude Code, Codex, OpenCode, and

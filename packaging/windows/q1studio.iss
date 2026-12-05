@@ -35,6 +35,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\icons\ros.ico
 LicenseFile={#SourceDir}\_internal\LICENSE
 
 [Tasks]

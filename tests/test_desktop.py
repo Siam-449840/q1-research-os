@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -118,6 +119,63 @@ class TestReleaseBuild(unittest.TestCase):
         notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertIn("not code-signed", notes)
         self.assertIn("Run anyway", notes)
+
+
+class TestBrainsFindRosctl(unittest.TestCase):
+    """A brain started by the Studio runs in its own terminal and must find `rosctl` even in an app-only install."""
+
+    def setUp(self):
+        import rosstudio
+        self.rs = rosstudio
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(rosstudio, "cache_dir", return_value=Path(self.tmp.name))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_shim_runs_this_os(self):
+        folder = self.rs.rosctl_shim_dir()
+        shim = Path(self.rs.shim_command())
+        self.assertEqual(shim.parent, folder)
+        body = shim.read_text(encoding="utf-8")
+        self.assertIn(str(self.rs.ROSCTL), body)
+        self.assertIn(sys.executable, body)
+        if os.name != "nt":
+            import subprocess
+            out = subprocess.run([str(shim), "--version"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertIn(rosbase.VERSION, out.stdout)
+
+    def test_brain_path_starts_with_the_shim(self):
+        env = self.rs.agent_env()
+        self.assertTrue(env["PATH"].startswith(str(self.rs.rosctl_shim_dir()) + os.pathsep))
+
+    def test_terminal_brain_gets_the_shim_on_path(self):
+        agent = {"name": "Claude Code", "kind": "cli", "cli_found": "/usr/local/bin/claude", "interactive": []}
+        with mock.patch.object(self.rs, "platform_name", return_value="mac"), \
+                mock.patch.object(self.rs, "terminal_script", return_value=(Path("x"), ["open", "x"])) as ts:
+            self.rs.agent_window(agent, Path(self.tmp.name), "task")
+        inner = ts.call_args[0][1][-1]
+        self.assertTrue(inner.startswith("export PATH="), inner)
+        self.assertIn(str(self.rs.rosctl_shim_dir()), inner)
+
+    def test_task_names_the_full_path_fallback(self):
+        self.assertTrue(hasattr(self.rs, "shim_command"))
+        src = (ROOT / "bin" / "rosstudio.py").read_text(encoding="utf-8")
+        self.assertIn("If the `rosctl` command is not found, use the full path instead", src)
+
+
+class TestLogo(unittest.TestCase):
+    def test_every_system_has_the_ros_icon(self):
+        icons = ROOT / "packaging" / "icons"
+        for name in ("ros.svg", "ros.icns", "ros.ico", "ros-256.png", "ros-512.png"):
+            self.assertTrue((icons / name).is_file(), name)
+        spec = (ROOT / "packaging" / "q1studio.spec").read_text(encoding="utf-8")
+        self.assertIn("icon=ICON", spec)
+        self.assertIn("SetupIconFile", (ROOT / "packaging" / "windows" / "q1studio.iss").read_text(encoding="utf-8"))
+        self.assertIn("Icon=q1-research-studio",
+                      (ROOT / "packaging" / "linux" / "q1-research-studio.desktop").read_text(encoding="utf-8"))
+        self.assertIn('href="/icon.svg"', (ROOT / "apps" / "studio" / "index.html").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
