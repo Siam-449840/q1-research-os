@@ -17,13 +17,16 @@ The brains keep working the way they do in a terminal: the Studio opens each one
 it in the background) on your project, and gives it a `rosctl` command that runs this app. The Studio shows what they
 did; you still connect and sign in to each brain in its own terminal.
 
-## First launch: the app is not code-signed yet
+## First launch on macOS and Windows
 
-These builds are not signed with an Apple or Microsoft certificate, so your computer warns you the first time:
+Unless this release says it is signed and notarized, the builds carry no Apple or Microsoft certificate, so your
+computer warns you once. The app is not damaged; the warning only means it has no paid signing certificate.
 
-- **macOS** says the app "cannot be opened" or is from an unidentified developer: in Finder, **right-click the app →
-  Open → Open**. Once only. (Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Q1 Research Studio.app"`)
-- **Windows SmartScreen** says "Windows protected your PC": click **More info → Run anyway**.
+- **macOS: "Apple could not verify "Q1 Research Studio" is free of malware"**: click **Done** (not *Move to
+  Trash*), open **System Settings → Privacy & Security**, scroll to *"Q1 Research Studio" was blocked* and click
+  **Open Anyway**, then enter your password. Once only. (On macOS 15 and newer right-click → Open no longer works.)
+  Or, in Terminal: `xattr -dr com.apple.quarantine "/Applications/Q1 Research Studio.app"`
+- **Windows SmartScreen: "Windows protected your PC"**: click **More info → Run anyway**.
 - **Windows** without the Edge WebView2 runtime (rare on Windows 10/11) opens the Studio in your browser instead of
   its own window. Everything works the same.
 - **Linux** opens the Studio in your browser; close the terminal window it starts to stop it.

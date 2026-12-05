@@ -79,11 +79,22 @@ terminal to start it.
 
 All files, checksums and older versions: [Releases](https://github.com/Siam-449840/q1-research-os/releases).
 
-The builds are **not code-signed yet**. On first launch macOS asks you to right-click the app and choose **Open**;
-Windows SmartScreen asks you to click **More info → Run anyway**. Linux opens the Studio in your browser. Check each
-file against `SHA256SUMS.txt` in the release. Intel Macs and developers use the source install in
+**First launch: the app is not signed by Apple or Microsoft yet**, so your computer warns you once. It is not damaged
+and contains no malware; the warning only means the developer has no paid signing certificate yet.
+
+- **macOS: "Apple could not verify "Q1 Research Studio" is free of malware"**. Click **Done** (not *Move to Trash*).
+  Open **System Settings → Privacy & Security**, scroll down to *"Q1 Research Studio" was blocked* and click
+  **Open Anyway**, then enter your Mac password. From then on the app opens normally. (On macOS 15 and newer, right-click →
+  Open no longer works for this.) Or, in Terminal, once:
+  `xattr -dr com.apple.quarantine "/Applications/Q1 Research Studio.app"`
+- **Windows: "Windows protected your PC"** (SmartScreen). Click **More info → Run anyway**.
+- **Linux**: no warning. The `.deb` installs with `apt`; the `.tar.gz` runs as it is.
+
+Check each file against `SHA256SUMS.txt` in the release. Intel Macs and developers use the source install in
 [section 4](#4-install-10-minutes). Maintainers: a tag `vX.Y.Z` equal to `VERSION` in `bin/rosbase.py` builds all
-three on GitHub Actions and publishes the release (`.github/workflows/release.yml`, `packaging/build.py`).
+three on GitHub Actions and publishes the release (`.github/workflows/release.yml`, `packaging/build.py`); adding an
+Apple Developer ID and a Windows certificate as repository secrets signs the builds and removes the warnings
+([packaging/SIGNING.md](packaging/SIGNING.md)).
 
 | Dashboard with the stage guidance box | Connect a brain |
 |---|---|

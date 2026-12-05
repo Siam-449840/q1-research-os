@@ -117,7 +117,7 @@ class TestReleaseBuild(unittest.TestCase):
 
     def test_release_notes_say_the_app_is_unsigned(self):
         notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
-        self.assertIn("not code-signed", notes)
+        self.assertIn("no Apple or Microsoft certificate", notes)
         self.assertIn("Run anyway", notes)
 
 
@@ -222,6 +222,32 @@ class TestReadmeDownloadLinks(unittest.TestCase):
         built = build.replace('{SLUG}', 'q1-research-studio').replace('{arch}', 'arm64')
         for name in names:
             self.assertIn(name.rsplit(".", 1)[0] if name.endswith(".exe") else name, built, name)
+
+
+class TestSigning(unittest.TestCase):
+    """Unsigned builds warn once; with certificates in repository secrets the release signs and notarizes."""
+
+    def test_workflow_signs_only_when_secrets_exist(self):
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        for secret in ("MACOS_CERT_P12", "MACOS_SIGN_IDENTITY", "APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_PASSWORD",
+                       "WINDOWS_CERT_PFX_BASE64", "WINDOWS_CERT_PASSWORD"):
+            self.assertIn(f"secrets.{secret}", wf)
+        self.assertIn("no certificate: unsigned build", wf)
+
+    def test_build_notarizes_and_staples_when_configured(self):
+        build = (ROOT / "packaging" / "build.py").read_text(encoding="utf-8")
+        for step in ('"notarytool", "submit"', '"stapler", "staple"', '"spctl", "--assess"', '"sign", "/f"'):
+            self.assertIn(step, build)
+        spec = (ROOT / "packaging" / "q1studio.spec").read_text(encoding="utf-8")
+        self.assertIn("codesign_identity=SIGN_ID", spec)
+        self.assertTrue((ROOT / "packaging" / "macos" / "entitlements.plist").is_file())
+
+    def test_users_get_the_current_gatekeeper_steps(self):
+        for doc in ("README.md", "packaging/RELEASE_NOTES.md"):
+            text = (ROOT / doc).read_text(encoding="utf-8")
+            self.assertIn("Open Anyway", text, doc)
+            self.assertIn("Privacy & Security", text, doc)
+            self.assertIn("Run anyway", text, doc)
 
 
 if __name__ == "__main__":

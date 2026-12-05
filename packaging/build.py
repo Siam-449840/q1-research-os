@@ -15,6 +15,13 @@ downloads the newest release with one click. The version is in the release title
 
 The release workflow (.github/workflows/release.yml) runs this on one runner per OS. Nothing here signs the app:
 unsigned builds trigger the macOS Gatekeeper and Windows SmartScreen warnings described in the README.
+
+Signing happens only when these are set (the release workflow sets them from repository secrets):
+- macOS: MACOS_SIGN_IDENTITY ("Developer ID Application: ...", in the keychain) signs the app with the hardened
+  runtime; APPLE_ID + APPLE_TEAM_ID + APPLE_APP_PASSWORD then notarize and staple the .dmg, so Gatekeeper opens it
+  without any warning.
+- Windows: WINDOWS_CERT_PFX (path to a .pfx code-signing certificate) + WINDOWS_CERT_PASSWORD sign the exe and the
+  installer with signtool.
 """
 from __future__ import annotations
 
@@ -115,6 +122,40 @@ def smoke(version: str) -> None:
     print("smoke: frozen init / status / gate OK")
 
 
+def mac_sign_and_notarize(dmg: Path) -> None:
+    ident = os.environ.get("MACOS_SIGN_IDENTITY")
+    if not ident:
+        print("macOS: not signed (no MACOS_SIGN_IDENTITY): users see the Gatekeeper steps in the README")
+        return
+    run(["codesign", "--force", "--timestamp", "--sign", ident, dmg])
+    creds = [os.environ.get(k) for k in ("APPLE_ID", "APPLE_TEAM_ID", "APPLE_APP_PASSWORD")]
+    if not all(creds):
+        print("macOS: signed but NOT notarized (APPLE_ID / APPLE_TEAM_ID / APPLE_APP_PASSWORD missing)")
+        return
+    run(["xcrun", "notarytool", "submit", dmg, "--apple-id", creds[0], "--team-id", creds[1],
+         "--password", creds[2], "--wait"])
+    run(["xcrun", "stapler", "staple", dmg])
+    run(["spctl", "--assess", "--type", "open", "--context", "context:primary-signature", "-v", dmg])
+    print("macOS: signed, notarized and stapled")
+
+
+def signtool() -> str:
+    found = sorted(Path(r"C:\Program Files (x86)\Windows Kits\10\bin").glob("*/x64/signtool.exe"))
+    return str(found[-1]) if found else (shutil.which("signtool") or "")
+
+
+def win_sign(path: Path) -> None:
+    pfx, pwd = os.environ.get("WINDOWS_CERT_PFX"), os.environ.get("WINDOWS_CERT_PASSWORD", "")
+    if not pfx:
+        return
+    tool = signtool()
+    if not tool:
+        sys.exit("WINDOWS_CERT_PFX is set but signtool.exe was not found")
+    print("+ signtool sign", path.name, flush=True)  # never echo the password
+    subprocess.run([tool, "sign", "/f", pfx, "/p", pwd, "/fd", "sha256", "/tr", "http://timestamp.digicert.com",
+                    "/td", "sha256", str(path)], check=True)
+
+
 def mac_dmg(version: str) -> Path:
     arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x64"
     dmg = OUT / f"Q1-Research-Studio-macos-{arch}.dmg"
@@ -124,6 +165,7 @@ def mac_dmg(version: str) -> Path:
         run(["ditto", DIST / f"{NAME}.app", src / f"{NAME}.app"])
         (src / "Applications").symlink_to("/Applications")
         run(["hdiutil", "create", "-volname", NAME, "-srcfolder", src, "-ov", "-format", "UDZO", dmg])
+    mac_sign_and_notarize(dmg)
     return dmg
 
 
@@ -137,6 +179,10 @@ def iscc() -> str:
 
 def windows(version: str) -> list:
     folder = DIST / NAME
+    if os.environ.get("WINDOWS_CERT_PFX"):
+        win_sign(folder / f"{NAME}.exe")
+    else:
+        print("Windows: not signed (no WINDOWS_CERT_PFX): users see the SmartScreen steps in the README")
     portable = OUT / "Q1-Research-Studio-windows-x64-portable.zip"
     with zipfile.ZipFile(portable, "w", zipfile.ZIP_DEFLATED) as z:
         for p in sorted(folder.rglob("*")):
@@ -148,7 +194,9 @@ def windows(version: str) -> list:
         return out
     run([compiler, f"/DAppVersion={version}", f"/DSourceDir={folder}", f"/DOutputDir={OUT}",
          "/DOutputBase=Q1-Research-Studio-windows-x64-setup", PACK / "windows" / "q1studio.iss"])
-    return [OUT / "Q1-Research-Studio-windows-x64-setup.exe", *out]
+    setup = OUT / "Q1-Research-Studio-windows-x64-setup.exe"
+    win_sign(setup)
+    return [setup, *out]
 
 
 def linux(version: str) -> list:
