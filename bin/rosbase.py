@@ -49,7 +49,7 @@ CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/O
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
 AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
-AGENT_PROCESS_NAMES = {"claude", "codex", "gemini", "agy", "antigravity", "cursor-agent", "aider"}
+AGENT_PROCESS_NAMES = {"claude", "codex", "opencode", "gemini", "agy", "antigravity", "cursor-agent", "aider"}  # gemini kept: approval refusal must still spot it
 STATE_FILE = Path(".ros/state.json")
 # stage order, labels, gates and approvals: core/STAGES.csv (loaded below, after read_csv)
 RUBRIC_DIMENSIONS = [

@@ -289,6 +289,9 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             Random cross-validation gave RMSE {vals['random_cv_rmse']} whereas leave-site-out gave {vals['group_cv_rmse']} [Source: results/metrics.json].
             ## 1. Introduction
             Spatial structure biases random validation [@work00].
+
+            ![Study flowchart: data, validation designs, analysis, verification and outputs.](figures/fig1_cv_gap.svg)
+
             ## 2. Methods
             Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`.
             ## 3. Results
@@ -296,7 +299,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
 
             ![Figure 1. Root mean square error of the toy yield model under random and leave-site-out validation.](figures/fig1_cv_gap.svg)
 
-            We evaluated H1 with the pre-registered paired test.
+            We evaluated H1 with the paired test specified in the frozen protocol.
             ## 4. Discussion
             The gap is consistent with prior reports [@work01].
             ### 4.1 Limitations
@@ -344,6 +347,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
 
     def s9_submission(self):
         self.write("submission/COVER_LETTER.md", "Dear Editor,\n\n" + PROSE * 8)
+        self.write("submission/TITLE_PAGE.md", "# Leave-site-out validation of a toy yield model\n\nA. Author, Example University.\n")
         self.write("submission/SUBMISSION_CHECKLIST.md", "# Checklist\n\n- [x] scope fit confirmed with three recent articles\n"
                    "- [x] owner verified quartile on SCImago and recorded the source\n- [x] all statements present\n")
         self.write("submission/JOURNAL_CHECK.csv", "journal,publisher,issn,quartile,quartile_source,checked_date,scope_fit,apc_or_route,ai_policy_url,owner_verified\n"

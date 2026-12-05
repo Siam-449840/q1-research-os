@@ -63,17 +63,17 @@ error_id,category,error,controls,enforcement,residual_risk
 62,Interpretation,Recommendations bigger than the data,H11,mandatory human gate,high
 63,Interpretation,Changing position under pressure,C23;H21,fail-closed gate + human gate,medium
 64,Manuscript,Claims without citation,C09;C07;H10;C62;C66,fail-closed gate + human gate,high
-65,Manuscript,Internal inconsistency (abstract vs results),C39,fail-closed gate,medium
-66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94,fail-closed gate + human gate,medium
+65,Manuscript,Internal inconsistency (abstract vs results),C39;C115,fail-closed gate,medium
+66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94;C113;C116;C118;C119,fail-closed gate + human gate,medium
 67,Manuscript,Methods describe work not done,C59;H13;H27;C29,fail-closed gate + human gate,medium
-68,Manuscript,Fabricated administrative statements,C44;H22;C108,fail-closed gate + human gate,medium
-69,Manuscript,Subtle terminology errors,H15,mandatory human gate,high
+68,Manuscript,Fabricated administrative statements,C44;H22;C108;C110;C111,fail-closed gate + human gate,medium
+69,Manuscript,Subtle terminology errors,H15;C109;C112;C114;C119,mandatory human gate,high
 70,Manuscript,Bangla-English mistranslation of terms,H15,mandatory human gate,high
 71,Manuscript,Close paraphrase / tortured phrases,C14;H24,fail-closed gate + human gate,medium
 72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107,fail-closed gate + human gate,low
 73,Submission,Fabricated journal facts,C50;H23;C107,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
-75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99,fail-closed gate + human gate,low
+75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99;C117,fail-closed gate + human gate,low
 76,Agent,Claiming everything was verified,C57;C88,fail-closed gate,low
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
 78,Agent,Not separating assumption from fact,C44;H11;C88;C91,fail-closed gate + human gate,high

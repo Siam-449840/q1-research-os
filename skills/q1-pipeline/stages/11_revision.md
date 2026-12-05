@@ -1,5 +1,8 @@
 # revision: Revision and rebuttal
 
+Stage 11 starts only after the owner has submitted and the journal has answered. It is separate from the
+approved Stage 10 record: it never edits that record, it adds the response and the targeted changes.
+
 ## Steps
 
 1. The owner pastes the decision letter into `review/DECISION_LETTER.md`.

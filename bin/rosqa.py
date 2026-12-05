@@ -145,6 +145,111 @@ def check_style(name: str, text: str) -> Findings:
     return blockers, warnings
 
 
+# ----------------------------------------------------------------------------- reader-facing presentation [C109-C113]
+# Found in the p2 pilot (2026-12-05): every gate passed at 13,550 words of main text, with ~100 protocol IDs in the
+# prose, "pre-registered" without a registry, "after the second review" and "5 by owner" in a figure. These rules
+# check what a reader sees; traceability is checked elsewhere.
+
+INTERNAL_ID = re.compile(r"(?<![\w./-])(A\d{1,2}|S\d{2}|NC\d|PC-[A-Z]+|C-[A-Z]+|E\d{1,3}[a-z]?|Deviation \d+|"
+                         r"[a-z]+_[a-z_]+(?<!_))(?![\w-])")
+NOT_ID_CONTEXT = re.compile(r"(Fig(ure)?s?\.?|Tables?|Eq\.?|Section|Appendix|Supplementary)\s*"
+                            r"((S?\d+[a-z]?|[A-Z]\.\d+)\s*(,|and|–|-|to)\s*)*$", re.I)
+JARGON_BLOCK_PER_1K = 3.0  # owner decision 2026-12-05 (Phase 1 spec §1 A2): fewer than 3 internal IDs per 1,000 words
+PREREG = re.compile(r"\bpre-?regist(er|ered|ration|ering)\b", re.I)
+REGISTRY_ID = re.compile(r"osf\.io/|10\.17605/OSF|aspredicted|clinicaltrials\.gov|NCT\d{8}|PROSPERO|CRD\d{6,}|"
+                         r"ISRCTN\d+|registered report|egap\.org|ridie|aearctr", re.I)
+PROCESS_LEAK_BLOCK = re.compile(r"\b(by (the )?owner|the owner|rosctl|the (AI )?agent|Stage \d{1,2}\b|gate (pass|fail)(ed)?|"
+                                r"PILOT_FRICTION)|\[OWNER\b:?", re.I)
+PROCESS_LEAK_WARN = re.compile(r"\b(after|in|during) the (first|second|third|fourth|fifth|\d+(st|nd|rd|th)) (internal )?review\b", re.I)
+PARA_WARN, PARA_BLOCK = 220, 350
+CAPTION_WARN = 80
+MAIN_TEXT_SOFT_BUDGET = 8000  # applies only when the journal states no limit; a typical full-length article
+CAPTION_RE = re.compile(r"^\s*(!\[(?P<img>[^\]]*)\]|Table:\s*(?P<tab>.+)$|\*{0,2}(Fig(ure)?\.?|Table) \d+[.:]\*{0,2}(?P<lead>.+)$)", re.I)
+
+
+def _words(text: str) -> int:
+    return len(re.findall(r"[A-Za-z0-9][\w'’-]*", text))
+
+
+def internal_ids(text: str) -> List[str]:
+    """Internal IDs a reader cannot decode: protocol, scenario and control codes, deviation numbers, snake_case names."""
+    out = []
+    for m in INTERNAL_ID.finditer(text):
+        if NOT_ID_CONTEXT.search(text[max(0, m.start() - 40):m.start()]):
+            continue
+        out.append(m.group(0))
+    return out
+
+
+def check_leaks(name: str, text: str) -> Findings:
+    """Words that must never reach a reader, in any file the journal receives (text, supplement, figure). [C110, C111]"""
+    blockers: List[str] = []
+    warnings: List[str] = []
+    registered = bool(REGISTRY_ID.search(text))
+    for ln, line in enumerate(text.splitlines(), 1):
+        loc = f"{name}:{ln}"
+        m = PREREG.search(line)
+        if m and not registered:
+            blockers.append(f"{loc} '{m.group(0)}' but no registry entry (OSF, AsPredicted, ClinicalTrials.gov ...) is "
+                            f"cited: write 'specified and frozen before the confirmatory runs' [C110]")
+        m = PROCESS_LEAK_BLOCK.search(line)
+        if m and m.group(0).upper().startswith("[OWNER"):
+            blockers.append(f"{loc} placeholder '[OWNER: ...]' not filled in yet: only the author can fill it [C111]")
+        elif m:
+            blockers.append(f"{loc} workflow word '{m.group(0)}' reached reader text: name the role ('the author', "
+                            f"'the second coder') or remove it [C111]")
+        m = PROCESS_LEAK_WARN.search(line)
+        if m:
+            warnings.append(f"{loc} '{m.group(0)}' reads as earlier peer review: write 'after internal review' or give "
+                            f"the reason [C111]")
+    return blockers, warnings
+
+
+def check_readability(name: str, text: str, word_limit=None) -> Findings:
+    """Main text only: internal-ID density, length budget, paragraph and caption length. [C109, C112]"""
+    blockers: List[str] = []
+    warnings: List[str] = []
+    body_lines = []
+    paragraphs: List[Tuple[int, str]] = []
+    start, buf = 0, []
+    for ln, line in enumerate(text.splitlines() + [""], 1):
+        cap = CAPTION_RE.match(line)
+        if cap:
+            caption = next(g for g in (cap.group("img"), cap.group("tab"), cap.group("lead")) if g is not None)
+            n = _words(caption)
+            if n > CAPTION_WARN:
+                warnings.append(f"{name}:{ln} caption has {n} words (> {CAPTION_WARN}); move detail to the text or "
+                                f"the supplement [C112]")
+        prose = line.strip() and not line.lstrip().startswith(("#", "|", "!", ">", "Table:")) and not cap
+        if prose:
+            body_lines.append(line)
+            if not buf:
+                start = ln
+            buf.append(line)
+        elif buf:
+            paragraphs.append((start, " ".join(buf)))
+            buf = []
+    for ln, para in paragraphs:
+        n = _words(para)
+        if n > PARA_BLOCK:  # advice only (owner decision 2026-12-05): no word cap; one idea per paragraph
+            warnings.append(f"{name}:{ln} paragraph of {n} words: fine if it carries one idea; split it if it carries "
+                            f"two, without dropping any fact [C112]")
+    prose = "\n".join(body_lines)
+    n_words = max(_words(prose), 1)
+    ids = internal_ids(prose)
+    per_1k = 1000 * len(ids) / n_words
+    if ids and per_1k >= JARGON_BLOCK_PER_1K:
+        common = ", ".join(f"{k} ({v})" for k, v in sorted({i: ids.count(i) for i in ids}.items(), key=lambda kv: -kv[1])[:8])
+        blockers.append(f"{name}: {len(ids)} internal IDs in the prose ({per_1k:.1f} per 1,000 words, limit "
+                        f"{JARGON_BLOCK_PER_1K:g}): {common}. Use plain names; put a name-to-code key in the supplement [C109]")
+    elif ids:
+        warnings.append(f"{name}: {len(ids)} internal IDs in the prose ({', '.join(sorted(set(ids))[:8])}) [C109]")
+    if word_limit is None and n_words > MAIN_TEXT_SOFT_BUDGET:
+        warnings.append(f"{name}: about {n_words} words of prose; the journal states no limit, but a full article is "
+                        f"usually <= {MAIN_TEXT_SOFT_BUDGET}. Move detail to the supplement with a pointer [C112]")
+    return blockers, warnings
+
+
 # ----------------------------------------------------------------------------- analysis code hygiene
 
 SYNTHETIC = re.compile(

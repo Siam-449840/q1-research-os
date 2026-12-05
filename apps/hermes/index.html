@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hermes · সমস্যা জানান</title>
+<link rel="stylesheet" href="/common.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>Hermes · সমস্যা জানান (report a problem)</h1>
+    <div class="sub" id="where"></div>
+  </div>
+  <div class="spacer"></div>
+  <span id="state" class="tag"></span>
+</header>
+<main class="single">
+  <section>
+    <div class="banner info">
+      এখানে লিখুন OS-এর কোথায় আটকেছেন। Hermes শুধু সমস্যার কাঠামো রাখে। পথ, ইমেইল, key, token, নাম আর উদ্ধৃত লেখা
+      মুছে দেয়। সেভ করার আগে প্রতিটি অক্ষর এখানে দেখবেন। কিছুই ইন্টারনেটে যায় না: bundle আপনার কম্পিউটারের একটি
+      ফোল্ডারে থাকে। চাইলে নিজে কোনো issue-তে জুড়ে দিতে পারেন।
+      <br><span class="muted">Hermes keeps only the shape of the problem; it never sends anything.</span>
+    </div>
+    <div id="off" class="card warn" hidden>Hermes বন্ধ আছে (off by default)। চালু করতে terminal-এ নিজে লিখুন:
+      <code>rosctl hermes enable</code></div>
+    <div class="panel">
+      <h2>কী হয়েছিল (what happened)</h2>
+      <p><input type="text" id="command" size="60" placeholder="যে command চালিয়েছিলেন, যেমন rosctl gate figures"></p>
+      <p><textarea id="message" rows="5" style="width:100%;font:inherit;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink)"
+        placeholder="ভুলের বার্তা বা আপনার নিজের কথায় সমস্যাটি। ডেটা বা পাণ্ডুলিপির লেখা দেবেন না।"></textarea></p>
+      <button class="btn" id="preview">যা সেভ হবে তা দেখাও (preview)</button>
+    </div>
+    <div id="out"></div>
+    <div class="panel" style="margin-top:14px">
+      <h2>Outbox</h2>
+      <div id="list" class="muted"></div>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const TOKEN = new URLSearchParams(location.search).get("token") || "";
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (k === "class") e.className = v; else e.setAttribute(k, v); }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+async function api(path, body) {
+  const opts = {headers: {"X-Ros-Token": TOKEN}};
+  if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+}
+let enabled = false;
+async function refresh() {
+  const s = await api("/api/state");
+  enabled = s.enabled;
+  document.getElementById("where").textContent = s.outbox;
+  const tag = document.getElementById("state");
+  tag.textContent = enabled ? "চালু (on)" : "বন্ধ (off)";
+  tag.className = "tag" + (enabled ? " ok" : "");
+  document.getElementById("off").hidden = enabled;
+  const list = document.getElementById("list");
+  list.replaceChildren(s.bundles.length ? el("table", {},
+    el("tr", {}, ["created", "id", "codes", "message"].map(h => el("th", {}, h))),
+    s.bundles.map(b => el("tr", {}, el("td", {}, b.created_utc), el("td", {}, b.id),
+      el("td", {}, (b.codes || []).join(", ")), el("td", {}, (b.message || "").slice(0, 140))))) : "এখনও কিছু নেই।");
+}
+document.getElementById("preview").addEventListener("click", async () => {
+  const body = {command: document.getElementById("command").value, message: document.getElementById("message").value};
+  const out = document.getElementById("out");
+  try {
+    const p = await api("/api/preview", body);
+    const save = el("button", {class: "btn primary"}, "ঠিক আছে, outbox-এ সেভ করো");
+    const msg = el("span", {class: "muted"});
+    if (!enabled) save.disabled = true;
+    save.addEventListener("click", async () => {
+      try { const r = await api("/api/save", {...body, id: p.bundle.id}); msg.textContent = "সেভ হয়েছে: " + r.saved; save.disabled = true; refresh(); }
+      catch (e) { msg.textContent = e.message; }
+    });
+    out.replaceChildren(el("div", {class: "card", style: "margin-top:14px"},
+      el("div", {class: "fix"}, "শুধু এটুকুই রাখা হবে (exactly these bytes):"), el("pre", {}, p.bytes), save, " ", msg));
+  } catch (e) { out.replaceChildren(el("div", {class: "banner bad"}, e.message)); }
+});
+refresh().catch(e => document.getElementById("out").replaceChildren(el("div", {class: "banner bad"}, e.message)));
+</script>
+</body>
+</html>

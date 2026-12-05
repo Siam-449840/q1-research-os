@@ -1,0 +1,1315 @@
+"""Q1 Research Studio backend: the one window a researcher needs (v3.1-b, 2026-12-05).
+
+The pilot needed two terminals: one for the AI agent, one for the owner's approvals and fixes (19 owner-only
+ledger events, 361 logged runs). The Studio replaces both with buttons, and keeps the safety rules:
+
+- every OS action runs as a background *job* (`rosctl ...` in a child process with no stdin), from a fixed catalog
+  with validated fields; nothing else can be executed;
+- human-only decisions (approve, retain a run, rehash data, relock tests, ...) never run in the app: the app opens
+  a separate terminal window with the command ready, and the owner types the confirmations there, so the existing
+  TTY + no-agent checks in `approval_refusal` still decide;
+- the AI assistant (Antigravity, Claude Code, Codex, OpenCode) is connected by opening the project in it and by a
+  task prompt built from the current stage, its playbook and its blockers;
+- settings, recent projects and launcher scripts live outside every project (~/.config, ~/.cache).
+
+Stdlib only. `ros` is the rosctl module, passed in at runtime to avoid an import cycle.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from types import ModuleType
+from typing import Callable, Dict, List, Optional, Tuple
+
+BIN = Path(__file__).resolve().parent
+ROSCTL = BIN / "rosctl.py"
+MAX_LINES = 4000
+MAX_FIELD = 2000
+
+# --------------------------------------------------------------------------- the action catalog
+# kind: "job" runs in the app; "human" opens a secure terminal window for the owner. Field types: text, longtext,
+# select, stage, file, folder, check (boolean flag). `argv` builds the rosctl arguments from validated values.
+
+def _f(name, label, ftype="text", required=False, choices=None, help_en="", help_bn="", label_bn="", flag=""):
+    return {"name": name, "label": label, "label_bn": label_bn or label, "type": ftype, "required": required,
+            "choices": choices or [], "help": help_en, "help_bn": help_bn, "flag": flag}
+
+
+def _opt(flag: str, value: str) -> List[str]:
+    return [flag, value] if value else []
+
+
+CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "stats", "splits", "refs", "language",
+               "code", "schema", "outputs", "environment", "ai-log", "cleaning", "quotes", "metric-split",
+               "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text"]
+
+ACTIONS: List[dict] = [
+    # ---- everyday
+    {"id": "gate", "group": "everyday", "kind": "job", "label": "Check a stage", "label_bn": "একটি ধাপ check করুন",
+     "help": "Runs every automatic check for a stage. If it passes, the next stage opens.",
+     "help_bn": "একটি ধাপের সব স্বয়ংক্রিয় check চালায়। পাস করলে পরের ধাপ খোলে।",
+     "fields": [_f("stage", "Stage", "stage", help_en="Empty = the current stage", help_bn="ফাঁকা = বর্তমান ধাপ",
+                   label_bn="ধাপ")],
+     "argv": lambda v: ["gate"] + ([v["stage"]] if v.get("stage") else [])},
+    {"id": "check", "group": "everyday", "kind": "job", "label": "Run one verifier", "label_bn": "একটি verifier চালান",
+     "help": "Runs a single check (numbers, citations, readability, ...) without changing any stage.",
+     "help_bn": "কোনো ধাপ না বদলে একটি check চালায় (সংখ্যা, citation, পড়ার সহজতা ...)।",
+     "fields": [_f("what", "Verifier", "select", True, CHECK_NAMES, label_bn="Verifier")],
+     "argv": lambda v: ["check", v["what"]]},
+    {"id": "verify", "group": "everyday", "kind": "job", "label": "Verify the record chain",
+     "label_bn": "রেকর্ডের শৃঙ্খল যাচাই",
+     "help": "Checks that the stage record (hash chain) is unbroken and every approval matches it.",
+     "help_bn": "ধাপের রেকর্ড (hash chain) অটুট আছে আর প্রতিটি অনুমোদন তার সাথে মেলে কি না দেখে।",
+     "fields": [], "argv": lambda v: ["verify"]},
+    {"id": "report", "group": "everyday", "kind": "job", "label": "Final report", "label_bn": "চূড়ান্ত রিপোর্ট",
+     "help": "What passed, what failed, what is unverified and what still needs you.",
+     "help_bn": "কী পাস করেছে, কী ব্যর্থ, কী যাচাই হয়নি আর কী এখনও আপনার অপেক্ষায়।",
+     "fields": [], "argv": lambda v: ["report"]},
+    {"id": "change", "group": "everyday", "kind": "job", "careful": True, "label": "Record a requirement change",
+     "label_bn": "চাহিদার পরিবর্তন নথিভুক্ত করুন",
+     "help": "Use when you changed a requirement on purpose. Resets only the affected stages and logs why.",
+     "help_bn": "ইচ্ছা করে কোনো চাহিদা বদলালে ব্যবহার করুন। শুধু প্রভাবিত ধাপগুলো রিসেট করে আর কারণ লেখে।",
+     "fields": [_f("reason", "What changed and why", "longtext", True, label_bn="কী বদলেছে আর কেন"),
+                _f("paths", "Changed files (optional, space-separated)", label_bn="বদলানো ফাইল (ঐচ্ছিক)")],
+     "argv": lambda v: ["change", *shlex.split(v.get("paths", "")), "--reason", v["reason"]]},
+    # ---- proposal
+    {"id": "import-proposal", "group": "proposal", "kind": "job", "label": "Import my proposal",
+     "label_bn": "আমার প্রস্তাব আনুন",
+     "help": "Brings in your proposal (.md, .txt, .docx, .pdf). Your own text is never overwritten.",
+     "help_bn": "আপনার প্রস্তাব (.md, .txt, .docx, .pdf) প্রজেক্টে আনে। আপনার লেখা কখনো মুছে যায় না।",
+     "fields": [_f("file", "Proposal file", "file", True, label_bn="প্রস্তাবের ফাইল")],
+     "argv": lambda v: ["import-proposal", v["file"]]},
+    {"id": "lint-proposal", "group": "proposal", "kind": "job", "label": "Check the proposal",
+     "label_bn": "প্রস্তাব যাচাই", "help": "Is PROPOSAL.md specific enough for the AI to work from?",
+     "help_bn": "PROPOSAL.md কি AI-এর কাজের জন্য যথেষ্ট নির্দিষ্ট?", "fields": [],
+     "argv": lambda v: ["lint-proposal"]},
+    {"id": "proposal-status", "group": "proposal", "kind": "job", "label": "Proposal round status",
+     "label_bn": "প্রস্তাবের রাউন্ডের অবস্থা",
+     "help": "Suggestions, rounds and whether your approval still matches the file.",
+     "help_bn": "পরামর্শ, রাউন্ড, আর আপনার অনুমোদন এখনও ফাইলের সাথে মেলে কি না।", "fields": [],
+     "argv": lambda v: ["proposal", "status"]},
+    # ---- literature
+    {"id": "search", "group": "literature", "kind": "job", "network": True, "label": "Search the literature",
+     "label_bn": "সাহিত্য খুঁজুন", "help": "Searches a database, keeps the raw answer and logs the search.",
+     "help_bn": "একটি ডেটাবেসে খোঁজে, মূল উত্তর রেখে দেয় আর সার্চটি লগ করে।",
+     "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ"),
+                _f("source", "Source", "select", choices=["openalex", "crossref", "semantic_scholar", "arxiv",
+                                                          "pubmed", "core"], label_bn="উৎস"),
+                _f("purpose", "Purpose", "select", choices=["main", "counter-evidence", "grey/regional", "snowball"],
+                   label_bn="উদ্দেশ্য"),
+                _f("year_from", "From year (optional)", label_bn="কোন সাল থেকে (ঐচ্ছিক)")],
+     "argv": lambda v: ["search", v["query"], *_opt("--source", v.get("source", "")),
+                        *_opt("--purpose", v.get("purpose", "")), *_opt("--year-from", v.get("year_from", ""))]},
+    {"id": "add-ref", "group": "literature", "kind": "job", "network": True, "label": "Add references by DOI",
+     "label_bn": "DOI দিয়ে reference যোগ",
+     "help": "Fetches the official record for each DOI, makes a citekey and verifies it.",
+     "help_bn": "প্রতিটি DOI-এর অফিসিয়াল রেকর্ড আনে, citekey বানায় আর যাচাই করে।",
+     "fields": [_f("dois", "DOIs (space-separated)", required=True, label_bn="DOI (স্পেস দিয়ে আলাদা)")],
+     "argv": lambda v: ["add-ref", *v["dois"].split()]},
+    {"id": "fetch-text", "group": "literature", "kind": "job", "network": True, "label": "Get full texts legally",
+     "label_bn": "বৈধভাবে পূর্ণ লেখা আনুন",
+     "help": "Tries open-access routes for each citekey and logs every attempt honestly.",
+     "help_bn": "প্রতিটি citekey-এর জন্য ওপেন-অ্যাক্সেস পথ চেষ্টা করে আর প্রতিটি চেষ্টা সৎভাবে লগ করে।",
+     "fields": [_f("keys", "Citekeys (space-separated)", required=True, label_bn="Citekey (স্পেস দিয়ে আলাদা)")],
+     "argv": lambda v: ["fetch-text", *v["keys"].split()]},
+    {"id": "verify-refs", "group": "literature", "kind": "job", "network": True, "label": "Verify all references",
+     "label_bn": "সব reference যাচাই", "help": "Resolves every DOI and URL in refs.bib against registries.",
+     "help_bn": "refs.bib-এর প্রতিটি DOI আর URL registry-তে মিলিয়ে দেখে।", "fields": [],
+     "argv": lambda v: ["verify-refs"]},
+    # ---- data
+    {"id": "search-data", "group": "data", "kind": "job", "network": True, "label": "Find datasets",
+     "label_bn": "ডেটাসেট খুঁজুন", "help": "Searches DataCite, Zenodo and Dataverse and logs the answers.",
+     "help_bn": "DataCite, Zenodo আর Dataverse-এ খোঁজে আর উত্তর লগ করে।",
+     "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ")],
+     "argv": lambda v: ["search-data", v["query"]]},
+    {"id": "fetch", "group": "data", "kind": "job", "network": True, "label": "Download a dataset",
+     "label_bn": "ডেটাসেট ডাউনলোড", "help": "Downloads into data/raw/<id>/, hashes it and records provenance.",
+     "help_bn": "data/raw/<id>/-এ ডাউনলোড করে, hash করে আর উৎস লিখে রাখে।",
+     "fields": [_f("url", "Download link", required=True, label_bn="ডাউনলোড লিংক"),
+                _f("id", "Short dataset id (e.g. D1)", required=True, label_bn="ছোট ডেটাসেট id (যেমন D1)"),
+                _f("license", "Licence", required=True, label_bn="লাইসেন্স"),
+                _f("name", "Name (optional)", label_bn="নাম (ঐচ্ছিক)")],
+     "argv": lambda v: ["fetch", v["url"], "--id", v["id"], "--license", v["license"], *_opt("--name", v.get("name", ""))]},
+    {"id": "add-data", "group": "data", "kind": "job", "label": "Add my own data", "label_bn": "নিজের ডেটা যোগ",
+     "help": "Copies your file or folder into data/raw/<id>/ (the original is not touched), hashes it, records it.",
+     "help_bn": "আপনার ফাইল বা ফোল্ডার data/raw/<id>/-এ কপি করে (মূলটি অক্ষত থাকে), hash করে, নথিভুক্ত করে।",
+     "fields": [_f("src", "File or folder", "file", True, label_bn="ফাইল বা ফোল্ডার"),
+                _f("id", "Short dataset id (e.g. D2)", required=True, label_bn="ছোট ডেটাসেট id"),
+                _f("origin", "Origin", "select", True, ["public", "owner-collected", "restricted"], label_bn="উৎসের ধরন"),
+                _f("license", "Terms of use", required=True, label_bn="ব্যবহারের শর্ত"),
+                _f("source", "Where it came from", required=True, label_bn="কোথা থেকে এসেছে"),
+                _f("ethics", "Ethics (approval <ref> / exempt: <reason> / not applicable: <reason>)",
+                   label_bn="Ethics (approval <ref> / exempt: <কারণ> / not applicable: <কারণ>)"),
+                _f("name", "Name (optional)", label_bn="নাম (ঐচ্ছিক)")],
+     "argv": lambda v: ["add-data", v["src"], "--id", v["id"], "--origin", v["origin"], "--license", v["license"],
+                        "--source", v["source"], *_opt("--ethics", v.get("ethics", "")), *_opt("--name", v.get("name", ""))]},
+    # ---- analysis
+    {"id": "run", "group": "analysis", "kind": "job", "label": "Run a script (logged)", "label_bn": "Script চালান (লগসহ)",
+     "help": "Runs a Python, R or shell script from the project and records the command, time and outputs.",
+     "help_bn": "প্রজেক্টের একটি Python, R বা shell script চালায় আর command, সময় ও output রেকর্ড করে।",
+     "fields": [_f("command", "Command, e.g. python analysis/04_run.py", required=True, label_bn="Command"),
+                _f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
+     "argv": lambda v: ["run", *_opt("--note", v.get("note", "")), "--", *_script_argv(v["command"])]},
+    {"id": "verify-deps", "group": "analysis", "kind": "job", "network": True, "label": "Verify packages",
+     "label_bn": "প্যাকেজ যাচাই", "help": "Checks that every declared package exists and is at least 90 days old.",
+     "help_bn": "ঘোষিত প্রতিটি প্যাকেজ আছে আর অন্তত ৯০ দিন পুরোনো কি না দেখে।", "fields": [],
+     "argv": lambda v: ["verify-deps"]},
+    {"id": "provenance", "group": "writing", "kind": "job", "label": "Find sources for numbers",
+     "label_bn": "সংখ্যার উৎস খুঁজুন",
+     "help": "Finds the results cell behind each unprovenanced number in the manuscript.",
+     "help_bn": "পাণ্ডুলিপির উৎসহীন প্রতিটি সংখ্যার পেছনের results ঘর খোঁজে।",
+     "fields": [_f("apply", "Write the unique matches", "check", label_bn="নিশ্চিত মিলগুলো লিখে দিন")],
+     "argv": lambda v: ["provenance", *(["--apply"] if v.get("apply") else [])]},
+    # ---- writing and submission
+    {"id": "journal-discover", "group": "writing", "kind": "job", "network": True, "label": "Discover a journal",
+     "label_bn": "জার্নাল খুঁজে দেখুন", "help": "Finds the ISSN, publisher and recent open-access example papers.",
+     "help_bn": "ISSN, প্রকাশক আর সাম্প্রতিক ওপেন-অ্যাক্সেস উদাহরণ পেপার খোঁজে।",
+     "fields": [_f("name", "Exact journal name", required=True, label_bn="জার্নালের সঠিক নাম")],
+     "argv": lambda v: ["journal", "discover", v["name"]]},
+    {"id": "journal-save", "group": "writing", "kind": "job", "network": True, "label": "Save a journal page",
+     "label_bn": "জার্নালের পাতা সেভ", "help": "Saves the author guide or an example paper into submission/.",
+     "help_bn": "লেখকের নির্দেশিকা বা একটি উদাহরণ পেপার submission/-এ সেভ করে।",
+     "fields": [_f("url", "Page link", required=True, label_bn="পাতার লিংক"),
+                _f("to", "Save as", "select", True, ["guide", "exemplar"], label_bn="কী হিসেবে"),
+                _f("save_as", "File name", required=True, label_bn="ফাইলের নাম")],
+     "argv": lambda v: ["journal", "save", v["url"], "--to", v["to"], "--name", v["save_as"]]},
+    {"id": "export-docx", "group": "writing", "kind": "job", "label": "Build the Word file",
+     "label_bn": "Word ফাইল তৈরি", "help": "Builds submission/out/manuscript.docx in the journal's style.",
+     "help_bn": "জার্নালের স্টাইলে submission/out/manuscript.docx তৈরি করে।",
+     "fields": [_f("draft", "Draft even if checks fail", "check", label_bn="check ব্যর্থ হলেও খসড়া"),
+                _f("with_sources", "Keep source tags visible (for a supervisor)", "check",
+                   label_bn="উৎসের ট্যাগ দৃশ্যমান রাখুন (তত্ত্বাবধায়কের জন্য)")],
+     "argv": lambda v: ["export-docx", *(["--draft"] if v.get("draft") else []),
+                        *(["--with-sources"] if v.get("with_sources") else [])]},
+    {"id": "render", "group": "writing", "kind": "job", "label": "Render and check every page",
+     "label_bn": "প্রতিটি পাতা তৈরি ও যাচাই", "help": "Word file to PDF to page images, checked against the journal.",
+     "help_bn": "Word ফাইল থেকে PDF আর পাতার ছবি বানিয়ে জার্নালের নিয়মে মেলায়।",
+     "fields": [_f("pdf", "A PDF saved from Word (optional)", "file", label_bn="Word থেকে সেভ করা PDF (ঐচ্ছিক)")],
+     "argv": lambda v: ["render", *_opt("--pdf", v.get("pdf", ""))]},
+    {"id": "packet", "group": "writing", "kind": "job", "label": "Prepare a review packet",
+     "label_bn": "রিভিউ প্যাকেট তৈরি",
+     "help": "Writes the one-page summary you read before an approval: decision, evidence, risks.",
+     "help_bn": "অনুমোদনের আগে পড়ার জন্য এক পাতার সারাংশ লেখে: সিদ্ধান্ত, প্রমাণ, ঝুঁকি।",
+     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+                   label_bn="ধাপ")],
+     "argv": lambda v: ["packet", v["stage"]]},
+    {"id": "cite-number", "group": "writing", "kind": "job", "label": "Bind a number to its source",
+     "label_bn": "একটি সংখ্যাকে তার উৎসে বাঁধুন",
+     "help": "Records which results cell a manuscript number comes from, after checking the locator and rounding.",
+     "help_bn": "পাণ্ডুলিপির একটি সংখ্যা কোন results ঘর থেকে এসেছে তা locator আর rounding যাচাই করে লেখে।",
+     "fields": [_f("value", "Number as written", required=True, label_bn="লেখা সংখ্যা"),
+                _f("results_file", "Results file", required=True, label_bn="Results ফাইল"),
+                _f("locator", "Locator (e.g. row=A1:col=estimate)", required=True, label_bn="Locator"),
+                _f("at", "Where in the manuscript (e.g. manuscript/manuscript.md:12)", required=True, label_bn="পাণ্ডুলিপির কোথায়"),
+                _f("script", "Script (optional)", label_bn="Script (ঐচ্ছিক)")],
+     "argv": lambda v: ["cite-number", v["value"], v["results_file"], v["locator"], "--at", v["at"],
+                        *_opt("--script", v.get("script", ""))]},
+    {"id": "hash", "group": "data", "kind": "job", "label": "Fingerprint files", "label_bn": "ফাইলের fingerprint",
+     "help": "Prints path, SHA-256 and size for files (for checking or for the provenance ledger).",
+     "help_bn": "ফাইলের পথ, SHA-256 আর আকার দেখায় (যাচাই বা provenance ledger-এর জন্য)।",
+     "fields": [_f("files", "Files (space-separated, inside the project)", required=True, label_bn="ফাইল (স্পেস দিয়ে আলাদা)")],
+     "argv": lambda v: ["hash", *shlex.split(v["files"])]},
+    {"id": "flowchart", "group": "writing", "kind": "job", "label": "Draw the study flowchart",
+     "label_bn": "গবেষণার flowchart আঁকুন",
+     "help": "Draws a clean, low-text flowchart (inputs, design and controls, analysis, verification, outputs) from "
+             "manuscript/flowchart.json. The first run creates that file for you to fill in. It goes right "
+             "before Methods.",
+     "help_bn": "manuscript/flowchart.json থেকে কম লেখার একটি পরিষ্কার flowchart আঁকে (input, design ও control, "
+                "বিশ্লেষণ, যাচাই, output)। প্রথমবার চালালে ফাইলটি তৈরি হয়, আপনি পূরণ করবেন। এটি Methods-এর ঠিক আগে বসে।",
+     "fields": [], "argv": lambda v: ["flowchart"]},
+    {"id": "declare-ai", "group": "writing", "kind": "job", "label": "Write the AI declaration",
+     "label_bn": "AI ঘোষণা লিখুন",
+     "help": "Writes an accurate AI declaration from the AI usage log, worded and placed for your journal's publisher. "
+             "It names what the tools helped with; it never says the AI wrote the paper. Read and correct it.",
+     "help_bn": "AI ব্যবহারের লগ থেকে সঠিক AI ঘোষণা লেখে, আপনার journal-এর প্রকাশকের নিয়ম অনুযায়ী। টুল কোন কাজে সাহায্য "
+                "করেছে তা বলে; কখনো বলে না যে AI পেপার লিখেছে। পড়ে নিজে ঠিক করে নিন।",
+     "fields": [_f("authors", "Number of authors", "select", choices=["1", "2", "3", "4", "5", "6+"], label_bn="লেখকের সংখ্যা")],
+     "argv": lambda v: ["declare-ai", "--authors", "6" if v.get("authors") == "6+" else (v.get("authors") or "1")]},
+    {"id": "brain-status", "group": "setup", "kind": "job", "label": "AI brain checkpoint status",
+     "label_bn": "AI brain checkpoint-এর অবস্থা",
+     "help": "Shows whether the last AI run finished, stopped, or paused because its quota ran out. Resume or switch "
+             "on the AI assistant page.",
+     "help_bn": "শেষ AI কাজটি শেষ হয়েছে, থেমেছে, নাকি quota শেষ হয়ে বিরতিতে আছে তা দেখায়। AI assistant পাতায় Resume বা "
+                "Switch করুন।",
+     "fields": [], "argv": lambda v: ["brain", "status"]},
+    # ---- records
+    {"id": "log-ai", "group": "records", "kind": "job", "label": "Record AI use", "label_bn": "AI ব্যবহার লিখুন",
+     "help": "Adds a row to the AI usage log, used for the honest AI declaration.",
+     "help_bn": "AI ব্যবহারের লগে একটি সারি যোগ করে, যা সৎ AI ঘোষণার জন্য লাগে।",
+     "fields": [_f("tool", "Tool", required=True, label_bn="টুল"), _f("model", "Model", required=True, label_bn="মডেল"),
+                _f("purpose", "What it was used for", required=True, label_bn="কী কাজে")],
+     "argv": lambda v: ["log-ai", "--tool", v["tool"], "--model", v["model"], "--purpose", v["purpose"]]},
+    {"id": "lesson", "group": "records", "kind": "job", "label": "Record a lesson", "label_bn": "একটি শিক্ষা লিখুন",
+     "help": "Keeps a verified lesson for this project, with its evidence.",
+     "help_bn": "এই প্রজেক্টের একটি যাচাই করা শিক্ষা প্রমাণসহ রেখে দেয়।",
+     "fields": [_f("text", "Lesson", "longtext", True, label_bn="শিক্ষা"),
+                _f("evidence", "Evidence (file path, @citekey or DOI)", required=True, label_bn="প্রমাণ")],
+     "argv": lambda v: ["lesson", v["text"], "--evidence", v["evidence"]]},
+    {"id": "checklist-add", "group": "records", "kind": "job", "label": "Add an approval checklist item",
+     "label_bn": "অনুমোদনের checklist-এ যোগ",
+     "help": "Adds something you want to verify yourself before approving a stage.",
+     "help_bn": "কোনো ধাপ অনুমোদনের আগে নিজে যাচাই করতে চান এমন কিছু যোগ করে।",
+     "fields": [_f("target", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+                   label_bn="ধাপ"), _f("text", "Item", required=True, label_bn="বিষয়")],
+     "argv": lambda v: ["checklist", "add", v["target"], "--text", v["text"]]},
+    {"id": "knowledge-list", "group": "records", "kind": "job", "label": "Knowledge proposals",
+     "label_bn": "জ্ঞানের প্রস্তাব",
+     "help": "Lists proposed changes to the field packs and the discipline registry.",
+     "help_bn": "বিষয়ের pack আর discipline registry-তে প্রস্তাবিত পরিবর্তনের তালিকা।", "fields": [],
+     "argv": lambda v: ["knowledge", "list"]},
+    {"id": "knowledge-propose", "group": "records", "kind": "job", "label": "Propose a knowledge change",
+     "label_bn": "জ্ঞানে পরিবর্তনের প্রস্তাব",
+     "help": "Proposes text for a field pack with a source that must resolve. You accept it later in Approvals.",
+     "help_bn": "একটি উৎসসহ field pack-এ লেখা প্রস্তাব করে; উৎসটি খুলতে হবে। পরে অনুমোদন পাতায় গ্রহণ করবেন।",
+     "fields": [_f("target", "Target (domains/<pack>/<FILE>.md or core/DISCIPLINES.csv)", required=True, label_bn="লক্ষ্য"),
+                _f("text", "Text to add", "longtext", True, label_bn="যোগ করার লেখা"),
+                _f("source", "Source (DOI or https URL)", required=True, label_bn="উৎস (DOI বা https URL)")],
+     "argv": lambda v: ["knowledge", "propose", "--target", v["target"], "--text", v["text"], "--source", v["source"]]},
+    # ---- setup
+    {"id": "doctor", "group": "setup", "kind": "job", "label": "Check installed tools",
+     "label_bn": "ইনস্টল করা টুল যাচাই", "help": "Lists required and optional tools and whether they are installed.",
+     "help_bn": "দরকারি আর ঐচ্ছিক টুলের তালিকা দেয়, কোনটি ইনস্টল আছে তা দেখায়।", "fields": [],
+     "argv": lambda v: ["doctor"], "no_project": True},
+    {"id": "setup-plan", "group": "setup", "kind": "job", "label": "Tool plan (size, cost, login)",
+     "label_bn": "টুলের পরিকল্পনা (আকার, খরচ, লগইন)", "help": "Shows what is missing and what installing it costs.",
+     "help_bn": "কী নেই আর ইনস্টল করতে কী লাগবে তা দেখায়।", "fields": [], "argv": lambda v: ["setup"],
+     "no_project": True},
+    {"id": "setup-install", "group": "setup", "kind": "job", "careful": True, "label": "Install missing tools",
+     "label_bn": "অনুপস্থিত টুল ইনস্টল",
+     "help": "Installs the missing free tools from the plan. Read the plan first.",
+     "help_bn": "পরিকল্পনার অনুপস্থিত ফ্রি টুলগুলো ইনস্টল করে। আগে পরিকল্পনা পড়ুন।", "fields": [],
+     "argv": lambda v: ["setup", "--install", "--yes"], "no_project": True},
+    {"id": "domain-init", "group": "setup", "kind": "job", "label": "Create a field pack", "label_bn": "নতুন field pack তৈরি",
+     "help": "Starts a domain pack for a discipline from the registry (pitfalls, datasets, search words).",
+     "help_bn": "Registry থেকে একটি বিষয়ের domain pack শুরু করে (ঝুঁকি, ডেটাসেট, খোঁজার শব্দ)।",
+     "fields": [_f("discipline", "Discipline id (e.g. hydrology)", required=True, label_bn="বিষয়ের id")],
+     "argv": lambda v: ["domain", "init", v["discipline"]], "no_project": True},
+    {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an old (v1) project",
+     "label_bn": "পুরোনো (v1) প্রজেক্ট আপগ্রেড",
+     "help": "Converts S0-S10 stages to the named stages. The old state is backed up first.",
+     "help_bn": "S0-S10 ধাপগুলোকে নামযুক্ত ধাপে বদলায়। আগে পুরোনো অবস্থার backup রাখে।", "fields": [],
+     "argv": lambda v: ["migrate"]},
+    {"id": "maintainer", "group": "setup", "kind": "job", "label": "Open the Maintainer app",
+     "label_bn": "Maintainer অ্যাপ খুলুন",
+     "help": "For whoever maintains the OS: groups saved problem reports and drafts regression tests. Opens in a new tab.",
+     "help_bn": "যিনি OS রক্ষণাবেক্ষণ করেন তাঁর জন্য: সেভ করা রিপোর্টগুলো জড়ো করে আর test-এর খসড়া বানায়। নতুন ট্যাবে খোলে।",
+     "fields": [], "argv": lambda v: ["maintainer"], "no_project": True, "app": True},
+]
+
+# Owner-only decisions. The app never performs them; it opens a terminal window with the command for the owner.
+HUMAN_ACTIONS: List[dict] = [
+    {"id": "approve", "label": "Approve a stage", "label_bn": "একটি ধাপ অনুমোদন",
+     "help": "Your personal sign-off. You will confirm each checklist item and type one sentence.",
+     "help_bn": "আপনার নিজের অনুমোদন। প্রতিটি checklist বিষয় নিশ্চিত করে একটি বাক্য লিখবেন।",
+     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "proposal", "protocol", "review",
+                                                     "submission"], label_bn="ধাপ")],
+     "argv": lambda v: ["approve", v["stage"]]},
+    {"id": "retain-run", "label": "Keep a failed run as evidence", "label_bn": "ব্যর্থ রান প্রমাণ হিসেবে রাখুন",
+     "help": "Keeps a failed or stopped run's folder unchanged and never cited.",
+     "help_bn": "ব্যর্থ বা থামানো রানের ফোল্ডার অপরিবর্তিত রাখে, কখনো উদ্ধৃত হয় না।",
+     "fields": [_f("folder", "Run folder (inside the project)", required=True, label_bn="রানের ফোল্ডার"),
+                _f("reason", "Why it failed and why you keep it (5+ words)", "longtext", True, label_bn="কারণ (৫+ শব্দ)")],
+     "argv": lambda v: ["retain-run", v["folder"], "--reason", v["reason"]]},
+    {"id": "rehash-data", "label": "Re-record a dataset fingerprint", "label_bn": "ডেটাসেটের fingerprint আবার লিখুন",
+     "help": "Only after git proves the content is unchanged (for git-clone datasets).",
+     "help_bn": "শুধু git যখন প্রমাণ করে বিষয়বস্তু বদলায়নি (git-clone ডেটাসেটের জন্য)।",
+     "fields": [_f("dataset_id", "Dataset id", required=True, label_bn="ডেটাসেট id"),
+                _f("reason", "What changed the fingerprint (5+ words)", "longtext", True, label_bn="কারণ (৫+ শব্দ)")],
+     "argv": lambda v: ["rehash-data", v["dataset_id"], "--reason", v["reason"]]},
+    {"id": "relock-tests", "label": "Accept changed tests", "label_bn": "বদলানো test গ্রহণ",
+     "help": "After you reviewed the changed test or evaluation files.",
+     "help_bn": "বদলানো test বা মূল্যায়ন ফাইল আপনি দেখে নেওয়ার পরে।",
+     "fields": [_f("reason", "Why the change is correct", "longtext", True, label_bn="পরিবর্তনটি কেন ঠিক")],
+     "argv": lambda v: ["relock-tests", "--reason", v["reason"]]},
+    {"id": "ack-injection", "label": "Clear a flagged source", "label_bn": "চিহ্নিত উৎস ছাড়পত্র",
+     "help": "After you read a source flagged for hidden instructions and found it safe to use as data.",
+     "help_bn": "লুকানো নির্দেশের জন্য চিহ্নিত একটি উৎস পড়ে নিরাপদ মনে হলে।",
+     "fields": [_f("file", "Flagged file", required=True, label_bn="চিহ্নিত ফাইল")],
+     "argv": lambda v: ["ack-injection", v["file"]]},
+    {"id": "track-set", "label": "Switch the proposal track", "label_bn": "প্রস্তাবের Track বদল",
+     "help": "A = start from an idea, B = start from a written proposal. Switching resets every pass and approval.",
+     "help_bn": "A = আইডিয়া থেকে, B = লেখা প্রস্তাব থেকে। বদলালে সব পাস আর অনুমোদন রিসেট হয়।",
+     "fields": [_f("track", "Track", "select", True, ["A", "B"], label_bn="Track"),
+                _f("reason", "Why", "longtext", True, label_bn="কেন")],
+     "argv": lambda v: ["track", "set", v["track"], "--reason", v["reason"]]},
+    {"id": "knowledge-accept", "label": "Accept a knowledge change", "label_bn": "জ্ঞানের পরিবর্তন গ্রহণ",
+     "help": "Applies a proposed field-pack change after you read it and its source.",
+     "help_bn": "প্রস্তাবিত পরিবর্তন আর তার উৎস পড়ে নেওয়ার পরে তা প্রয়োগ করে।",
+     "fields": [_f("id", "Proposal id (e.g. K0001)", required=True, label_bn="প্রস্তাবের id")],
+     "argv": lambda v: ["knowledge", "accept", v["id"]]},
+    {"id": "knowledge-rollback", "label": "Undo a knowledge change", "label_bn": "জ্ঞানের পরিবর্তন বাতিল",
+     "help": "Rolls back an accepted field-pack change.", "help_bn": "গৃহীত একটি পরিবর্তন ফিরিয়ে নেয়।",
+     "fields": [_f("id", "Proposal id (e.g. K0001)", required=True, label_bn="প্রস্তাবের id")],
+     "argv": lambda v: ["knowledge", "rollback", v["id"]]},
+    {"id": "checklist-remove", "label": "Remove a checklist item", "label_bn": "checklist থেকে বাদ",
+     "help": "Logged and shown in the final report.", "help_bn": "লগ হয় আর চূড়ান্ত রিপোর্টে দেখায়।",
+     "fields": [_f("target", "Item id", required=True, label_bn="বিষয়ের id"),
+                _f("reason", "Why this project may skip it (8+ words)", "longtext", True, label_bn="কারণ (৮+ শব্দ)")],
+     "argv": lambda v: ["checklist", "remove", v["target"], "--reason", v["reason"]]},
+]
+
+SCRIPT_RUNNERS = {"python", "python3", "Rscript", "bash", "sh", "uv", "julia"}
+
+
+def _script_argv(command: str) -> List[str]:
+    parts = shlex.split(command)
+    if not parts or Path(parts[0]).name not in SCRIPT_RUNNERS:
+        raise ValueError(f"start the command with one of: {', '.join(sorted(SCRIPT_RUNNERS))}")
+    return parts
+
+
+def public_catalog() -> dict:
+    strip = lambda a: {k: v for k, v in a.items() if k != "argv"}  # noqa: E731
+    return {"actions": [strip(a) for a in ACTIONS], "human": [strip(a) for a in HUMAN_ACTIONS]}
+
+
+def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]:
+    """Only declared fields, bounded strings, choices from the list. Raises ValueError with a plain message."""
+    clean: Dict[str, object] = {}
+    for f in action["fields"]:
+        raw = values.get(f["name"], "")
+        if f["type"] == "check":
+            clean[f["name"]] = bool(raw)
+            continue
+        val = str(raw if raw is not None else "").strip()
+        if len(val) > MAX_FIELD or "\x00" in val or ("\n" in val and f["type"] != "longtext"):
+            raise ValueError(f"'{f['label']}' is too long or has line breaks")
+        if f["type"] == "longtext":
+            val = " ".join(val.split())
+        if f["required"] and not val:
+            raise ValueError(f"'{f['label']}' is required")
+        if val and f["type"] == "select" and val not in f["choices"]:
+            raise ValueError(f"'{f['label']}' must be one of {', '.join(f['choices'])}")
+        if val and f["type"] == "stage" and val not in stages:
+            raise ValueError(f"'{f['label']}' must be a stage id")
+        if val.startswith("-") and f["type"] != "longtext":
+            raise ValueError(f"'{f['label']}' may not start with '-'")
+        clean[f["name"]] = val
+    return clean
+
+
+def find_action(action_id: str, human: bool = False) -> dict:
+    for a in (HUMAN_ACTIONS if human else ACTIONS):
+        if a["id"] == action_id:
+            return a
+    raise ValueError(f"unknown action '{action_id}'")
+
+
+# --------------------------------------------------------------------------- jobs
+
+class Job:
+    def __init__(self, jid: str, label: str, argv: List[str], cwd: Optional[Path], kind: str):
+        self.id, self.label, self.argv, self.cwd, self.kind = jid, label, argv, cwd, kind
+        self.started, self.ended, self.code = time.time(), None, None
+        self.lines: List[str] = []
+        self.proc: Optional[subprocess.Popen] = None
+        self.on_end: Optional[Callable[["Job"], None]] = None
+
+    def summary(self) -> dict:
+        return {"id": self.id, "label": self.label, "kind": self.kind, "started": self.started, "ended": self.ended,
+                "code": self.code, "running": self.ended is None, "lines": len(self.lines),
+                "command": display_command(self.argv)}
+
+
+def display_command(argv: List[str]) -> str:
+    if len(argv) > 1 and argv[1] == str(ROSCTL):
+        argv = ["rosctl", *argv[2:]]
+    return " ".join(shlex.quote(a) for a in argv)[:400]
+
+
+class JobManager:
+    """Background processes with captured output. One OS job at a time (they write the same ledgers)."""
+
+    def __init__(self, popen: Callable = subprocess.Popen):
+        self.jobs: Dict[str, Job] = {}
+        self.order: List[str] = []
+        self.lock = threading.Lock()
+        self.popen = popen
+
+    def busy(self, kind: str) -> Optional[Job]:
+        return next((j for j in self.jobs.values() if j.ended is None and j.kind == kind), None)
+
+    def start(self, label: str, argv: List[str], cwd: Optional[Path], kind: str = "os",
+              env: Optional[Dict[str, str]] = None, on_end: Optional[Callable[[Job], None]] = None) -> Job:
+        with self.lock:
+            running = self.busy(kind)
+            if running:
+                raise ValueError(f"'{running.label}' is still running. Wait for it, or stop it in Activity.")
+            job = Job(secrets.token_hex(4), label, argv, cwd, kind)
+            job.on_end = on_end
+            run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "ROS_FROM_STUDIO": "1", **(env or {})}
+            job.proc = self.popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=run_env, text=True,
+                                  encoding="utf-8", errors="replace", bufsize=1)
+            self.jobs[job.id] = job
+            self.order.append(job.id)
+            self.order[:] = self.order[-40:]
+        threading.Thread(target=self._pump, args=(job,), daemon=True).start()
+        return job
+
+    def _pump(self, job: Job) -> None:
+        assert job.proc is not None and job.proc.stdout is not None
+        for line in job.proc.stdout:
+            job.lines.append(line.rstrip("\n"))
+            if len(job.lines) > MAX_LINES:
+                del job.lines[: len(job.lines) - MAX_LINES]
+        job.proc.stdout.close()
+        job.code = job.proc.wait()
+        if job.on_end:
+            try:
+                job.on_end(job)
+            except Exception as exc:  # the checkpoint must never hide the job's own result
+                job.lines.append(f"[checkpoint could not be saved: {exc}]")
+        job.ended = time.time()
+
+    def stop(self, jid: str) -> None:
+        job = self.jobs.get(jid)
+        if not job or job.ended is not None or job.proc is None:
+            raise ValueError("no running job with that id")
+        job.proc.terminate()
+        job.lines.append("[stopped by you in the Studio]")
+
+    def listing(self) -> List[dict]:
+        return [self.jobs[j].summary() for j in reversed(self.order) if j in self.jobs]
+
+    def output(self, jid: str, since: int) -> dict:
+        job = self.jobs.get(jid)
+        if not job:
+            raise ValueError("no such job")
+        return {**job.summary(), "since": since, "text": job.lines[since:]}
+
+
+# --------------------------------------------------------------------------- per-user files (never in a project)
+
+def config_dir() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "q1-research-os"
+
+
+def cache_dir() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or (os.environ.get("LOCALAPPDATA") if os.name == "nt" else "") \
+        or str(Path.home() / ".cache")
+    return Path(base) / "q1-research-os"
+
+
+def _studio_file() -> Path:
+    return config_dir() / "studio.json"
+
+
+def load_prefs() -> dict:
+    try:
+        data = json.loads(_studio_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_prefs(prefs: dict) -> None:
+    path = _studio_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def remember_project(root: Path) -> None:
+    prefs = load_prefs()
+    recent = [p for p in prefs.get("recent", []) if p != str(root)]
+    prefs["recent"] = [str(root), *recent][:12]
+    prefs["last"] = str(root)
+    save_prefs(prefs)
+
+
+def is_project(path: Path) -> bool:
+    return (path / ".ros" / "state.json").is_file()
+
+
+# --------------------------------------------------------------------------- the operating system around us
+
+def platform_name() -> str:
+    return "mac" if sys.platform == "darwin" else ("windows" if os.name == "nt" else "linux")
+
+
+def _write_script(lines: List[str], suffix: str) -> Path:
+    folder = cache_dir() / "windows"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*"):  # keep the folder small; scripts are single-use
+        try:
+            if time.time() - old.stat().st_mtime > 86400:
+                old.unlink()
+        except OSError:
+            pass
+    path = folder / f"ros-{secrets.token_hex(4)}{suffix}"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.chmod(0o700)
+    return path
+
+
+def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -> Tuple[Path, List[str]]:
+    """A single-use script for a new terminal window, and the command that opens it."""
+    plat = platform_name()
+    if plat == "windows":
+        body = ["@echo off", f"title {title}", f'cd /d "{cwd}"', *[f"echo {b}" for b in banner], "echo.",
+                subprocess.list2cmdline(argv), "echo.", "pause"]
+        path = _write_script(body, ".bat")
+        return path, ["cmd", "/c", "start", "", str(path)]
+    body = ["#!/bin/bash", f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
+            "clear", *[f"echo {shlex.quote(b)}" for b in banner], "echo",
+            " ".join(shlex.quote(a) for a in argv), "echo", "read -r -p 'Press Enter to close this window. ' _"]
+    path = _write_script(body, ".command" if plat == "mac" else ".sh")
+    if plat == "mac":
+        return path, ["open", "-a", "Terminal", str(path)]
+    for term, pre in (("x-terminal-emulator", ["-e"]), ("gnome-terminal", ["--"]), ("konsole", ["-e"]),
+                      ("xfce4-terminal", ["-x"]), ("xterm", ["-e"])):
+        if shutil.which(term):
+            return path, [term, *pre, "bash", str(path)]
+    raise ValueError("no terminal program found (install gnome-terminal, konsole or xterm)")
+
+
+def launch(cmd: List[str]) -> None:
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def open_path(path: Path, reveal: bool = False) -> None:
+    plat = platform_name()
+    if plat == "mac":
+        launch(["open", "-R", str(path)] if reveal else ["open", str(path)])
+    elif plat == "windows":
+        launch(["explorer", "/select,", str(path)] if reveal else ["cmd", "/c", "start", "", str(path)])
+    else:
+        launch(["xdg-open", str(path.parent if reveal else path)])
+
+
+def pick_path(kind: str) -> str:
+    """A native file or folder dialog on the user's own screen. Returns '' when cancelled."""
+    plat = platform_name()
+    try:
+        if plat == "mac":
+            what = "choose folder" if kind == "folder" else "choose file"
+            out = subprocess.run(["osascript", "-e", f'POSIX path of ({what} with prompt "Q1 Research Studio")'],
+                                 capture_output=True, text=True, timeout=600)
+        elif plat == "windows":
+            ps = ("Add-Type -AssemblyName System.Windows.Forms;" +
+                  ("$d=New-Object System.Windows.Forms.FolderBrowserDialog;if($d.ShowDialog() -eq 'OK'){$d.SelectedPath}"
+                   if kind == "folder" else
+                   "$d=New-Object System.Windows.Forms.OpenFileDialog;if($d.ShowDialog() -eq 'OK'){$d.FileName}"))
+            out = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps], capture_output=True, text=True,
+                                 timeout=600)
+        else:
+            if not shutil.which("zenity"):
+                raise ValueError("type the path instead (zenity is not installed)")
+            out = subprocess.run(["zenity", "--file-selection", *(["--directory"] if kind == "folder" else [])],
+                                 capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return ""
+    return out.stdout.strip().rstrip("/") if out.returncode == 0 else ""
+
+
+def copy_text(text: str) -> bool:
+    plat = platform_name()
+    cmd = ["pbcopy"] if plat == "mac" else (["clip"] if plat == "windows" else
+                                           (["xclip", "-selection", "clipboard"] if shutil.which("xclip") else []))
+    if not cmd:
+        return False
+    subprocess.run(cmd, input=text, text=True, timeout=10)
+    return True
+
+
+# --------------------------------------------------------------------------- AI assistants ("connect your brain")
+
+AGENTS = [
+    {"id": "antigravity", "name": "Antigravity (agy)", "maker": "Google", "kind": "ide",
+     "mac_apps": ["Antigravity IDE", "Antigravity"], "cli": ["antigravity", "agy"], "reads": ["AGENTS.md", "GEMINI.md"],
+     "skills": [".agent/skills", ".agents/skills"], "url": "https://antigravity.google",
+     "how": "Opens the project folder in Antigravity. Paste the task into its agent panel.",
+     "how_bn": "প্রজেক্ট ফোল্ডারটি Antigravity-তে খোলে। কাজটি এর agent প্যানেলে পেস্ট করুন।"},
+    {"id": "claude", "name": "Claude Code", "maker": "Anthropic", "kind": "cli", "mac_apps": ["Claude"],
+     "cli": ["claude"], "reads": ["CLAUDE.md", "AGENTS.md"], "skills": [".claude/skills"],
+     "url": "https://claude.com/claude-code", "headless": ["-p"],
+     "how": "Starts Claude Code in its own window, inside the project, with the task already typed.",
+     "how_bn": "নিজের উইন্ডোতে, প্রজেক্টের ভেতরে, কাজটি লেখা অবস্থায় Claude Code চালু করে।"},
+    {"id": "codex", "name": "Codex", "maker": "OpenAI", "kind": "cli", "mac_apps": ["Codex"], "cli": ["codex"],
+     "reads": ["AGENTS.md"], "skills": [".agents/skills"], "url": "https://developers.openai.com/codex",
+     "headless": ["exec"],
+     "how": "Starts Codex in its own window, inside the project, with the task already typed.",
+     "how_bn": "নিজের উইন্ডোতে, প্রজেক্টের ভেতরে, কাজটি লেখা অবস্থায় Codex চালু করে।"},
+    {"id": "opencode", "name": "OpenCode", "maker": "SST (open source)", "kind": "cli", "mac_apps": ["OpenCode"],
+     "cli": ["opencode"], "reads": ["AGENTS.md"], "skills": [".agents/skills", ".claude/skills"],
+     "url": "https://opencode.ai", "headless": ["run"], "interactive": ["--prompt"],
+     "how": "Starts OpenCode in its own window, inside the project, with the task already typed.",
+     "how_bn": "নিজের উইন্ডোতে, প্রজেক্টের ভেতরে, কাজটি লেখা অবস্থায় OpenCode চালু করে।"},
+]
+
+# Sign-in evidence: only whether a credential file or key variable EXISTS. Contents are never read.
+AUTH_HINTS = {
+    "antigravity": ([], [], "Sign in inside Antigravity (Google account)."),
+    "claude": (["ANTHROPIC_API_KEY"], [".claude/.credentials.json", ".claude.json"], "Run `claude` once and log in."),
+    "codex": (["OPENAI_API_KEY"], [".codex/auth.json"], "Run `codex login` once."),
+    "opencode": ([], [".local/share/opencode/auth.json"], "Run `opencode auth login` once."),
+}
+
+
+def auth_state(aid: str, home: Optional[Path] = None, env: Optional[Dict[str, str]] = None) -> dict:
+    """{'signed_in': True | None, 'hint': str}. None means 'cannot tell from here' (e.g. a keychain login)."""
+    keys, files, hint = AUTH_HINTS.get(aid, ([], [], ""))
+    env = os.environ if env is None else env
+    home = home or Path.home()
+    data = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share")
+    found = any(env.get(k) for k in keys) or any(
+        (data / f.split(".local/share/", 1)[1] if f.startswith(".local/share/") else home / f).exists() for f in files)
+    return {"signed_in": True if found else None, "hint": hint}
+
+
+# Quota, rate-limit and token exhaustion as the four CLIs print it (HTTP 429, provider error names, plain text).
+QUOTA_RE = re.compile(
+    r"\b429\b|rate[ _-]?limit|too many requests|quota (exceeded|exhausted)|exceeded (your |the )?(current )?quota|"
+    r"insufficient[_ ]quota|resource[_ ]exhausted|usage limit|(limit|cap) (has been )?reached|reached (your |the )?"
+    r"(usage |message |daily |weekly |5-hour )?limit|credit balance is too low|out of (credits|tokens)|"
+    r"token limit (exceeded|reached)|overloaded_error|upgrade (your plan|to pro)", re.I)
+
+
+def quota_hit(lines: List[str]) -> str:
+    """The line that shows the brain ran out of quota, from the last 60 lines; '' if none."""
+    for line in reversed(lines[-60:]):
+        if QUOTA_RE.search(line):
+            return line.strip()[:300]
+    return ""
+
+
+def checkpoint_path(root: Path) -> Path:
+    import hashlib
+    return cache_dir() / "checkpoints" / (hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:16] + ".json")
+
+
+def load_checkpoint(root: Optional[Path]) -> Optional[dict]:
+    if not root:
+        return None
+    try:
+        return json.loads(checkpoint_path(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def save_checkpoint(root: Path, data: dict) -> dict:
+    """Atomic write (temp file + rename): a crash or quota stop never leaves half a checkpoint."""
+    path = checkpoint_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {**data, "project": str(root), "updated": time.time()}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return data
+
+
+def clear_checkpoint(root: Path) -> None:
+    try:
+        checkpoint_path(root).unlink()
+    except OSError:
+        pass
+
+
+def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int]) -> dict:
+    """Classify how a brain's run ended and keep the evidence: paused (quota), stopped (error) or finished."""
+    hit = quota_hit(lines)
+    status = "paused_quota" if hit else ("finished" if code == 0 else "stopped_error")
+    return save_checkpoint(root, {**cp, "status": status, "reason": hit or (f"exit code {code}" if code else ""),
+                                  "tail": [ln[:400] for ln in lines[-40:]], "ended": time.time()})
+
+
+def resume_prompt(cp: dict, task: str) -> str:
+    """The same task, plus how to continue from the saved checkpoint without redoing finished work."""
+    tail = "\n".join(cp.get("tail", [])[-25:])
+    why = {"paused_quota": "it ran out of quota or hit a rate limit", "stopped_error": "it stopped with an error",
+           "finished": "it finished", "running": "it was interrupted"}.get(cp.get("status", ""), "it stopped")
+    return "\n".join([
+        f"RESUME FROM CHECKPOINT. A previous session with {cp.get('agent_name', 'another assistant')} worked on stage "
+        f"'{cp.get('stage', '?')}' and {why}" + (f" ({cp['reason']})." if cp.get("reason") else "."),
+        "Do not redo finished work. The project files, ledgers and run log are the record of what is done:",
+        f"1. Run `rosctl gate {cp.get('stage', '')}` and `rosctl next` to see what is still open.",
+        "2. Read the last output of the previous session below and continue from where it stopped.",
+        "3. If a step half-finished (a file partly written, a run without a log entry), check it and redo only that step.",
+        "", "Last output of the previous session:", tail or "(none captured)", "", "The original task:", task])
+
+
+def _mac_app(names: List[str]) -> str:
+    for name in names:
+        for base in (Path("/Applications"), Path.home() / "Applications"):
+            if (base / f"{name}.app").is_dir():
+                return name
+    return ""
+
+
+def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[dict]:
+    out = []
+    for a in AGENTS:
+        cli = next((c for c in a["cli"] if which(c)), "")
+        app = _mac_app(a["mac_apps"]) if platform_name() == "mac" else ""
+        files = {f: bool(root and (root / f).is_file()) for f in a["reads"]}
+        skills = any(root and (root / s).is_dir() for s in a["skills"])
+        public = {k: v for k, v in a.items() if k not in {"cli", "mac_apps"}}
+        out.append({**public, "installed": bool(cli or app), "cli_found": cli, "app_found": app,
+                    "rule_files": files, "skills_installed": bool(skills), "auth": auth_state(a["id"]),
+                    "can_open": bool(cli or app), "can_background": bool(cli and a.get("headless"))})
+    return out
+
+
+def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook: str, blockers: List[str],
+                 extra: str = "") -> str:
+    lines = [
+        f"You are the AI assistant on the Q1 Research OS project at {root}.",
+        f"Current stage: {stage} ({stage_name}).",
+        "",
+        "Before you start, read AGENTS.md (or CLAUDE.md / GEMINI.md) in the project root and follow it exactly.",
+        f"Then read the stage playbook: {playbook}.",
+    ]
+    if guide:
+        lines += ["", f"Goal of this stage: {guide.get('plain', '')}", f"Done when: {guide.get('done', '')}",
+                  "Your part:", *[f"- {x}" for x in guide.get("ai", [])],
+                  "The researcher's part (do NOT do it for them, ask them):", *[f"- {x}" for x in guide.get("you", [])]]
+    if blockers:
+        lines += ["", f"The last check of this stage found {len(blockers)} blocker(s). Fix them first:",
+                  *[f"- {b}" for b in blockers[:25]]]
+        if len(blockers) > 25:
+            lines.append(f"- ... and {len(blockers) - 25} more: run `rosctl next` to see all.")
+    lines += ["", "Rules you must keep:",
+              "- Never approve a stage, never type an approval sentence, never edit .ros/state.json or ledgers/ by hand.",
+              "- Run every analysis script through `rosctl run -- <command>` so it is logged.",
+              "- If a script, download or check fails, stop and report the exact error. Never guess a result.",
+              "- Every number must come from a results file; every reference must be added with `rosctl add-ref`.",
+              f"- When your part is done, run `rosctl gate {stage}` and report the result in plain words.",
+              "- If the stage needs the researcher's approval, stop and tell the researcher to open the Studio's Approvals page."]
+    if extra.strip():
+        lines += ["", "The researcher adds:", extra.strip()]
+    return "\n".join(lines)
+
+
+def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
+    """Command that opens the agent on the project; the prompt goes through a file, never the command line."""
+    plat = platform_name()
+    cli = agent["cli_found"]
+    if agent["kind"] == "ide" or not cli:
+        if plat == "mac" and agent["app_found"]:
+            return ["open", "-a", agent["app_found"], str(root)]
+        if cli:
+            return [cli, str(root)]
+        raise ValueError(f"{agent['name']} is not installed")
+    pfile = _write_script([prompt], ".txt")
+    flag = agent.get("interactive", [])
+    if plat == "windows":
+        ps = f"$p = Get-Content -Raw '{pfile}'; Set-Location '{root}'; & {cli} {' '.join(flag)} $p"
+        bat = _write_script(["@echo off", f"title {agent['name']} - Q1 Research OS",
+                             f'powershell -NoProfile -NoExit -Command "{ps}"'], ".bat")
+        return ["cmd", "/c", "start", "", str(bat)]
+    inner = f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\""
+    path, cmd = terminal_script(root, ["bash", "-lc", inner], f"{agent['name']} - Q1 Research OS",
+                                [f"{agent['name']} is starting in {root}", "The task from the Studio is already typed in."])
+    return cmd
+
+
+def agent_background_argv(agent: dict, prompt: str) -> List[str]:
+    if not agent.get("can_background"):
+        raise ValueError(f"{agent['name']} cannot run in the background here")
+    return [agent["cli_found"], *agent["headless"], prompt]
+
+
+# --------------------------------------------------------------------------- desktop shortcut
+
+def make_shortcut(desktop: Optional[Path] = None) -> Path:
+    """A double-click launcher for the Studio. Opens the last project; no terminal typing needed."""
+    plat = platform_name()
+    py = sys.executable
+    if plat == "windows":
+        target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.bat"
+        target.write_text(f'@echo off\r\nstart "" /min "{py}" "{ROSCTL}" studio\r\n', encoding="utf-8")
+    elif plat == "mac":
+        target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.command"
+        target.write_text(f"#!/bin/bash\nexec {shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\n", encoding="utf-8")
+        target.chmod(0o755)
+    else:
+        apps = desktop or Path.home() / ".local" / "share" / "applications"
+        apps.mkdir(parents=True, exist_ok=True)
+        target = apps / "q1-research-studio.desktop"
+        target.write_text("[Desktop Entry]\nType=Application\nName=Q1 Research Studio\n"
+                          f"Exec={shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\nTerminal=true\n", encoding="utf-8")
+        target.chmod(0o755)
+    return target
+
+
+# --------------------------------------------------------------------------- the Studio (routes)
+
+TEXT_SUFFIXES = {".md", ".txt", ".csv", ".json", ".jsonl", ".bib", ".py", ".r", ".R", ".toml", ".yaml", ".yml", ".cff"}
+
+
+class Studio:
+    def __init__(self, ros: ModuleType, root: Optional[Path], jobs: Optional[JobManager] = None,
+                 launcher: Callable[[List[str]], None] = launch, which: Callable = shutil.which):
+        self.ros = ros
+        self.root = root
+        self.jobs = jobs or JobManager()
+        self.launcher = launcher
+        self.which = which
+        self._stale: Optional[tuple] = None
+        self.guide = json.loads((ros.rosapps.APPS_DIR / "studio" / "guide.json").read_text(encoding="utf-8"))
+        if root:
+            remember_project(root)
+
+    # ---- helpers
+    def need_root(self) -> Path:
+        if not self.root:
+            raise ValueError("open or create a project first (Projects page)")
+        return self.root
+
+    def inside(self, rel: str) -> Path:
+        root = self.need_root().resolve()
+        path = (root / rel).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError("that path is outside the project")
+        return path
+
+    def stage_guide(self, stage: str, lang: str = "en") -> dict:
+        return self.guide["stages"].get(stage, {}).get(lang, {})
+
+    def saved_blockers(self, state: dict, stage: str) -> List[str]:
+        blocked = state.get("blocked") or {}
+        return list(blocked.get("blockers", [])) if blocked.get("stage") == stage else []
+
+    def stale(self, state: dict, fresh: bool = False) -> List[str]:
+        """stale_stages re-fingerprints the inputs (seconds on a big project): reuse it for 20 s unless asked."""
+        key = json.dumps({k: state.get(k) for k in ("passed", "approvals")}, sort_keys=True, default=str)
+        cached = self._stale
+        if not fresh and cached and cached[1] == key and time.time() - cached[0] < 20:
+            return cached[2]
+        value = self.ros.stale_stages(self.need_root(), state)
+        self._stale = (time.time(), key, value)
+        return value
+
+    # ---- views
+    def overview(self, q, b):
+        if not self.root:
+            return 200, {"project": None, "platform": platform_name()}
+        ros, root = self.ros, self.root
+        state = ros.load_state(root)
+        stale = self.stale(state, fresh=bool(q.get("fresh")))
+        data = {"project": str(root), "domain": state.get("domain"), "current": ros.current_stage(state),
+                "blocked": state.get("blocked"),
+                "stages": [{"id": st, "position": pos, "name": ros.STAGE_NAMES[st], "passed": st in state.get("passed", {}),
+                            "stale": st in stale, "needs_approval": st in ros.APPROVAL_STAGES,
+                            "approved": st in state.get("approvals", {})} for pos, st in enumerate(ros.STAGES)]}
+        cur = data["current"]
+        blocked = state.get("blocked") or {}
+        items = [ros.plain_item(x) for x in self.saved_blockers(state, cur)]
+        needs = cur in ros.APPROVAL_STAGES and cur not in state.get("approvals", {})
+        if cur == "DONE":
+            who, step = "you", "submit"
+        elif items:
+            who, step = "ai", "fix"
+        elif needs:
+            who, step = "you", "approve_or_check"
+        else:
+            who, step = "ai", "work"
+        data.update({"name": root.name, "track": state.get("track", ""), "platform": platform_name(),
+                     "blocked_at": blocked.get("at", "") if blocked.get("stage") == cur else "",
+                     "blocked_count": blocked.get("count", len(items)) if blocked.get("stage") == cur else 0,
+                     "items": items, "next_who": who, "next_step": step, "needs_approval": needs,
+                     "proposal_approved": bool(state.get("proposal_approval")),
+                     "passed_at": {k: v.get("at", "") for k, v in state.get("passed", {}).items()},
+                     "approved_at": {k: v.get("at", "") for k, v in state.get("approvals", {}).items()}})
+        return 200, data
+
+    def stage_detail(self, q, b):
+        ros, root = self.ros, self.need_root()
+        stage = (q.get("id") or [""])[0]
+        if stage not in ros.STAGES:
+            raise ValueError("unknown stage")
+        row = next(r for r in ros.read_csv(ros.FRAMEWORK_ROOT / "core" / "STAGES.csv") if r["id"] == stage)
+        files = []
+        for pattern in [p for p in row["inputs"].split(";") if p]:
+            hits = sorted(root.glob(pattern)) if any(c in pattern for c in "*?[") else [root / pattern]
+            hits = [h for h in hits if h.exists()]
+            files.append({"pattern": pattern, "count": len(hits), "exists": bool(hits),
+                          "first": str(hits[0].relative_to(root)) if hits else ""})
+        state = ros.load_state(root)
+        return 200, {"id": stage, "name": ros.STAGE_NAMES[stage], "playbook": f"skills/q1-pipeline/stages/{row['playbook']}",
+                     "needs_approval": stage in ros.APPROVAL_STAGES, "files": files,
+                     "passed": stage in state.get("passed", {}), "approved": stage in state.get("approvals", {}),
+                     "items": [ros.plain_item(x) for x in self.saved_blockers(state, stage)]}
+
+    def doc(self, q, b):
+        """Read a text file: from the project (rel=...) or a framework playbook (playbook=...)."""
+        if q.get("playbook"):
+            name = q["playbook"][0]
+            if not re.fullmatch(r"[0-9]{2}_[a-z_]+\.md", name):
+                raise ValueError("bad playbook name")
+            path = self.ros.FRAMEWORK_ROOT / "skills" / "q1-pipeline" / "stages" / name
+        else:
+            path = self.inside((q.get("rel") or [""])[0])
+        if not path.is_file():
+            return 200, {"exists": False, "text": ""}
+        if path.suffix not in TEXT_SUFFIXES:
+            raise ValueError("only text files can be shown here; use 'Open' instead")
+        raw = path.read_bytes()[:300_000]
+        return 200, {"exists": True, "text": raw.decode("utf-8", errors="replace"), "truncated": path.stat().st_size > 300_000}
+
+    def checks_now(self, q, b):
+        ros, root = self.ros, self.need_root()
+        state = ros.load_state(root)
+        stage = ros.current_stage(state)
+        if stage == "DONE":
+            return 200, {"stage": "DONE", "report": None}
+        return 200, {"stage": stage, "stage_name": ros.STAGE_NAMES[stage],
+                     "report": ros.report_dict(ros.run_stage_checks(root, state, stage))}
+
+    def reader(self, q, b):
+        root = self.need_root()
+        rep = self.ros.check_readability(root)
+        rep.extend(self.ros.check_figure_text(root))
+        return 200, self.ros.report_dict(rep)
+
+    def runs(self, q, b):
+        return 200, {"runs": self.ros._run_rows(self.need_root())}
+
+    def approvals(self, q, b):
+        ros, root = self.ros, self.need_root()
+        state = ros.load_state(root)
+        stale = self.stale(state)
+        checklists = self._checklists(root)
+        out = []
+        for st in ros.STAGES:
+            if st not in ros.APPROVAL_STAGES:
+                continue
+            packet = root / ros.packet_rel(st)
+            out.append({"stage": st, "name": ros.STAGE_NAMES[st], "approved": st in state.get("approvals", {}) and st not in stale,
+                        "was_approved": st in state.get("approvals", {}), "stale": st in stale,
+                        "passed": st in state.get("passed", {}), "current": ros.current_stage(state) == st,
+                        "approved_at": state.get("approvals", {}).get(st, {}).get("at", ""),
+                        "checklist": checklists.get(st, []),
+                        "packet": ros.packet_rel(st), "packet_exists": packet.is_file(),
+                        "command": f"rosctl approve {st}"})
+        out.insert(2, {"stage": "proposal", "name": "Proposal (the approved text is locked by its fingerprint)",
+                       "approved": bool(state.get("proposal_approval")), "was_approved": bool(state.get("proposal_approval")),
+                       "stale": False, "passed": False, "current": False, "approved_at": (state.get("proposal_approval") or {}).get("at", ""),
+                       "checklist": [], "packet": "", "packet_exists": False, "command": "rosctl approve proposal"})
+        return 200, {"approvals": out, "note": "Approvals are typed by you in a secure window. The app cannot approve."}
+
+    def _checklists(self, root: Path) -> Dict[str, List[dict]]:
+        """effective_checklist for every stage in one pass (the override check reads the whole manifest once)."""
+        ros = self.ros
+        items: Dict[str, Dict[str, str]] = {}
+        for r in ros.load_controls(root):
+            if r.get("kind") == "human":
+                items.setdefault(r.get("stage", ""), {})[r["control_id"]] = r["description"]
+        for row in ros.checklist_overrides(root)[0]:
+            bucket = items.setdefault(row["stage"], {})
+            if row["action"] == "add":
+                bucket[row["item_id"]] = row["text"]
+            else:
+                bucket.pop(row["item_id"], None)
+        return {st: [{"id": k, "text": v} for k, v in d.items()] for st, d in items.items()}
+
+    def catalog(self, q, b):
+        return 200, {**public_catalog(), "stages": list(self.ros.STAGES),
+                     "stage_names": dict(self.ros.STAGE_NAMES)}
+
+    def guide_view(self, q, b):
+        return 200, self.guide
+
+    # ---- actions
+    def start_job(self, q, b):
+        action = find_action(str(b.get("action", "")))
+        if not action.get("no_project"):
+            self.need_root()
+        values = validate(action, b.get("values") or {}, list(self.ros.STAGES))
+        args = action["argv"](values)
+        kind = "app-" + action["id"] if action.get("app") else "os"  # a second app is a server: its own slot
+        job = self.jobs.start(action["label"], [sys.executable, str(ROSCTL), *args], self.root, kind)
+        return 200, job.summary()
+
+    def secure_window(self, q, b):
+        """Open a terminal for an owner-only decision. Nothing is recorded here: the owner types it there."""
+        root = self.need_root()
+        action = find_action(str(b.get("action", "")), human=True)
+        values = validate(action, b.get("values") or {}, list(self.ros.STAGES))
+        argv = [sys.executable, str(ROSCTL), *action["argv"](values)]
+        banner = ["Q1 Research OS - your decision", f"Project: {root}", f"Action: {action['label']}",
+                  "Read each question and answer it yourself. Nothing is recorded unless you confirm."]
+        _, cmd = terminal_script(root, argv, "Q1 Research OS - your decision", banner)
+        self.launcher(cmd)
+        return 200, {"opened": True, "command": display_command(argv)}
+
+    def job_list(self, q, b):
+        return 200, {"jobs": self.jobs.listing()}
+
+    def job_output(self, q, b):
+        return 200, self.jobs.output((q.get("id") or [""])[0], int((q.get("since") or ["0"])[0] or 0))
+
+    def job_stop(self, q, b):
+        self.jobs.stop(str(b.get("id", "")))
+        return 200, {"ok": True}
+
+    # ---- AI assistants
+    def agents(self, q, b):
+        lang = (q.get("lang") or ["en"])[0]
+        root = self.root
+        prompt = ""
+        if root:
+            state = self.ros.load_state(root)
+            stage = self.ros.current_stage(state)
+            if stage != "DONE":
+                prompt = self._prompt(stage, state, "")
+        return 200, {"agents": detect_agents(root, self.which), "prompt": prompt, "lang": lang,
+                     "checkpoint": load_checkpoint(root),
+                     "project": str(root) if root else None}
+
+    def _prompt(self, stage: str, state: dict, extra: str) -> str:
+        ros = self.ros
+        row = next(r for r in ros.read_csv(ros.FRAMEWORK_ROOT / "core" / "STAGES.csv") if r["id"] == stage)
+        return agent_prompt(self.need_root(), stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
+                            f"q1-pipeline/stages/{row['playbook']} in the project's skills folder "
+                            "(.claude/skills, .agent/skills or .agents/skills)",
+                            self.saved_blockers(state, stage), extra)
+
+    def agent_task(self, q, b):
+        root = self.need_root()
+        state = self.ros.load_state(root)
+        stage = str(b.get("stage") or self.ros.current_stage(state))
+        if stage not in self.ros.STAGES:
+            raise ValueError("unknown stage")
+        extra = str(b.get("extra", ""))[:MAX_FIELD]
+        return 200, {"prompt": self._prompt(stage, state, extra)}
+
+    def _agent(self, aid: str) -> dict:
+        for a in detect_agents(self.root, self.which):
+            if a["id"] == aid:
+                full = next(x for x in AGENTS if x["id"] == aid)
+                return {**full, **a}
+        raise ValueError("unknown assistant")
+
+    def agent_open(self, q, b):
+        root = self.need_root()
+        agent = self._agent(str(b.get("agent", "")))
+        prompt = str(b.get("prompt", ""))[:20000]
+        cmd = agent_window(agent, root, prompt)
+        if agent["kind"] == "ide" and prompt:
+            copy_text(prompt)
+        self.launcher(cmd)
+        return 200, {"opened": True, "copied": agent["kind"] == "ide" and bool(prompt)}
+
+    def agent_background(self, q, b):
+        root = self.need_root()
+        agent = self._agent(str(b.get("agent", "")))
+        prompt = str(b.get("prompt", ""))[:20000]
+        if not prompt.strip():
+            raise ValueError("the task is empty")
+        return 200, self._run_brain(root, agent, prompt, prompt, str(b.get("stage", "")))
+
+    def _run_brain(self, root: Path, agent: dict, prompt: str, task: str, stage: str) -> dict:
+        state = self.ros.load_state(root)
+        stage = stage if stage in self.ros.STAGES else self.ros.current_stage(state)
+        old = load_checkpoint(root) or {}
+        cp = save_checkpoint(root, {"stage": stage, "agent": agent["id"], "agent_name": agent["name"], "status": "running",
+                                    "task": task, "started": time.time(), "tail": old.get("tail", []),
+                                    "history": (old.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
+        job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt), root, "agent",
+                              on_end=lambda j: finish_checkpoint(root, cp, j.lines, j.code))
+        return job.summary()
+
+    def agent_resume(self, q, b):
+        """Resume with the same brain, or hot-switch to another, from the saved checkpoint."""
+        root = self.need_root()
+        cp = load_checkpoint(root)
+        if not cp:
+            raise ValueError("there is no saved checkpoint for this project")
+        if self.jobs.busy("agent"):
+            raise ValueError("an assistant is still running; stop it in Activity first")
+        agent = self._agent(str(b.get("agent") or cp.get("agent", "")))
+        prompt = resume_prompt(cp, cp.get("task", ""))
+        if b.get("mode") == "open" or not agent.get("can_background"):
+            save_checkpoint(root, {**cp, "agent": agent["id"], "agent_name": agent["name"], "status": "open_in_window",
+                                   "history": (cp.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
+            if agent["kind"] == "ide":
+                copy_text(prompt)
+            self.launcher(agent_window(agent, root, prompt))
+            return 200, {"opened": True, "agent": agent["name"]}
+        return 200, {"job": self._run_brain(root, agent, prompt, cp.get("task", ""), cp.get("stage", "")),
+                     "agent": agent["name"]}
+
+    def agent_checkpoint_clear(self, q, b):
+        clear_checkpoint(self.need_root())
+        return 200, {"cleared": True}
+
+    # ---- projects
+    def projects(self, q, b):
+        prefs = load_prefs()
+        rows = []
+        for p in prefs.get("recent", []):
+            path = Path(p)
+            row = {"path": p, "name": path.name, "exists": is_project(path), "current": str(self.root) == p}
+            if row["exists"]:
+                try:
+                    st = self.ros.load_state(path)
+                    row.update({"stage": self.ros.current_stage(st), "passed": len(st.get("passed", {}))})
+                except (OSError, ValueError, SystemExit):
+                    row["exists"] = False
+            rows.append(row)
+        domains = sorted(d.name for d in (self.ros.FRAMEWORK_ROOT / "domains").iterdir() if d.is_dir())
+        return 200, {"projects": rows, "current": str(self.root) if self.root else None, "domains": domains,
+                     "home": str(Path.home())}
+
+    def project_open(self, q, b):
+        path = Path(str(b.get("path", ""))).expanduser()
+        if not is_project(path):
+            raise ValueError("that folder is not a Q1 Research OS project (no .ros/state.json). Use 'New project'.")
+        self.root = path.resolve()
+        remember_project(self.root)
+        return 200, {"project": str(self.root)}
+
+    def project_create(self, q, b):
+        parent = Path(str(b.get("parent", ""))).expanduser()
+        name = str(b.get("name", "")).strip()
+        track = str(b.get("track", ""))
+        domain = str(b.get("domain", "_template")) or "_template"
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,80}", name):
+            raise ValueError("use letters, digits, spaces, dots, dashes or underscores for the project name")
+        if track not in {"A", "B"}:
+            raise ValueError("choose track A or B")
+        if not parent.is_dir():
+            raise ValueError("the parent folder does not exist")
+        if not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir():
+            raise ValueError("unknown domain pack")
+        target = parent / name
+        if target.exists() and any(target.iterdir()):
+            raise ValueError("that folder already exists and is not empty")
+        out = subprocess.run([sys.executable, str(ROSCTL), "init", str(target), "--track", track, "--domain", domain],
+                             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+        if out.returncode != 0 or not is_project(target):
+            raise ValueError((out.stdout + out.stderr).strip()[-1500:] or "init failed")
+        self.root = target.resolve()
+        remember_project(self.root)
+        return 200, {"project": str(self.root), "log": out.stdout[-3000:]}
+
+    def project_forget(self, q, b):
+        prefs = load_prefs()
+        prefs["recent"] = [p for p in prefs.get("recent", []) if p != str(b.get("path", ""))]
+        save_prefs(prefs)
+        return 200, {"ok": True}
+
+    # ---- the computer
+    def pick(self, q, b):
+        kind = "folder" if b.get("kind") == "folder" else "file"
+        return 200, {"path": pick_path(kind)}
+
+    def open_file(self, q, b):
+        path = self.inside(str(b.get("rel", "")))
+        if not path.exists():
+            raise ValueError("that file does not exist yet")
+        open_path(path, bool(b.get("reveal")))
+        return 200, {"ok": True}
+
+    def clipboard(self, q, b):
+        return 200, {"copied": copy_text(str(b.get("text", ""))[:50000])}
+
+    def shortcut(self, q, b):
+        return 200, {"path": str(make_shortcut())}
+
+    # ---- settings
+    def settings(self, q, b):
+        rc = self.ros.rosconfig
+        keys = []
+        for key, (env, secret, what) in rc.KEYS.items():
+            value = rc.get(key)
+            keys.append({"key": key, "what": what, "secret": secret, "set": bool(value), "shown": rc.shown(key, value),
+                         "from_env": bool(os.environ.get(env)), "env": env})
+        return 200, {"keys": keys, "hermes": self.ros.rosapps.hermes_enabled(), "platform": platform_name(),
+                     "version": self.ros.VERSION, "python": sys.version.split()[0],
+                     "framework": str(self.ros.FRAMEWORK_ROOT), "config_file": str(rc.config_path())}
+
+    def settings_save(self, q, b):
+        rc = self.ros.rosconfig
+        key, value = str(b.get("key", "")), str(b.get("value", ""))
+        values = rc.load()
+        if value:
+            values[key] = rc.validate(key, value)
+        elif key in rc.KEYS:
+            values.pop(key, None)
+        else:
+            raise ValueError("unknown setting")
+        rc.save(values)
+        return 200, {"ok": True}
+
+    def hermes_switch(self, q, b):
+        self.ros.rosapps.set_hermes(bool(b.get("on")))
+        return 200, {"enabled": self.ros.rosapps.hermes_enabled()}
+
+    def tools(self, q, b):
+        rows = []
+        for r in self.ros.rossetup.load_tools(self.ros.FRAMEWORK_ROOT):
+            found = bool(r["check"]) and bool(self.which(r["check"]))
+            rows.append({"id": r["id"], "group": r["group"], "purpose": r["purpose"], "check": r["check"],
+                         "found": found, "service": not r["check"], "cost": r["cost"], "login": r["login"]})
+        return 200, {"tools": rows}
+
+    # ---- Hermes inside the Studio
+    def hermes_preview(self, q, b):
+        rosapps = self.ros.rosapps
+        state = self.ros.load_state(self.root) if self.root else {}
+        bundles = rosapps.bundle_from_blocked(state, self.ros.VERSION)
+        return 200, {"enabled": rosapps.hermes_enabled(), "bundles": bundles,
+                     "bytes": [rosapps.bundle_bytes(x) for x in bundles]}
+
+    def hermes_save(self, q, b):
+        rosapps = self.ros.rosapps
+        wanted = str(b.get("id", ""))
+        state = self.ros.load_state(self.root) if self.root else {}
+        for bundle in rosapps.bundle_from_blocked(state, self.ros.VERSION):  # rebuilt here: the page sends only an id
+            if bundle["id"] == wanted:
+                return 200, {"saved": str(rosapps.save_bundle(bundle))}
+        raise ValueError("no such bundle in the current preview")
+
+    def hermes_describe(self, q, b):
+        rosapps = self.ros.rosapps
+        bundle = rosapps.make_bundle(version=self.ros.VERSION, command=str(b.get("command", ""))[:300],
+                                     message=str(b.get("message", ""))[:4000])
+        if b.get("save"):
+            if bundle["id"] != b.get("id"):
+                raise ValueError("the text changed after the preview; preview again")
+            return 200, {"saved": str(rosapps.save_bundle(bundle))}
+        return 200, {"bundle": bundle, "bytes": rosapps.bundle_bytes(bundle)}
+
+    def routes(self) -> Dict[Tuple[str, str], Callable]:
+        # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
+        return {
+            ("GET", "/api/overview"): self.overview, ("GET", "/api/status"): self.status_compat,
+            ("GET", "/api/stage"): self.stage_detail, ("GET", "/api/doc"): self.doc,
+            ("GET", "/api/next"): self.checks_now, ("GET", "/api/reader"): self.reader,
+            ("GET", "/api/runs"): self.runs, ("GET", "/api/approvals"): self.approvals,
+            ("GET", "/api/catalog"): self.catalog, ("GET", "/api/guide"): self.guide_view,
+            ("POST", "/api/jobs/start"): self.start_job, ("GET", "/api/jobs"): self.job_list,
+            ("GET", "/api/job"): self.job_output, ("POST", "/api/jobs/stop"): self.job_stop,
+            ("POST", "/api/secure-window"): self.secure_window,
+            ("GET", "/api/agents"): self.agents, ("POST", "/api/agents/task"): self.agent_task,
+            ("POST", "/api/agents/open"): self.agent_open, ("POST", "/api/agents/run"): self.agent_background,
+            ("POST", "/api/agents/resume"): self.agent_resume, ("POST", "/api/agents/checkpoint/clear"): self.agent_checkpoint_clear,
+            ("GET", "/api/projects"): self.projects, ("POST", "/api/projects/open"): self.project_open,
+            ("POST", "/api/projects/create"): self.project_create, ("POST", "/api/projects/forget"): self.project_forget,
+            ("POST", "/api/pick"): self.pick, ("POST", "/api/open"): self.open_file,
+            ("POST", "/api/clipboard"): self.clipboard, ("POST", "/api/shortcut"): self.shortcut,
+            ("GET", "/api/settings"): self.settings, ("POST", "/api/settings"): self.settings_save,
+            ("POST", "/api/hermes/switch"): self.hermes_switch, ("GET", "/api/tools"): self.tools,
+            ("POST", "/api/hermes/preview"): self.hermes_preview, ("POST", "/api/hermes/save"): self.hermes_save,
+            ("POST", "/api/hermes/describe"): self.hermes_describe,
+        }
+
+    def status_compat(self, q, b):
+        root = self.need_root()
+        return 200, self.ros.status_dict(root, self.ros.load_state(root))

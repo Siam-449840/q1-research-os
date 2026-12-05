@@ -20,6 +20,8 @@ sys.modules["rosctl"] = rosctl
 spec.loader.exec_module(rosctl)
 
 EXAMPLE = ROOT / "examples/agriculture-rice-yield-transfer/PROPOSAL.md"
+# file-hash caches written during tests stay in a throwaway folder, never in the developer's ~/.cache
+os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="ros-test-cache-")
 LEDGER_HEADER = "citekey,doi,url,status,title_similarity,registered_title,registered_year,bib_year,is_retracted,source,checked_at\n"  # v1.1 subset; extra v1.2 columns are optional for gates
 
 
@@ -38,7 +40,8 @@ class ProjectCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         # never read the developer's own ~/.config/q1-research-os or credential env vars
         clean = {k: v for k, v in os.environ.items() if k not in {e for e, _, _ in rosctl.rosconfig.KEYS.values()}}
-        self.env = mock.patch.dict(os.environ, {**clean, "XDG_CONFIG_HOME": str(Path(self.tmp.name) / "config")}, clear=True)
+        self.env = mock.patch.dict(os.environ, {**clean, "XDG_CONFIG_HOME": str(Path(self.tmp.name) / "config"),
+                                                 "XDG_CACHE_HOME": str(Path(self.tmp.name) / "cache")}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
         self.old_cwd = os.getcwd()

@@ -1,0 +1,35 @@
+{
+  "title": "Study overview",
+  "lanes": [
+    {
+      "label": "Inputs",
+      "items": [
+        "<short label>"
+      ]
+    },
+    {
+      "label": "Design and controls",
+      "items": [
+        "<short label>"
+      ]
+    },
+    {
+      "label": "Analysis",
+      "items": [
+        "<short label>"
+      ]
+    },
+    {
+      "label": "Verification",
+      "items": [
+        "<short label>"
+      ]
+    },
+    {
+      "label": "Outputs",
+      "items": [
+        "<short label>"
+      ]
+    }
+  ]
+}

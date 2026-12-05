@@ -1,0 +1,783 @@
+{
+ "schema": 1,
+ "stages": {
+  "intake": {
+   "en": {
+    "title": "Proposal intake",
+    "plain": "Write down what you want to study, in your own words, so the AI assistant works in the right direction.",
+    "you": [
+     "Choose the track: A if you have only an idea, B if you already have a written proposal.",
+     "Fill in the brief (Track A) or import your proposal file (Track B).",
+     "Answer the AI's questions about topic, data, setting and target journal."
+    ],
+    "ai": [
+     "Interviews you in short rounds and helps you fill the brief.",
+     "Checks that the proposal is specific enough (the proposal lint)."
+    ],
+    "done": "The intake check passes: the brief or proposal names a question, data, setting and a journal idea.",
+    "skip": "A vague brief sends weeks of AI work in the wrong direction. This is the most common cause of a weak paper.",
+    "files": [
+     "PROPOSAL.md",
+     "proposal/BRIEF.md"
+    ],
+    "judge": [
+     "Whether the question is really the one you want to answer."
+    ]
+   },
+   "bn": {
+    "title": "প্রস্তাব গ্রহণ",
+    "plain": "আপনি কী নিয়ে গবেষণা করতে চান, তা নিজের ভাষায় লিখে রাখুন, যাতে AI সহকারী সঠিক দিকে কাজ করে।",
+    "you": [
+     "Track বেছে নিন: শুধু একটা আইডিয়া থাকলে A, লেখা প্রস্তাব থাকলে B।",
+     "Brief পূরণ করুন (Track A) অথবা আপনার প্রস্তাবের ফাইল আনুন (Track B)।",
+     "বিষয়, ডেটা, প্রেক্ষাপট আর লক্ষ্য জার্নাল নিয়ে AI-এর প্রশ্নের উত্তর দিন।"
+    ],
+    "ai": [
+     "ছোট ছোট ধাপে আপনার সাক্ষাৎকার নেয় আর brief পূরণে সাহায্য করে।",
+     "প্রস্তাবটি যথেষ্ট নির্দিষ্ট কি না যাচাই করে (proposal lint)।"
+    ],
+    "done": "Intake check পাস করে: brief বা প্রস্তাবে প্রশ্ন, ডেটা, প্রেক্ষাপট আর জার্নালের নাম আছে।",
+    "skip": "অস্পষ্ট brief হলে AI সপ্তাহের পর সপ্তাহ ভুল দিকে কাজ করে। দুর্বল পেপারের সবচেয়ে বড় কারণ এটাই।",
+    "files": [
+     "PROPOSAL.md",
+     "proposal/BRIEF.md"
+    ],
+    "judge": [
+     "প্রশ্নটি সত্যিই আপনি যেটির উত্তর চান কি না।"
+    ]
+   }
+  },
+  "understanding": {
+   "en": {
+    "title": "Understand the field",
+    "plain": "Before designing the study, you learn the key ideas of the field and an independent examiner checks that you can explain them.",
+    "you": [
+     "Read what the AI teaches you, with its sources.",
+     "Write UNDERSTANDING.md in your own words.",
+     "Approve the stage yourself when you are confident."
+    ],
+    "ai": [
+     "Lists the 10 to 20 concepts the study depends on and finds a verified source for each.",
+     "Teaches each concept with an example and a common mistake.",
+     "Runs an independent examiner that tests your understanding."
+    ],
+    "done": "The examiner's pre-review passes and you approve the stage.",
+    "skip": "A study designed without understanding the field is the kind reviewers take apart, however clean the code is.",
+    "files": [
+     "understanding/UNDERSTANDING.md",
+     "review/PRE_REVIEW_understanding.md"
+    ],
+    "judge": [
+     "Whether you can explain the field's core ideas yourself; you approve this stage."
+    ]
+   },
+   "bn": {
+    "title": "বিষয়টি বোঝা",
+    "plain": "গবেষণার নকশা করার আগে আপনি বিষয়ের মূল ধারণাগুলো শিখবেন। আপনি সেগুলো ব্যাখ্যা করতে পারেন কি না, তা একজন স্বাধীন পরীক্ষক যাচাই করবেন।",
+    "you": [
+     "AI যা শেখায়, তার উৎসসহ পড়ুন।",
+     "UNDERSTANDING.md নিজের ভাষায় লিখুন।",
+     "নিশ্চিত হলে ধাপটি নিজে অনুমোদন করুন।"
+    ],
+    "ai": [
+     "গবেষণাটি যে ১০ থেকে ২০টি ধারণার ওপর নির্ভর করে তার তালিকা করে, প্রতিটির যাচাই করা উৎস খোঁজে।",
+     "প্রতিটি ধারণা একটি উদাহরণ আর একটি সাধারণ ভুলসহ শেখায়।",
+     "একজন স্বাধীন পরীক্ষক দিয়ে আপনার বোঝাপড়া যাচাই করায়।"
+    ],
+    "done": "পরীক্ষকের pre-review পাস করে আর আপনি ধাপটি অনুমোদন করেন।",
+    "skip": "বিষয় না বুঝে নকশা করা গবেষণা রিভিউয়াররা সহজেই নাকচ করেন, কোড যত পরিষ্কারই হোক।",
+    "files": [
+     "understanding/UNDERSTANDING.md",
+     "review/PRE_REVIEW_understanding.md"
+    ],
+    "judge": [
+     "ক্ষেত্রের মূল ধারণাগুলো নিজে ব্যাখ্যা করতে পারেন কি না; এই ধাপ আপনি অনুমোদন করেন।"
+    ]
+   }
+  },
+  "literature": {
+   "en": {
+    "title": "Literature and novelty",
+    "plain": "Search the published work systematically, find the closest papers, and prove with evidence what is new in your study.",
+    "you": [
+     "Check the search plan and the closest-work list.",
+     "Read the novelty verdict and decide whether the project should continue.",
+     "Approve the stage yourself."
+    ],
+    "ai": [
+     "Writes the search plan before searching, then searches several databases and logs every search.",
+     "Adds each reference by DOI so it is verified against a registry.",
+     "Writes the novelty verdict and a hostile-reviewer gap hunt."
+    ],
+    "done": "Searches are logged, every reference is verified, the novelty verdict is written, and you approve.",
+    "skip": "A reviewer names a paper you missed, or the 'gap' turns out to be already filled. Either one ends the submission.",
+    "files": [
+     "literature/SEARCH_PROTOCOL.md",
+     "literature/CLOSEST_WORK.csv",
+     "literature/NOVELTY_VERDICT.md"
+    ],
+    "judge": [
+     "Whether the gap is real and the closest works are read fairly; you approve this stage."
+    ]
+   },
+   "bn": {
+    "title": "সাহিত্য পর্যালোচনা ও নতুনত্ব",
+    "plain": "প্রকাশিত কাজ নিয়মমাফিক খুঁজুন, সবচেয়ে কাছের পেপারগুলো বের করুন, আর আপনার গবেষণায় নতুন কী আছে তা প্রমাণসহ দেখান।",
+    "you": [
+     "সার্চের পরিকল্পনা আর সবচেয়ে কাছের কাজের তালিকা দেখুন।",
+     "নতুনত্বের রায় পড়ে ঠিক করুন প্রজেক্টটি চলবে কি না।",
+     "ধাপটি নিজে অনুমোদন করুন।"
+    ],
+    "ai": [
+     "সার্চের আগে পরিকল্পনা লেখে, তারপর কয়েকটি ডেটাবেসে খোঁজে আর প্রতিটি সার্চ লগ করে।",
+     "প্রতিটি reference DOI দিয়ে যোগ করে, যাতে registry থেকে যাচাই হয়।",
+     "নতুনত্বের রায় আর একজন কঠোর রিভিউয়ারের চোখে ফাঁক খোঁজার নোট লেখে।"
+    ],
+    "done": "সব সার্চ লগ করা, প্রতিটি reference যাচাই করা, নতুনত্বের রায় লেখা, আর আপনি অনুমোদন করেছেন।",
+    "skip": "রিভিউয়ার এমন একটি পেপারের নাম বলবেন যা আপনি বাদ দিয়েছেন, অথবা দেখা যাবে 'ফাঁক'টি আগেই পূরণ হয়ে গেছে। দুটোর যেকোনোটিতে submission শেষ।",
+    "files": [
+     "literature/SEARCH_PROTOCOL.md",
+     "literature/CLOSEST_WORK.csv",
+     "literature/NOVELTY_VERDICT.md"
+    ],
+    "judge": [
+     "gap সত্যি কি না আর সবচেয়ে কাছের কাজগুলো ন্যায্যভাবে পড়া হয়েছে কি না; এই ধাপ আপনি অনুমোদন করেন।"
+    ]
+   }
+  },
+  "protocol": {
+   "en": {
+    "title": "Protocol and freeze",
+    "plain": "Fix the analysis plan before seeing any results. Once you approve, the plan is frozen and every later change is recorded as a deviation.",
+    "you": [
+     "Approve the proposal first (Track B: after the independent review).",
+     "Read the protocol: hypotheses, decision rules, data, and analysis.",
+     "Approve the protocol. This freezes it."
+    ],
+    "ai": [
+     "Drafts the protocol from your proposal and the literature verdict.",
+     "Writes a decision rule and the smallest meaningful effect for every hypothesis.",
+     "Runs the pre-review and the gap hunt."
+    ],
+    "done": "The protocol check passes and you approve it. From now on changes go only under 'Deviations'.",
+    "skip": "Without a frozen plan, reviewers can say the results were chosen after the fact. Trust in the findings is lost.",
+    "files": [
+     "protocol/PROTOCOL.md",
+     "review/PRE_REVIEW_protocol.md",
+     "PROPOSAL.md"
+    ],
+    "judge": [
+     "The design, hypotheses and tests before any confirmatory result exists; you approve and freeze it."
+    ]
+   },
+   "bn": {
+    "title": "প্রটোকল ও ফ্রিজ",
+    "plain": "কোনো ফল দেখার আগেই বিশ্লেষণের পরিকল্পনা ঠিক করুন। আপনি অনুমোদন করলে পরিকল্পনা ফ্রিজ হয়ে যায়, পরের প্রতিটি পরিবর্তন 'deviation' হিসেবে লেখা থাকে।",
+    "you": [
+     "আগে প্রস্তাব অনুমোদন করুন (Track B: স্বাধীন রিভিউয়ের পরে)।",
+     "প্রটোকল পড়ুন: hypothesis, সিদ্ধান্তের নিয়ম, ডেটা আর বিশ্লেষণ।",
+     "প্রটোকল অনুমোদন করুন। এতে এটি ফ্রিজ হয়ে যাবে।"
+    ],
+    "ai": [
+     "আপনার প্রস্তাব আর সাহিত্যের রায় থেকে প্রটোকলের খসড়া লেখে।",
+     "প্রতিটি hypothesis-এর জন্য সিদ্ধান্তের নিয়ম আর অর্থবহ ন্যূনতম প্রভাব লেখে।",
+     "Pre-review আর ফাঁক খোঁজা চালায়।"
+    ],
+    "done": "প্রটোকল check পাস করে আর আপনি অনুমোদন করেন। এরপর পরিবর্তন শুধু 'Deviations' অংশে।",
+    "skip": "ফ্রিজ করা পরিকল্পনা না থাকলে রিভিউয়ার বলতে পারেন ফল দেখে পরে বিশ্লেষণ বাছা হয়েছে। ফলাফলের ওপর আস্থা চলে যায়।",
+    "files": [
+     "protocol/PROTOCOL.md",
+     "review/PRE_REVIEW_protocol.md",
+     "PROPOSAL.md"
+    ],
+    "judge": [
+     "কোনো নিশ্চিতকরণ ফলাফলের আগেই design, hypothesis আর test; আপনি অনুমোদন করে freeze করেন।"
+    ]
+   }
+  },
+  "data": {
+   "en": {
+    "title": "Data and provenance",
+    "plain": "Get every dataset legally, record where it came from, and lock it with a fingerprint (hash) so nobody can change it silently.",
+    "you": [
+     "Add your own or restricted data with the 'Add my data' form.",
+     "Fill in the ethics statement.",
+     "Confirm the licence of each dataset."
+    ],
+    "ai": [
+     "Finds and downloads open datasets named in the protocol.",
+     "Writes the data card and the collection notes.",
+     "Records the fingerprint of every file in the provenance ledger."
+    ],
+    "done": "Every raw file is listed with its source, licence and hash, and the ethics statement is complete.",
+    "skip": "Nobody, including you, can prove the results came from the data you describe. Journals increasingly reject such papers.",
+    "files": [
+     "data/DATA_CARD.md",
+     "data/ETHICS.md",
+     "ledgers/DATA_PROVENANCE.csv"
+    ],
+    "judge": [
+     "Whether you may use the data (licence, ethics, consent) and whether it is the right data."
+    ]
+   },
+   "bn": {
+    "title": "ডেটা ও উৎসের প্রমাণ",
+    "plain": "প্রতিটি ডেটাসেট বৈধভাবে সংগ্রহ করুন, কোথা থেকে এসেছে লিখে রাখুন, আর একটি fingerprint (hash) দিয়ে লক করুন যাতে কেউ চুপচাপ বদলাতে না পারে।",
+    "you": [
+     "নিজের বা সীমিত-ব্যবহারের ডেটা 'Add my data' ফর্ম দিয়ে যোগ করুন।",
+     "Ethics statement পূরণ করুন।",
+     "প্রতিটি ডেটাসেটের লাইসেন্স নিশ্চিত করুন।"
+    ],
+    "ai": [
+     "প্রটোকলে লেখা ওপেন ডেটাসেট খুঁজে ডাউনলোড করে।",
+     "Data card আর সংগ্রহের নোট লেখে।",
+     "প্রতিটি ফাইলের fingerprint provenance ledger-এ লেখে।"
+    ],
+    "done": "প্রতিটি কাঁচা ফাইলের উৎস, লাইসেন্স আর hash লেখা আছে, ethics statement সম্পূর্ণ।",
+    "skip": "ফলাফল যে আপনার বর্ণিত ডেটা থেকেই এসেছে, তা কেউ (আপনিও) প্রমাণ করতে পারবেন না। জার্নালগুলো এখন এমন পেপার বেশি ফেরত দেয়।",
+    "files": [
+     "data/DATA_CARD.md",
+     "data/ETHICS.md",
+     "ledgers/DATA_PROVENANCE.csv"
+    ],
+    "judge": [
+     "ডেটা ব্যবহারের অধিকার আছে কি না (licence, ethics, সম্মতি) আর ডেটাটি সঠিক কি না।"
+    ]
+   }
+  },
+  "analysis": {
+   "en": {
+    "title": "Analysis",
+    "plain": "Run the frozen plan as tested code. Every run is logged, so every result can be traced to the exact command that made it.",
+    "you": [
+     "Watch the runs in Activity.",
+     "Decide what to do with failed runs (keep them as evidence or rerun).",
+     "Read the gap hunt for the analysis."
+    ],
+    "ai": [
+     "Writes the analysis scripts with tests.",
+     "Runs each script through the logged runner.",
+     "Fixes failures and never guesses a missing result."
+    ],
+    "done": "Every result file comes from a logged run, the tests pass, and the gap hunt is written.",
+    "skip": "Numbers in the paper cannot be traced back to code, so a reproducibility check by a reviewer fails.",
+    "files": [
+     "analysis/",
+     "results/",
+     "ledgers/RUN_LOG.csv"
+    ],
+    "judge": [
+     "Whether a failed run is kept as evidence; whether the results make sense in your field."
+    ]
+   },
+   "bn": {
+    "title": "বিশ্লেষণ",
+    "plain": "ফ্রিজ করা পরিকল্পনা পরীক্ষিত কোড হিসেবে চালান। প্রতিটি রান লগ হয়, তাই প্রতিটি ফলাফল ঠিক কোন command থেকে এসেছে তা খুঁজে পাওয়া যায়।",
+    "you": [
+     "Activity পাতায় রানগুলো দেখুন।",
+     "ব্যর্থ রান নিয়ে সিদ্ধান্ত নিন (প্রমাণ হিসেবে রাখবেন, নাকি আবার চালাবেন)।",
+     "বিশ্লেষণের ফাঁক খোঁজার নোট পড়ুন।"
+    ],
+    "ai": [
+     "Test সহ বিশ্লেষণের script লেখে।",
+     "প্রতিটি script লগ-করা runner দিয়ে চালায়।",
+     "ব্যর্থতা ঠিক করে, কোনো হারানো ফল কখনো অনুমান করে না।"
+    ],
+    "done": "প্রতিটি ফলাফল ফাইল লগ-করা রান থেকে এসেছে, test পাস করছে, আর ফাঁক খোঁজার নোট লেখা হয়েছে।",
+    "skip": "পেপারের সংখ্যা কোড পর্যন্ত খুঁজে পাওয়া যায় না, তাই রিভিউয়ারের পুনরুৎপাদন-পরীক্ষা ব্যর্থ হয়।",
+    "files": [
+     "analysis/",
+     "results/",
+     "ledgers/RUN_LOG.csv"
+    ],
+    "judge": [
+     "ব্যর্থ রান প্রমাণ হিসেবে রাখা হবে কি না; ফলাফল আপনার ক্ষেত্রে অর্থবহ কি না।"
+    ]
+   }
+  },
+  "recompute": {
+   "en": {
+    "title": "Independent re-computation",
+    "plain": "Every headline number is computed a second time by an independent route. If the two disagree, the paper is not ready.",
+    "you": [
+     "Make sure the second computation was done in a fresh AI session that never saw the first code.",
+     "Look at any disagreement yourself."
+    ],
+    "ai": [
+     "A new session rewrites the key statistics from the protocol and the data only.",
+     "Compares the two results and records them in the audit ledger."
+    ],
+    "done": "Every confirmatory statistic matches within its tolerance in the re-computation audit.",
+    "skip": "A silent bug survives into the paper. Retractions often start this way.",
+    "files": [
+     "ledgers/RECOMPUTATION_AUDIT.csv"
+    ],
+    "judge": [
+     "Whether a mismatch between the two computations is explained or is an error."
+    ]
+   },
+   "bn": {
+    "title": "স্বাধীন পুনঃগণনা",
+    "plain": "প্রতিটি মূল সংখ্যা একটি স্বাধীন পথে দ্বিতীয়বার হিসাব করা হয়। দুটো না মিললে পেপার তৈরি নয়।",
+    "you": [
+     "নিশ্চিত হোন যে দ্বিতীয় হিসাবটি এমন একটি নতুন AI সেশনে হয়েছে যা আগের কোড দেখেনি।",
+     "কোনো অমিল থাকলে নিজে দেখুন।"
+    ],
+    "ai": [
+     "নতুন একটি সেশন শুধু প্রটোকল আর ডেটা থেকে মূল পরিসংখ্যানগুলো আবার লেখে।",
+     "দুটো ফল তুলনা করে audit ledger-এ লেখে।"
+    ],
+    "done": "Re-computation audit-এ প্রতিটি নিশ্চিতকরণ পরিসংখ্যান সহনসীমার মধ্যে মেলে।",
+    "skip": "একটি নীরব bug পেপারে থেকে যায়। অনেক retraction এভাবেই শুরু হয়।",
+    "files": [
+     "ledgers/RECOMPUTATION_AUDIT.csv"
+    ],
+    "judge": [
+     "দুই হিসাবের অমিলের ব্যাখ্যা আছে, নাকি এটি ভুল।"
+    ]
+   }
+  },
+  "figures": {
+   "en": {
+    "title": "Figures and tables",
+    "plain": "Each figure is drawn by a script from the results, at the journal's print size, with one clear message.",
+    "you": [
+     "Look at every figure: can a reader get the message in ten seconds?",
+     "Check that no internal codes appear inside a figure."
+    ],
+    "ai": [
+     "Writes one script per figure reading only from results.",
+     "Draws at the journal's figure width and font size.",
+     "Registers each figure in the figure manifest."
+    ],
+    "done": "Every figure is registered, has the right size and fonts, and contains no internal codes or workflow words.",
+    "skip": "Editors desk-reject unreadable figures, and figures that cannot be regenerated break reproducibility.",
+    "files": [
+     "manuscript/figures/",
+     "ledgers/FIGURE_MANIFEST.csv"
+    ],
+    "judge": [
+     "Whether each figure says one clear thing to a reader of your field."
+    ]
+   },
+   "bn": {
+    "title": "চিত্র ও সারণি",
+    "plain": "প্রতিটি চিত্র ফলাফল থেকে একটি script দিয়ে, জার্নালের ছাপার মাপে, একটি পরিষ্কার বার্তাসহ আঁকা হয়।",
+    "you": [
+     "প্রতিটি চিত্র দেখুন: পাঠক কি দশ সেকেন্ডে বার্তাটা বুঝবেন?",
+     "চিত্রের ভেতরে কোনো অভ্যন্তরীণ কোড নেই কি না দেখুন।"
+    ],
+    "ai": [
+     "প্রতিটি চিত্রের জন্য একটি script লেখে, যা শুধু results থেকে পড়ে।",
+     "জার্নালের চিত্রের প্রস্থ আর ফন্টের মাপে আঁকে।",
+     "প্রতিটি চিত্র figure manifest-এ নথিভুক্ত করে।"
+    ],
+    "done": "প্রতিটি চিত্র নথিভুক্ত, মাপ আর ফন্ট ঠিক, আর ভেতরে কোনো অভ্যন্তরীণ কোড বা কাজের শব্দ নেই।",
+    "skip": "পড়া যায় না এমন চিত্র দেখে সম্পাদক সরাসরি ফেরত দেন, আর আবার তৈরি করা যায় না এমন চিত্রে পুনরুৎপাদন ভেঙে যায়।",
+    "files": [
+     "manuscript/figures/",
+     "ledgers/FIGURE_MANIFEST.csv"
+    ],
+    "judge": [
+     "প্রতিটি figure আপনার ক্ষেত্রের পাঠককে একটি পরিষ্কার কথা বলে কি না।"
+    ]
+   }
+  },
+  "manuscript": {
+   "en": {
+    "title": "Manuscript",
+    "plain": "Write the paper so that every number has a source, every citation is verified, and a reader can follow it without knowing your workflow.",
+    "you": [
+     "Read the draft as a reader would. Is it clear and short enough?",
+     "Check the Reader checks page: internal codes, long paragraphs, workflow words.",
+     "Fill in the parts only you can write (authors, funding, statements)."
+    ],
+    "ai": [
+     "Writes Methods, Results, Discussion, Introduction, Conclusion, Abstract, in that order.",
+     "Binds every number to a results file and every claim to a source.",
+     "Follows the target journal's requirements."
+    ],
+    "done": "The manuscript check passes: numbers provenanced, citations verified, journal limits met, reader checks clean.",
+    "skip": "Unsupported numbers, unverifiable citations or unreadable text are the fastest route to rejection.",
+    "files": [
+     "manuscript/manuscript.md",
+     "ledgers/NUMBER_PROVENANCE.csv",
+     "submission/JOURNAL_PROFILE.md"
+    ],
+    "judge": [
+     "Interpretation, emphasis and voice: rewrite every section in your own words."
+    ]
+   },
+   "bn": {
+    "title": "পাণ্ডুলিপি",
+    "plain": "এমনভাবে পেপার লিখুন যাতে প্রতিটি সংখ্যার উৎস থাকে, প্রতিটি citation যাচাই করা হয়, আর পাঠক আপনার কাজের পদ্ধতি না জেনেও বুঝতে পারেন।",
+    "you": [
+     "পাঠকের চোখে খসড়াটি পড়ুন। এটি কি পরিষ্কার আর যথেষ্ট সংক্ষিপ্ত?",
+     "Reader checks পাতা দেখুন: অভ্যন্তরীণ কোড, লম্বা অনুচ্ছেদ, কাজের শব্দ।",
+     "যে অংশগুলো শুধু আপনিই লিখতে পারেন (লেখক, অর্থায়ন, বিবৃতি) সেগুলো পূরণ করুন।"
+    ],
+    "ai": [
+     "Methods, Results, Discussion, Introduction, Conclusion, Abstract এই ক্রমে লেখে।",
+     "প্রতিটি সংখ্যা একটি results ফাইলের সাথে আর প্রতিটি দাবি একটি উৎসের সাথে বাঁধে।",
+     "লক্ষ্য জার্নালের নিয়ম মেনে চলে।"
+    ],
+    "done": "Manuscript check পাস করে: সংখ্যার উৎস আছে, citation যাচাই করা, জার্নালের সীমা মানা, reader checks পরিষ্কার।",
+    "skip": "উৎসহীন সংখ্যা, যাচাই-অযোগ্য citation বা দুর্বোধ্য লেখা প্রত্যাখ্যানের সবচেয়ে দ্রুত পথ।",
+    "files": [
+     "manuscript/manuscript.md",
+     "ledgers/NUMBER_PROVENANCE.csv",
+     "submission/JOURNAL_PROFILE.md"
+    ],
+    "judge": [
+     "ব্যাখ্যা, গুরুত্ব আর লেখার ভঙ্গি: প্রতিটি অংশ নিজের ভাষায় আবার লিখুন।"
+    ]
+   }
+  },
+  "review": {
+   "en": {
+    "title": "Independent review",
+    "plain": "Fresh, independent AI reviewers try hard to reject the paper. Every serious issue is fixed before submission.",
+    "you": [
+     "Read the reviews and the issue list.",
+     "Spot-check a few numbers and citations yourself when you approve.",
+     "Approve the stage."
+    ],
+    "ai": [
+     "Runs a panel that never wrote the paper: methods expert, domain expert, editor, reproducibility auditor.",
+     "Records every issue and fixes the major ones.",
+     "Scores the paper on the Q1 rubric."
+    ],
+    "done": "No open major issue, the scorecard meets the threshold, and you approve after the spot-checks.",
+    "skip": "The real reviewers find the problems instead. A rejection costs months.",
+    "files": [
+     "review/ISSUES.csv",
+     "review/Q1_SCORECARD.csv"
+    ],
+    "judge": [
+     "Which reviewer points to accept or answer; you approve this stage."
+    ]
+   },
+   "bn": {
+    "title": "কঠোর পর্যালোচনা",
+    "plain": "নতুন, স্বাধীন AI রিভিউয়াররা পেপারটি নাকচ করার জোর চেষ্টা করেন। submission-এর আগে প্রতিটি গুরুতর সমস্যা ঠিক করা হয়।",
+    "you": [
+     "রিভিউ আর সমস্যার তালিকা পড়ুন।",
+     "অনুমোদনের সময় কয়েকটি সংখ্যা আর citation নিজে মিলিয়ে দেখুন।",
+     "ধাপটি অনুমোদন করুন।"
+    ],
+    "ai": [
+     "এমন একটি প্যানেল চালায় যারা পেপারটি লেখেনি: পদ্ধতি বিশেষজ্ঞ, বিষয় বিশেষজ্ঞ, সম্পাদক, পুনরুৎপাদন পরীক্ষক।",
+     "প্রতিটি সমস্যা লিখে রাখে আর বড়গুলো ঠিক করে।",
+     "Q1 rubric অনুযায়ী পেপারের নম্বর দেয়।"
+    ],
+    "done": "কোনো বড় সমস্যা খোলা নেই, scorecard সীমা পেরিয়েছে, আর মিলিয়ে দেখার পরে আপনি অনুমোদন করেছেন।",
+    "skip": "আসল রিভিউয়াররাই সমস্যাগুলো খুঁজে পাবেন। একটি প্রত্যাখ্যানে কয়েক মাস নষ্ট হয়।",
+    "files": [
+     "review/ISSUES.csv",
+     "review/Q1_SCORECARD.csv"
+    ],
+    "judge": [
+     "রিভিউয়ারের কোন কথা মানবেন বা উত্তর দেবেন; এই ধাপ আপনি অনুমোদন করেন।"
+    ]
+   }
+  },
+  "submission": {
+   "en": {
+    "title": "Submission package",
+    "plain": "The AI prepares the Word file, cover letter and checklists. You check them and submit to the journal yourself.",
+    "you": [
+     "Verify the journal's quartile and policies yourself.",
+     "Fill in the cover letter and title page fields marked for you.",
+     "Look at every page of the rendered PDF.",
+     "Approve, then submit on the journal's website yourself."
+    ],
+    "ai": [
+     "Builds the Word file in the journal's style.",
+     "Renders it to PDF and checks every page against the journal's rules.",
+     "Prepares the cover letter, highlights and reporting checklist."
+    ],
+    "done": "The package check passes and you approve. Submitting is always your own action: the OS never submits.",
+    "skip": "Formatting errors and missing statements cause desk rejection or a return before review.",
+    "files": [
+     "submission/COVER_LETTER.md",
+     "submission/TITLE_PAGE.md",
+     "submission/out/"
+    ],
+    "judge": [
+     "Final reading, similarity check, the journal portal and pressing Submit: only you do these."
+    ]
+   },
+   "bn": {
+    "title": "জমা দেওয়ার প্যাকেজ",
+    "plain": "AI Word ফাইল, cover letter আর checklist তৈরি করে। আপনি সেগুলো দেখে নিজে জার্নালে জমা দেন।",
+    "you": [
+     "জার্নালের quartile আর নীতিমালা নিজে যাচাই করুন।",
+     "Cover letter আর title page-এ আপনার জন্য চিহ্নিত ঘরগুলো পূরণ করুন।",
+     "তৈরি PDF-এর প্রতিটি পাতা দেখুন।",
+     "অনুমোদন করুন, তারপর জার্নালের ওয়েবসাইটে নিজে জমা দিন।"
+    ],
+    "ai": [
+     "জার্নালের স্টাইলে Word ফাইল তৈরি করে।",
+     "PDF বানিয়ে প্রতিটি পাতা জার্নালের নিয়মের সাথে মেলায়।",
+     "Cover letter, highlights আর reporting checklist তৈরি করে।"
+    ],
+    "done": "প্যাকেজ check পাস করে আর আপনি অনুমোদন করেন। জমা দেওয়া সবসময় আপনার নিজের কাজ: OS কখনো জমা দেয় না।",
+    "skip": "ফরম্যাটের ভুল আর অনুপস্থিত বিবৃতির কারণে রিভিউয়ের আগেই পেপার ফেরত আসে।",
+    "files": [
+     "submission/COVER_LETTER.md",
+     "submission/TITLE_PAGE.md",
+     "submission/out/"
+    ],
+    "judge": [
+     "শেষ পাঠ, similarity check, journal portal আর Submit চাপা: এগুলো শুধু আপনি করেন।"
+    ]
+   }
+  },
+  "revision": {
+   "en": {
+    "title": "Revision",
+    "plain": "When the decision letter arrives, every reviewer comment gets a point-by-point response and a traceable change.",
+    "you": [
+     "Paste the decision letter into review/DECISION_LETTER.md.",
+     "Decide on each response: agree, partly agree, or respectfully disagree."
+    ],
+    "ai": [
+     "Splits the letter into single comments.",
+     "Drafts a response and the exact change for each one.",
+     "Re-runs the checks for every stage the changes touch."
+    ],
+    "done": "Every comment has a response and a located change, and the affected checks pass again.",
+    "skip": "A missed comment is the most common reason a revision is rejected.",
+    "files": [
+     "review/DECISION_LETTER.md",
+     "review/RESPONSE_TO_REVIEWERS.md"
+    ],
+    "judge": [
+     "How to answer each reviewer comment; whether to re-run an analysis."
+    ]
+   },
+   "bn": {
+    "title": "সংশোধন",
+    "plain": "সিদ্ধান্তের চিঠি এলে রিভিউয়ারের প্রতিটি মন্তব্যের পয়েন্ট ধরে উত্তর আর খুঁজে পাওয়া যায় এমন পরিবর্তন করা হয়।",
+    "you": [
+     "সিদ্ধান্তের চিঠি review/DECISION_LETTER.md-এ পেস্ট করুন।",
+     "প্রতিটি উত্তরে সিদ্ধান্ত নিন: একমত, আংশিক একমত, নাকি বিনয়ের সাথে দ্বিমত।"
+    ],
+    "ai": [
+     "চিঠিটি আলাদা আলাদা মন্তব্যে ভাগ করে।",
+     "প্রতিটির উত্তর আর ঠিক কোন পরিবর্তন হবে তার খসড়া লেখে।",
+     "পরিবর্তনে প্রভাবিত প্রতিটি ধাপের check আবার চালায়।"
+    ],
+    "done": "প্রতিটি মন্তব্যের উত্তর আর চিহ্নিত পরিবর্তন আছে, প্রভাবিত check আবার পাস করে।",
+    "skip": "একটি মন্তব্য বাদ পড়লেই সংশোধিত পেপার সাধারণত প্রত্যাখ্যাত হয়।",
+    "files": [
+     "review/DECISION_LETTER.md",
+     "review/RESPONSE_TO_REVIEWERS.md"
+    ],
+    "judge": [
+     "প্রতিটি রিভিউয়ার মন্তব্যের উত্তর কীভাবে দেবেন; কোনো বিশ্লেষণ আবার চালাবেন কি না।"
+    ]
+   }
+  }
+ },
+ "glossary": {
+  "en": [
+   [
+    "Stage",
+    "One of the 12 steps from idea to revision. They run in order."
+   ],
+   [
+    "Check (gate)",
+    "An automatic test of a stage's files. When it passes, the next stage opens."
+   ],
+   [
+    "Blocker",
+    "A problem that stops a check from passing. Each one says what to fix."
+   ],
+   [
+    "Warning",
+    "Something to look at. It does not stop the check."
+   ],
+   [
+    "Approval",
+    "Your personal decision that a stage is right. Six stages need it. Only you can give it, in a secure window."
+   ],
+   [
+    "Frozen protocol",
+    "The analysis plan after your approval. Later changes are written under 'Deviations'."
+   ],
+   [
+    "Provenance",
+    "The record of where a number or file came from: which script, which data, which run."
+   ],
+   [
+    "Hash (fingerprint)",
+    "A short code computed from a file. If one byte changes, the code changes."
+   ],
+   [
+    "Ledger",
+    "A log file in ledgers/ written only by the OS, never by hand."
+   ],
+   [
+    "Logged run",
+    "A script started through the OS, so its command, time and outputs are recorded."
+   ],
+   [
+    "Stale",
+    "A stage that passed before, but whose files changed later. Check it again."
+   ],
+   [
+    "AI assistant",
+    "Antigravity, Claude Code, Codex or OpenCode working in your project folder by its rules."
+   ]
+  ],
+  "bn": [
+   [
+    "ধাপ (Stage)",
+    "আইডিয়া থেকে সংশোধন পর্যন্ত ১২টি ধাপের একটি। এগুলো ক্রমানুসারে চলে।"
+   ],
+   [
+    "Check (gate)",
+    "একটি ধাপের ফাইলের স্বয়ংক্রিয় পরীক্ষা। পাস করলে পরের ধাপ খোলে।"
+   ],
+   [
+    "বাধা (Blocker)",
+    "যে সমস্যার জন্য check পাস করছে না। প্রতিটিতে লেখা থাকে কী ঠিক করতে হবে।"
+   ],
+   [
+    "সতর্কতা (Warning)",
+    "দেখে নেওয়ার মতো বিষয়। এটি check আটকায় না।"
+   ],
+   [
+    "অনুমোদন (Approval)",
+    "একটি ধাপ ঠিক আছে বলে আপনার নিজের সিদ্ধান্ত। ছয়টি ধাপে লাগে। শুধু আপনিই দিতে পারেন, একটি নিরাপদ উইন্ডোতে।"
+   ],
+   [
+    "ফ্রিজ করা প্রটোকল",
+    "আপনার অনুমোদনের পরের বিশ্লেষণ পরিকল্পনা। পরের পরিবর্তন 'Deviations'-এ লেখা হয়।"
+   ],
+   [
+    "উৎসের প্রমাণ (Provenance)",
+    "একটি সংখ্যা বা ফাইল কোথা থেকে এসেছে তার রেকর্ড: কোন script, কোন ডেটা, কোন রান।"
+   ],
+   [
+    "Hash (fingerprint)",
+    "একটি ফাইল থেকে হিসাব করা ছোট কোড। এক বাইট বদলালেও কোড বদলে যায়।"
+   ],
+   [
+    "Ledger",
+    "ledgers/ ফোল্ডারের লগ ফাইল, যা শুধু OS লেখে, কখনো হাতে নয়।"
+   ],
+   [
+    "লগ-করা রান",
+    "OS-এর মাধ্যমে চালানো script, তাই এর command, সময় আর output রেকর্ড থাকে।"
+   ],
+   [
+    "Stale (পুরোনো)",
+    "যে ধাপ আগে পাস করেছিল কিন্তু পরে ফাইল বদলেছে। আবার check করুন।"
+   ],
+   [
+    "AI সহকারী",
+    "Antigravity, Claude Code, Codex বা OpenCode, যা নিয়ম মেনে আপনার প্রজেক্ট ফোল্ডারে কাজ করে।"
+   ]
+  ]
+ },
+ "faq": {
+  "en": [
+   [
+    "What should I do right now?",
+    "Open Home. The big card always shows the one next step, who does it (you or the AI assistant), and the button for it."
+   ],
+   [
+    "Do I need a terminal?",
+    "No. Checks, tools and runs start from buttons. Approvals open a small secure window where you type one confirmation sentence: that window is what proves a human approved."
+   ],
+   [
+    "Why can't the app approve with one click?",
+    "An AI assistant can click buttons on a web page. Typing the sentence in a separate secure window keeps approvals truly yours."
+   ],
+   [
+    "How do I connect my AI?",
+    "Open AI assistant. Pick your tool, press 'Open project', then press 'Copy task' and paste it into the assistant. The assistant reads the project rules on its own."
+   ],
+   [
+    "A check failed. What now?",
+    "Open Checks. Problems are grouped by what fixes them. Copy the task for your AI assistant, or fix the file yourself, then press 'Check again'."
+   ],
+   [
+    "A stage turned orange (stale).",
+    "Its files changed after it passed. Press 'Check this stage' again; if it was approved, approve it again."
+   ],
+   [
+    "Something broke and I don't understand it.",
+    "Use 'Report a problem'. It removes personal data, shows you everything, and saves it on this computer only."
+   ]
+  ],
+  "bn": [
+   [
+    "এখন আমার কী করা উচিত?",
+    "Home খুলুন। বড় কার্ডে সবসময় পরের একটি ধাপ, কে করবে (আপনি নাকি AI সহকারী) আর তার বোতাম দেখায়।"
+   ],
+   [
+    "আমার কি terminal লাগবে?",
+    "না। Check, টুল আর রান বোতাম চাপলেই চলে। অনুমোদনের জন্য একটি ছোট নিরাপদ উইন্ডো খোলে, যেখানে আপনি একটি নিশ্চিতকরণ বাক্য লেখেন: ওই উইন্ডোই প্রমাণ করে যে একজন মানুষ অনুমোদন করেছেন।"
+   ],
+   [
+    "অ্যাপ এক ক্লিকে অনুমোদন দেয় না কেন?",
+    "AI সহকারী ওয়েব পেজের বোতাম চাপতে পারে। আলাদা নিরাপদ উইন্ডোতে বাক্যটি লিখলে অনুমোদন সত্যিই আপনার থাকে।"
+   ],
+   [
+    "আমার AI কীভাবে যুক্ত করব?",
+    "AI assistant পাতা খুলুন। আপনার টুল বেছে 'Open project' চাপুন, তারপর 'Copy task' চেপে সহকারীর কাছে পেস্ট করুন। সহকারী প্রজেক্টের নিয়ম নিজেই পড়ে নেয়।"
+   ],
+   [
+    "একটি check ব্যর্থ হয়েছে। এখন কী?",
+    "Checks পাতা খুলুন। সমস্যাগুলো কী দিয়ে ঠিক হবে সেই অনুযায়ী সাজানো। AI সহকারীর জন্য কাজটি কপি করুন, অথবা নিজে ফাইল ঠিক করুন, তারপর 'Check again' চাপুন।"
+   ],
+   [
+    "একটি ধাপ কমলা (stale) হয়ে গেছে।",
+    "পাস করার পরে এর ফাইল বদলেছে। আবার 'Check this stage' চাপুন; অনুমোদিত ছিল হলে আবার অনুমোদন করুন।"
+   ],
+   [
+    "কিছু ভেঙেছে, আমি বুঝতে পারছি না।",
+    "'Report a problem' ব্যবহার করুন। এটি ব্যক্তিগত তথ্য মুছে দেয়, সবকিছু আপনাকে দেখায়, আর শুধু এই কম্পিউটারে সেভ করে।"
+   ]
+  ]
+ },
+ "step0": {
+  "en": {
+   "title": "Step 0: install and connect an AI brain",
+   "plain": "The OS needs one AI assistant (the 'brain') to do the heavy work. Pick one of the four, install it, sign in once, then open your project in it from the AI assistant page.",
+   "you": [
+    "Install one brain: Antigravity, Claude Code, Codex or OpenCode.",
+    "Sign in to it once (its own login).",
+    "On the AI assistant page, press Open project."
+   ],
+   "ai": [
+    "Reads the project rules (AGENTS.md / CLAUDE.md) and the stage playbook.",
+    "Works on the current stage and stops when your judgement is needed."
+   ],
+   "judge": [
+    "Which brain and which paid plan to use; what data you may send to it."
+   ],
+   "done": "The AI assistant page shows a brain as installed and signed in."
+  },
+  "bn": {
+   "title": "ধাপ ০: একটি AI brain ইনস্টল ও যুক্ত করুন",
+   "plain": "ভারী কাজগুলো করার জন্য OS-এর একটি AI সহকারী ('brain') লাগে। চারটির একটি বেছে নিন, ইনস্টল করুন, একবার sign in করুন, তারপর AI assistant পাতা থেকে প্রজেক্টটি তাতে খুলুন।",
+   "you": [
+    "একটি brain ইনস্টল করুন: Antigravity, Claude Code, Codex বা OpenCode।",
+    "একবার তাতে sign in করুন (তার নিজের login)।",
+    "AI assistant পাতায় Open project চাপুন।"
+   ],
+   "ai": [
+    "প্রজেক্টের নিয়ম (AGENTS.md / CLAUDE.md) আর ধাপের playbook পড়ে।",
+    "বর্তমান ধাপে কাজ করে, আর যেখানে আপনার সিদ্ধান্ত লাগে সেখানে থামে।"
+   ],
+   "judge": [
+    "কোন brain আর কোন paid plan ব্যবহার করবেন; কোন ডেটা তাকে পাঠানো যাবে।"
+   ],
+   "done": "AI assistant পাতায় একটি brain ইনস্টল ও sign in করা দেখায়।"
+  }
+ }
+}
