@@ -99,7 +99,7 @@ def p_value(test: str, stat: float, df1: Optional[float], df2: Optional[float]) 
     if t == "z":
         return math.erfc(abs(stat) / math.sqrt(2.0))
     if t == "r":
-        if df1 is None or abs(stat) >= 1.0:
+        if df1 is None or df1 <= 0 or abs(stat) >= 1.0:
             return None
         t, stat = "t", stat * math.sqrt(df1 / (1.0 - stat * stat))
     if t == "t":
@@ -107,10 +107,10 @@ def p_value(test: str, stat: float, df1: Optional[float], df2: Optional[float]) 
             return None
         return betainc(df1 / 2.0, 0.5, df1 / (df1 + stat * stat))
     if t == "f":
-        if df1 is None or df2 is None or stat < 0:
+        if df1 is None or df2 is None or df1 <= 0 or df2 <= 0 or stat < 0:
             return None
         return betainc(df2 / 2.0, df1 / 2.0, df2 / (df2 + df1 * stat))
-    if df1 is None or stat < 0:  # chi-square family
+    if df1 is None or df1 <= 0 or stat < 0:  # chi-square family
         return None
     return gammaincc(df1 / 2.0, stat / 2.0)
 

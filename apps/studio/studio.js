@@ -353,7 +353,8 @@ async function poll() {
   try {
     const d = await api(`/api/job?id=${drawerJob.id}&since=${drawerSince}`);
     const out = document.getElementById("drawerOut");
-    if (d.text.length) { out.textContent += d.text.join("\n") + "\n"; out.scrollTop = out.scrollHeight; drawerSince += d.text.length; }
+    if (d.text.length) { out.textContent += d.text.join("\n") + "\n"; out.scrollTop = out.scrollHeight; }
+    drawerSince = d.next_since != null ? d.next_since : drawerSince + d.text.length;
     const pill = document.getElementById("jobPill");
     document.getElementById("drawerStop").hidden = !d.running;
     if (d.running) {
@@ -481,7 +482,7 @@ const VIEWS = {
       v.append(el("div", {class: "card hero done"}, el("div", {},
         el("span", {class: "chip ok"}, "✓ " + t("all_done_t")), el("h2", {}, t("all_done_t")), el("p", {class: "lead"}, t("all_done")),
         el("div", {class: "row"}, el("button", {class: "btn primary", on: () => openRel("submission/out", true)}, icon("open"), t("btn_open_sub")),
-          el("button", {class: "btn", on: () => startJob("report")}, t("p_activity")))), ring(passed, 12)), el("div", {class: "card"}, stepper()));
+          el("button", {class: "btn", on: () => startJob("report")}, L((S.catalog && S.catalog.actions.find(a => a.id === "report")) || {label: "Final report", label_bn: "চূড়ান্ত রিপোর্ট"}, "label")))), ring(passed, 12)), el("div", {class: "card"}, stepper()));
       return;
     }
     const g = G(ov.current);
@@ -604,7 +605,7 @@ const VIEWS = {
             const r = await api("/api/agents/open", {agent: a.id, prompt: taskArea.value}); toast(r.copied ? t("ide_copied") : t("opened"), "ok"); } catch (err) { toast(err.message, "bad"); } }},
             icon("open"), t("open_project")) : el("a", {class: "btn small", href: a.url, target: "_blank", rel: "noopener noreferrer"}, t("get_it")),
           a.can_background ? el("button", {class: "btn small", title: t("bg_note"), on: async (e) => { e.stopPropagation(); try {
-            const job = await api("/api/agents/run", {agent: a.id, prompt: taskArea.value}); openDrawer(job); } catch (err) { toast(err.message, "bad"); } }},
+            const job = await api("/api/agents/run", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}); openDrawer(job); } catch (err) { toast(err.message, "bad"); } }},
             icon("play"), t("run_bg")) : null));
     }));
     drawCards();
@@ -690,7 +691,7 @@ const VIEWS = {
   async projects(v) {
     const d = await api("/api/projects");
     v.append(el("div", {class: "card"}, el("h2", {}, t("recent")), d.projects.length ? el("div", {class: "projects"}, d.projects.map(p => el("div", {class: "card proj" + (p.current ? " cur" : ""),
-      on: async () => { if (!p.exists) return; await api("/api/projects/open", {path: p.path}); S.stageSel = null; await refreshOverview(); go("home"); }},
+      on: async () => { if (!p.exists) return; await api("/api/projects/open", {path: p.path}); S.stageSel = null; await refreshOverview(true); go("home"); }},
       el("div", {class: "row"}, el("b", {style: "flex:1"}, p.name), p.current ? el("span", {class: "chip accent"}, t("current")) : null, !p.exists ? el("span", {class: "chip bad"}, t("missing")) : null),
       el("div", {class: "p"}, p.path), p.exists ? el("div", {class: "small muted"}, t("stage_now", {s: p.stage === "DONE" ? "✓" : stageTitle(p.stage)}), ` · ${p.passed}/12`) : null,
       el("div", {}, el("button", {class: "btn small ghost", on: async (e) => { e.stopPropagation(); await api("/api/projects/forget", {path: p.path}); show(); }}, t("forget")))))) : el("p", {class: "muted"}, t("no_recent"))));
@@ -698,7 +699,7 @@ const VIEWS = {
     const openPath = el("input", {type: "text", placeholder: d.home + "/research/my-project"});
     v.append(el("div", {class: "card"}, el("h2", {}, t("open_existing")), el("div", {class: "field"}, el("label", {}, t("path")),
       el("div", {class: "pick"}, openPath, el("button", {class: "btn", on: async () => { const r = await api("/api/pick", {kind: "folder"}); if (r.path) openPath.value = r.path; }}, t("browse")),
-        el("button", {class: "btn primary", on: async () => { try { await api("/api/projects/open", {path: openPath.value}); await refreshOverview(); go("home"); } catch (e) { toast(e.message, "bad"); } }}, t("open_btn"))))));
+        el("button", {class: "btn primary", on: async () => { try { await api("/api/projects/open", {path: openPath.value}); await refreshOverview(true); go("home"); } catch (e) { toast(e.message, "bad"); } }}, t("open_btn"))))));
     // create new
     const name = el("input", {type: "text", placeholder: "my-first-study"});
     const parent = el("input", {type: "text", value: d.home + "/research"});
@@ -714,7 +715,7 @@ const VIEWS = {
       el("div", {class: "field"}, el("label", {}, t("domain")), domain),
       el("button", {class: "btn primary", on: async (e) => { e.currentTarget.disabled = true; try {
         await api("/api/projects/create", {parent: parent.value, name: name.value, track: trackB.checked ? "B" : "A", domain: domain.value});
-        toast("✓ " + name.value, "ok"); await refreshOverview(); go("home"); } catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; } }}, t("create"))));
+        toast("✓ " + name.value, "ok"); await refreshOverview(true); go("home"); } catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; } }}, t("create"))));
   },
 
   async settings(v) {
@@ -775,7 +776,7 @@ const VIEWS = {
       el("button", {class: "btn", on: async () => {
         const r = await api("/api/hermes/describe", {message: m.value, command: c.value});
         const note = el("span", {class: "muted small"});
-        const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; } catch (e) { note.textContent = e.message; } }}, t("save"));
+        const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; save.disabled = true; } catch (e) { note.textContent = e.message; } }}, t("save"));
         out.replaceChildren(el("pre", {class: "doc", style: "margin-top:12px"}, r.bytes), el("div", {class: "row", style: "margin-top:8px"}, save, note));
       }}, t("preview")), out));
   }

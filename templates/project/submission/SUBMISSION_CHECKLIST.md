@@ -15,7 +15,7 @@ ledgers/DECISION_LOG.csv. -->
 - [ ] Journal AI-use policy read and declaration matches it
 
 ## Integrity
-- [ ] All rosctl gates intake-review pass (paste output into ledgers/DECISION_LOG.csv)
+- [ ] All `rosctl gate` checks from intake through review pass (paste output into ledgers/DECISION_LOG.csv)
 - [ ] Reference audit clean (academic-refchecker / bibvet output saved in review/)
 - [ ] Similarity check run by the owner through the institution (Turnitin / iThenticate)
 - [ ] Reporting-guideline checklist completed and attached as supplementary material

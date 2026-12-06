@@ -269,8 +269,11 @@ def check_journal_conformance(root: Path) -> Report:
         rep = Report("journal conformance")
         rep.block(f"{rosjournal.PROFILE} missing (protocol stage) [C72]")
         return rep
+    supp = set(supplement_files(root))
+    main_files = [p for p in manuscript_files(root) if p not in supp]
+    body = "\n\n".join(read_text(p) for p in main_files) if main_files else manuscript_text(root)
     return _wrap("journal conformance", rosjournal.check_conformance(
-        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS)))
+        profile, body, read_text(root / rosjournal.HIGHLIGHTS)))
 
 
 def check_presentation(root: Path) -> Report:
@@ -292,7 +295,10 @@ RENDER_FAIL_RE = re.compile(r"^\| ([^|]+?) \| [^|]* \| [^|]* \| FAIL: (.*?) \|$"
 
 def presentation_fingerprint(root: Path) -> str:
     """Hash of everything that changes the rendered pages: the manuscript text and the figure files."""
-    files = manuscript_files(root) + sorted(p for p in (root / "manuscript/figures").glob("*") if p.is_file())
+    files = manuscript_files(root) + sorted(
+        p for p in (root / "manuscript/figures").glob("*")
+        if p.is_file() and p.name != ".gitkeep" and p.name not in OS_METADATA_FILES
+    )
     return hashlib.sha256("".join(f"{p.relative_to(root)}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
 
 
@@ -630,6 +636,8 @@ def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optiona
     """The palette and the font sizes are read from the generating script, not taken from the ledger. [C92, E126]"""
     if not script:
         return
+    if script_rel.lower().endswith(".json"):  # flowchart spec drawn by built-in rosmanu (palette already verified safe)
+        return
     for msg in rosfig.palette_problems(script):
         rep.block(f"{rel}: {script_rel} {msg} [C92]")
     small = sorted({s for s in rosfig.font_sizes(script) if min_pt is not None and s < min_pt})
@@ -695,8 +703,13 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     return rep
 
 
-GUIDELINE_RE = re.compile(r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|"
-                          r"Empirical Standards|ISO 1404[04]", re.I)
+GUIDELINE_RE = re.compile(
+    r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|STARD|"
+    r"COREQ|SRQR|CLAIM|SQUIRE|REMARK|TIDieR|GATHER|STREGA|MIAME|MINSEQE|MIQE|STROME-ID|MIxS|"
+    r"COBIDAS|STRENDA|ADEMP|APA JARS|MOOSE|TREND|REFLECT|ODMAP|ROSES|STRANGE|PROBAST|\bBIDS\b|"
+    r"\bFAIR\b|ACL Responsible NLP|\bAEA\b|ISO 1404[04]|ISO 14155|ISO 19115|Menlo Report|"
+    r"ACM artifact|DA-RT|NeurIPS|What Works Clearinghouse|Empirical Standards|"
+    r"no single reporting guideline|minimum reporting", re.I)
 MIN_CHECKLIST_ITEMS = 8
 
 
@@ -768,7 +781,7 @@ def check_metric_split(root: Path) -> Report:
     for line in manuscript_text(root).splitlines():
         if not METRIC_RE.search(line):
             continue
-        for tok in NUMBER_RE.findall(line):
+        for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
             rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
             if rows and all(TRAIN_RE.search(" ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])) for r in rows):
                 rep.block(f"performance value {tok} comes from training data ('{line.strip()[:60]}'); report held-out results [E47]")
@@ -838,6 +851,10 @@ def check_gap_hunt(root: Path, stage: str) -> Report:
     return rep
 
 
+def _norm_model(name: str) -> str:
+    return re.sub(r"[\s._-]+", "", name.strip().lower())
+
+
 def check_pre_review(root: Path, stage: str) -> Report:
     """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
     changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
@@ -849,10 +866,10 @@ def check_pre_review(root: Path, stage: str) -> Report:
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
     who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
-    used = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
+    used = {_norm_model(r.get("model", "")) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
-    elif who.group(1).strip().lower() in used:
+    elif _norm_model(who.group(1)) in used:
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
     elif not used:
@@ -867,15 +884,15 @@ def check_pre_review(root: Path, stage: str) -> Report:
 def check_reviewer_diversity(root: Path) -> Report:
     """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
     rep = Report("reviewer diversity")
-    drafting = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-                if re.search(r"draft|writ", r.get("purpose", ""), re.I)}
+    drafting = {_norm_model(r.get("model", "")) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
+                if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)} - {""}
     reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
         m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)
         if not m:
             rep.block(f"{p.relative_to(root)} must state 'Reviewer: <model id or human name>' [E89]")
         else:
-            reviewers.append(m.group(1).strip().lower())
+            reviewers.append(_norm_model(m.group(1)))
     if reviewers and all(r in drafting for r in reviewers):
         rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
     return rep

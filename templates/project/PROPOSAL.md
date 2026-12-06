@@ -128,7 +128,7 @@ must carry. Also say which result would falsify your hypotheses and what you wou
 
 ## 10. Definition of Done
 
-<!-- Objective conditions. Example: "All rosctl gates intake-submission pass; manuscript <= 8,000 words; all
+<!-- Objective conditions. Example: "All rosctl gate checks intake-submission pass; manuscript <= 8,000 words; all
 figures reproducible with one command; Zenodo-ready archive built." -->
 
 <definition of done>
@@ -142,7 +142,7 @@ tools you must or must not use, institutional access (library, Turnitin). -->
 
 ## 12. Decisions Reserved for the Owner
 
-<!-- What the agent must ALWAYS ask you before doing. Gates literature/protocol/review/submission are always yours. -->
+<!-- What the agent must ALWAYS ask you before doing. Approvals for understanding, literature, proposal, protocol, review and submission are always yours. -->
 
 - <e.g. any download > 2 GB>
 - <e.g. adding a new dataset or changing the primary outcome>

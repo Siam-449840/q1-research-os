@@ -174,7 +174,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C21 | auto | intake | `lint_proposal` | Proposal lint: falsifiable hypotheses, decision rules, data, validation |
 | C22 | auto | intake | `check_neutral_questions` | Research questions must not presuppose answers |
 | C23 | auto | protocol | `stage_protocol` | Protocol SHA-256 frozen at protocol; changes only as dated deviations |
-| C24 | auto | protocol | `check_protocol_requirements` | Method-conditional protocol requirements (24 rules) |
+| C24 | auto | protocol | `check_protocol_requirements` | Method-conditional protocol requirements (23 rules) |
 | C25 | auto | data | `stage_data` | Raw data hashed and read-only |
 | C26 | auto | data | `stage_data` | Data provenance: URL, license, path |
 | C27 | auto | data | `check_schema` | Data schema: units, types, ranges, date formats, mangled values |
@@ -190,14 +190,14 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C37 | auto | recompute | `check_recompute` | Independent re-computation within tolerance |
 | C38 | auto | manuscript | `check_stats` | p-values recomputed from statistics |
 | C39 | auto | manuscript | `check_numbers` | Every number traced to an exact cell |
-| C40 | auto | manuscript | `check_numbers` | Performance numbers must not come from training data |
+| C40 | auto | manuscript | `check_metric_split` | Performance numbers must not come from training data |
 | C41 | auto | manuscript | `check_manuscript_structure` | Every protocol hypothesis reported |
 | C42 | auto | manuscript | `check_manuscript_structure` | Limitations section >= 120 words |
 | C43 | auto | manuscript | `check_ai_log` | AI usage log and declaration consistency |
 | C44 | auto | manuscript | `check_manuscript_structure` | Required sections, no placeholders or [VERIFY] |
 | C45 | auto | figures | `stage_figures` | Figures script-generated from logged runs, error bars declared |
 | C46 | auto | review | `check_review` | Four independent reviewer reports, no self-scoring |
-| C47 | auto | review | `check_review` | At least one reviewer differs from the drafting model |
+| C47 | auto | review | `check_reviewer_diversity` | At least one reviewer differs from the drafting model |
 | C48 | auto | manuscript | `check_participant_quotes` | Participant quotes must occur in raw transcripts |
 | C49 | auto | literature | `check_injection` | Prompt-injection scan of sources; human acknowledgement required |
 | C50 | auto | submission | `stage_submission` | Journal verified by owner with source and date |

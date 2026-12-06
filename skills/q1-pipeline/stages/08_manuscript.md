@@ -33,8 +33,8 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
    with `_` are ignored by checks and must be merged or removed before submission).
 2. While drafting, bind sources: `[@citekey]` or `[Source: results/<file>]`. Copy numbers from results
    files, never from memory. Never cite as (Author, Year), `\cite{}` or [1]: those bypass verification (C62).
-   Inequalities are numbers too: bind `p < .001` with `rosctl cite-number "<.001" <file> <locator>` (the
-   cell must satisfy it). Never put a result inside a code span (C61).
+   Inequalities are numbers too: bind `p < .001` with `rosctl cite-number "<.001" <file> <locator> --at <manuscript.md:line>`
+   (the cell must satisfy it). Never put a bare result inside a code span (C61).
 3. After each chunk:
    - add rows to `ledgers/NUMBER_PROVENANCE.csv` (`number_id, value, manuscript_location,
      results_file, locator, script`), value written exactly as in the text (e.g. `0.82`, `12.5%`).
@@ -57,7 +57,8 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
    pipe table without a `Table: <caption>` line directly above or below it, and a display equation (`$$...$$`)
    with unpaired `$$`, unbalanced braces, or unmatched `\left`/`\right` or `\begin`/`\end`.
    `rosctl export-docx --draft --with-sources` builds a marked review copy for the supervisor at any time;
-   `rosctl export-docx` builds `submission/out/manuscript.docx` once the manuscript gate passes (C76).
+   `rosctl export-docx` builds the clean final `submission/out/manuscript.docx` once the manuscript gate AND
+   `final_audit` (Stage 9 review) pass (C76, C99).
 7. `rosctl gate manuscript`.
 
 ## Failure modes
@@ -73,7 +74,7 @@ After editing text, run `rosctl provenance --apply`: it re-points ledger rows wh
   [E17]; "proves", non-significance read as no effect, highly/marginally significant [E41,E60]; a plus-minus
   sign without SD/SE/CI [E44]; five or more decimals [E113]; tortured phrases [E71]; hype words [E20]. Causal
   verbs are listed for reviewers [E48].
-- Every pre-registered hypothesis appears in the manuscript [E60,E80]; Limitations has >= 120 words [E61].
+- Every protocol hypothesis appears in the manuscript [E60,E80]; Limitations has >= 120 words [E61].
 
 ## v3.1 reader rules (enforced, from the p2 pilot)
 

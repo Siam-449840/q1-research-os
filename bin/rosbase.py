@@ -42,7 +42,7 @@ OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature
 # written by independent re-computation scripts, so a typed audit row cannot pass [E40,E42]
 OUTPUT_FILES = ["ledgers/RECOMPUTATION_AUDIT.csv"]
 METRIC_RE = re.compile(r"\b(R2|R²|r-squared|accuracy|RMSE|MAE|AUC|F1|precision|recall|MAPE|NSE|kappa)\b", re.I)
-TRAIN_RE = re.compile(r"\btrain(ing)?\b(?!ed)", re.I)
+TRAIN_RE = re.compile(r"(?<![a-z])train(ing)?(?![a-z])", re.I)
 CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)",
                         "Edit(/ledgers/RUN_LOG.csv)", "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
                         "Bash(rosctl ack-injection *)"]

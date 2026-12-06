@@ -325,7 +325,7 @@ rosctl next       # what is blocking, and which command fixes it?
 
 ## 6. Writing the proposal
 
-The proposal has 13 sections. The most important rules:
+The proposal has 15 sections (0–14). The most important rules:
 
 1. **One-sentence contribution.** "We show that ___, which matters because ___."
 2. **Neutral, testable questions.** Not "Why does X increase yield?" but "What is the effect of X on yield?"
@@ -496,8 +496,8 @@ Typing `yes` means you take responsibility. The checklist is only as strong as y
 ## 12. How fabrication and mistakes are blocked
 
 The framework maps **136 known failure modes** of AI-assisted research to concrete controls
-([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 108 automated, fail-closed checks and 29 human checklist
-items. A test fails if any of the 136 lacks a control. Examples:
+([full matrix](docs/ERROR_CONTROL_MATRIX.md)): 119 automated, fail-closed checks and 29 human checklist
+items (148 total). A test fails if any of the 136 lacks a control. Examples:
 
 | Risk | What stops it |
 |---|---|
@@ -538,17 +538,17 @@ If an editor questions a result, these files are your answer.
 
 ## 14. Evidence: tests, pilot, platforms
 
-- **Tests:** 329 automated tests (unit, control, red-team, end-to-end with fault injection and a real Word
+- **Tests:** 496 automated tests (unit, control, red-team, audit-hardening, end-to-end with fault injection and a real Word
   export), green in CI on Python 3.9, 3.12, 3.13 and 3.14 (pandoc installed, so the export tests run). Targeted mutation testing (`python3 tests/mutation/run.py`):
-  456 mutants over the v1.5-v3.0 checks, each run against a clean worktree of the commit; a release needs every
+  477 mutants across 17 phases (v1.5–v3.2 checks), each run against a clean worktree of the commit; a release needs every
   mutant killed, with no target skipped (a CI test keeps every target locatable).
 - **Pilot study** ([report](docs/PILOT_2026-11.md)): a real cross-country cereal-yield question run from
   proposal to manuscript draft in about 48 minutes of agent time. Helpers wrote 80+ records that previously
   had to be hand-written; the data-schema check caught a genuine error in public FAO data; the pilot also
   found and fixed three framework bugs. The human gates (literature, protocol, review, submission) were left for the owner, by design.
-- **Claude Code:** rules (`CLAUDE.md`) and the five skills were loaded and invoked at runtime; the approval
+- **Claude Code:** rules (`CLAUDE.md`) and the six skills were loaded and invoked at runtime; the approval
   guard refused. Project permissions apply only when Claude Code is started inside the project folder.
-- **Antigravity (`agy` CLI):** rules and the five skills discovered; the agent named the correct helper
+- **Antigravity (`agy` CLI):** rules and the six skills discovered; the agent named the correct helper
   commands and the prompt-injection rule. Running commands from headless Antigravity was not verified.
 
 ## 15. Honest limits
@@ -579,7 +579,7 @@ my-paper/
 ├── PROPOSAL.md                          your research brief
 ├── AGENTS.md  CLAUDE.md  GEMINI.md      the rules every agent follows (identical copies)
 ├── .claude/settings.json                Claude Code permission rules
-├── .claude/skills/ .agents/skills/ .agent/skills/   the five q1-* skills (+ optional extras)
+├── .claude/skills/ .agents/skills/ .agent/skills/   the six q1-* skills (+ optional extras)
 ├── .ros/                                state, domain pack, rubric, controls (rosctl only)
 ├── literature/   SEARCH_PROTOCOL.md · search_raw/ · text/ · CLOSEST_WORK.csv · NOVELTY_VERDICT.md · pdfs/
 ├── protocol/     PROTOCOL.md (frozen at protocol; changes only under "Deviations")
@@ -643,7 +643,7 @@ More: [docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md#7-troubleshooting).
 
 **How much work does the AI really do?** In the pilot, the agent did all searching, downloading, coding,
 re-computation, figures and drafting, and the helpers wrote the records. The remaining human work is the
-research question, reading key papers, four approvals, arranging independent review and submitting.
+research question, reading key papers, five stage approvals plus the proposal lock, arranging independent review and submitting.
 "Hours saved" against a manual baseline has not been measured yet.
 
 **Can I use it for my discipline?** Yes, the pipeline is discipline-agnostic. Pick your discipline from
@@ -675,7 +675,7 @@ q1-research-os/
 ├── templates/    the project skeleton copied by `rosctl init`
 ├── examples/     worked proposal
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · PILOT_2026-11
-├── tests/        329 tests (incl. red-team; mutation/ holds the mutation harness)
+├── tests/        496 tests (incl. red-team & audit-hardening; mutation/ holds the 477-mutant harness)
 ├── install.sh · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

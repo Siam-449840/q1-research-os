@@ -272,9 +272,11 @@ def _annotated(lines: List[str], i: int, kind: str) -> bool:
 
 
 WRITES_RESULTS = re.compile(r"""(?:open\(\s*f?['"]results/[^'"]*['"]\s*,\s*['"][wa]|['"]results/[^'"]*['"][^\n]*"""
-                            r"""(?:to_csv|to_json|to_parquet|json\.dump|savefig|write_text|np\.save|write\.csv|saveRDS|fwrite|ggsave|writeLines))"""
+                            r"""(?:to_csv|to_json|to_parquet|json\.dump|savefig|write_text|write_bytes|np\.save|write\.csv|saveRDS|fwrite|ggsave|writeLines))"""
                             r"""|(?:to_csv|to_json|to_parquet|json\.dump|savefig|np\.save|write\.csv|saveRDS|fwrite|ggsave|writeLines)"""
-                            r"""\([^\n]*['"]results/""")
+                            r"""\([^\n]*['"]results/"""
+                            r"""|Path\(['"]results['"]\)\s*/[^\n]*(?:write_text|write_bytes|open\(|to_csv|to_json|savefig|np\.save)"""
+                            r"""|(?:to_csv|to_json|to_parquet|json\.dump|savefig|np\.save)\([^\n]*Path\(['"]results['"]\)""")
 READS_INPUT = re.compile(r"""read_csv|read_table|read_excel|read_parquet|read_json|read_feather|read_stata|read_sas|read_spss|"""
                          r"""\bload\w*\(|genfromtxt|csv\.(?:Dict)?[Rr]eader|import_module|read_text\(|\.read\(\)|"""
                          r"""read\.csv|read\.table|readRDS|fread\(|read_sf|rasterio\.open|xr\.open|nc\.Dataset|h5py\.File|sqlite3\.connect""")
@@ -297,12 +299,16 @@ def check_code(files: List[Path], root: Path) -> Findings:
         lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
         rel = f.relative_to(root)
         for i, line in enumerate(lines):
-            code = line.split("#", 1)[0] if f.suffix == ".py" else line
+            code = _r_code(line) if f.suffix.lower() in {".py", ".r", ".jl"} else line
             if SYNTHETIC.search(code) and not _annotated(lines, i, "random"):
                 blockers.append(f"{rel}:{i + 1} random/synthetic data generator '{SYNTHETIC.search(code).group(0)}'; if legitimate "
                                 f"(bootstrap, CV shuffling, simulation study) annotate '# ros: allow-random <reason>' [E31,E100]")
-            silent = SILENT_EXCEPT.match(line) or (BARE_EXCEPT_HEAD.match(line) and i + 1 < len(lines)
-                                                   and lines[i + 1].strip() in {"pass", "continue", "...", "return None"})
+            nxt_idx = i + 1
+            while nxt_idx < len(lines) and (not lines[nxt_idx].strip() or lines[nxt_idx].lstrip().startswith("#")):
+                nxt_idx += 1
+            nxt_stmt = lines[nxt_idx].strip() if nxt_idx < len(lines) else ""
+            silent = SILENT_EXCEPT.match(line) or (BARE_EXCEPT_HEAD.match(line)
+                                                   and nxt_stmt in {"pass", "continue", "...", "return None", "return []", "return {}"})
             if silent and not _annotated(lines, i, "except"):
                 blockers.append(f"{rel}:{i + 1} exception swallowed silently; handle, log or re-raise [E101]")
             if IGNORE_WARNINGS.search(line) and not _annotated(lines, i, "warnings"):
@@ -557,7 +563,8 @@ ZERO_WIDTH = re.compile("[​‌‍⁠﻿‮]")
 
 def scan_injection(text: str) -> List[str]:
     found = [m.group(0) for m in INJECTION.finditer(text)][:3]
-    if ZERO_WIDTH.search(text):
+    body = text[1:] if text.startswith("\ufeff") else text  # leading UTF-8 BOM is standard file encoding, not hidden bidi/zw injection
+    if ZERO_WIDTH.search(body):
         found.append("zero-width/bidi control characters")
     return found
 
@@ -565,7 +572,7 @@ def scan_injection(text: str) -> List[str]:
 # ----------------------------------------------------------------------------- quotes from participants, rebuttal truthfulness
 
 ATTRIBUTION = re.compile(r"\b(farmer|respondent|participant|interviewee|informant|extension officer|key informant|FGD)\b", re.I)
-QUOTED = re.compile(r"[\"“]([^\"”]{20,})[\"”]")
+LONG_QUOTED = re.compile(r"[\"“]([^\"”]{20,})[\"”]")
 
 
 def _norm(text: str) -> str:
@@ -577,7 +584,7 @@ def check_participant_quotes(manuscript: str, sources: List[Path]) -> Findings:
     blockers = []
     for ln, s in sentences(manuscript):
         if ATTRIBUTION.search(s):
-            for q in QUOTED.findall(s):
+            for q in LONG_QUOTED.findall(s):
                 if _norm(q) not in corpus:
                     blockers.append(f"manuscript:{ln} participant quote not found verbatim in data/raw transcripts: '{q[:60]}' [E122]")
     return blockers, []
@@ -589,7 +596,7 @@ def check_rebuttal_changes(response: str, manuscript: str) -> Findings:
     blockers = []
     for ln, line in enumerate(response.splitlines(), 1):
         if line.strip().startswith("**Change"):
-            quotes = QUOTED.findall(line) or re.findall(r"[\"“]([^\"”]{8,})[\"”]", line)
+            quotes = LONG_QUOTED.findall(line) or re.findall(r"[\"“]([^\"”]{8,})[\"”]", line)
             if not quotes:
                 blockers.append(f"RESPONSE_TO_REVIEWERS:{ln} '**Change:**' must quote the new manuscript text [E127]")
             for q in quotes:

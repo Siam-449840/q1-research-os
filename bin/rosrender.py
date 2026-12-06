@@ -71,22 +71,32 @@ def read_pgm(path: Path) -> Tuple[int, int, bytes]:
     """Binary greyscale PGM (P5, 8-bit) as written by `pdftoppm -gray`."""
     data = path.read_bytes()
     tokens: List[bytes] = []
-    pos = 0
+    pos, n = 0, len(data)
     while len(tokens) < 4:
-        while data[pos:pos + 1].isspace():
+        while pos < n and data[pos:pos + 1].isspace():
             pos += 1
+        if pos >= n:
+            raise ValueError(f"{path.name}: truncated PGM header")
         if data[pos:pos + 1] == b"#":
-            pos = data.index(b"\n", pos) + 1
+            nl = data.find(b"\n", pos)
+            if nl < 0:
+                raise ValueError(f"{path.name}: truncated PGM comment")
+            pos = nl + 1
             continue
         end = pos
-        while not data[end:end + 1].isspace():
+        while end < n and not data[end:end + 1].isspace():
             end += 1
         tokens.append(data[pos:end])
         pos = end
     if tokens[0] != b"P5" or int(tokens[3]) > 255:
         raise ValueError(f"{path.name}: expected an 8-bit binary PGM")
     width, height = int(tokens[1]), int(tokens[2])
-    return width, height, data[pos + 1:pos + 1 + width * height]
+    if width <= 0 or height <= 0:
+        raise ValueError(f"{path.name}: invalid PGM dimensions")
+    pixels = data[pos + 1:pos + 1 + width * height]
+    if len(pixels) < width * height:
+        raise ValueError(f"{path.name}: truncated PGM pixel data")
+    return width, height, pixels
 
 
 def image_problems(width: int, height: int, pixels: bytes) -> Tuple[float, List[str]]:

@@ -241,8 +241,8 @@ abbreviation once.
 
 ## 11. FAQ
 
-**Can it really do 90–95 % of the work?** For computational and secondary-data studies, most of the
-labour (searching, coding, computing, drafting, checking) can be delegated. The remaining 5–10 % is
+**Can it really do most of the execution work (often estimated at 90–95 %, unverified against a manual baseline)?** For computational and secondary-data studies, most of the
+labour (searching, coding, computing, drafting, checking) can be delegated; exact time saved has not been benchmarked against a manual baseline. The remaining human share is
 what makes it your research: the question, the judgements at the gates, the interpretation and the
 accountability. Do not try to delegate those.
 

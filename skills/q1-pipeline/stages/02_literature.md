@@ -39,9 +39,10 @@ evidence) what is new. This stage decides whether the project should continue.
    bib title, checks OpenAlex for retractions, and writes `ledgers/REFERENCE_VERIFICATION.csv`. Any
    `not_found`, `title_mismatch` or `retracted` entry blocks the gate: fix or remove it, never edit the
    ledger by hand. Re-run it whenever `refs.bib` changes.
-6b. **Keep source text for quotes.** When you read an open-access paper, save its plain text as
-   `literature/text/<citekey>.txt` (e.g. `paper-search read ...`, or PDF-to-text). `rosctl` then checks
-   that every `evidence_quote` in `CLAIM_SUPPORT.csv` really occurs in that text.
+6b. **Keep source text for quotes.** Run `rosctl fetch-text <citekey>` for every paper you plan to quote
+   (if you have a legal open-access or owner-supplied PDF, place it at `literature/pdfs/<citekey>.pdf` first and then
+   run `rosctl fetch-text <citekey>`). It writes `literature/text/<citekey>.txt` with the required `SOURCE:` and
+   `ACCESS:` lines (C63) so `rosctl` can machine-check every `evidence_quote` in `CLAIM_SUPPORT.csv`.
 7. **Adversarial novelty check.** Ask, and answer with evidence:
    - "What paper would a hostile reviewer cite to say this is not new?"
    - Has the same question been answered with different data? The same data with a different method?

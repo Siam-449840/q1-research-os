@@ -19,8 +19,9 @@ reproduce the study and nobody (including you) can silently change the inputs.
 2. Run each with `rosctl run -- python analysis/00_get_<dataset>.py`. Save into `data/raw/<dataset_id>/`.
    If a download fails, STOP and report: do not substitute another dataset without owner approval.
 3. Check the size limit in `PROPOSAL.md` §11 before large downloads; ask if it would be exceeded.
-4. Hash: `rosctl hash data/raw/<dataset_id>` and copy the rows into `ledgers/DATA_PROVENANCE.csv`
-   (one row per file, or per archive), with source URL, version/access date and license.
+4. Hash: `rosctl hash data/raw/<dataset_id>` (prints one folder-level hash row covering every file inside
+   the folder, C78; or pass an individual file path) and copy the row into `ledgers/DATA_PROVENANCE.csv`, with
+   source URL, version/access date and license.
 5. Make raw data read-only on disk (`chmod -R a-w data/raw/<dataset_id>`).
 6. Write `data/DATA_CARD.md`: coverage, units, variables, known issues, license, leakage risks.
 7. **Data sanity report** (exploratory, not confirmatory): `analysis/01_data_audit.py` writes

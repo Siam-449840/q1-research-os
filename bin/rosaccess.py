@@ -71,11 +71,23 @@ def is_blocked(url: str) -> bool:
     return any(b in host for b in BLOCKED_HOSTS)
 
 
+class _NoBlockedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if is_blocked(newurl):
+            raise urllib.error.HTTPError(newurl, 403, "shadow library redirect refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
-    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403."""
+    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403 or shadow redirect."""
+    if is_blocked(url):
+        return 403, b""
     req = urllib.request.Request(url, headers={"User-Agent": rosrefs.USER_AGENT, **headers})
+    opener = urllib.request.build_opener(_NoBlockedRedirect)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with opener.open(req, timeout=60) as resp:
+            if is_blocked(resp.geturl()):
+                return 403, b""
             data = resp.read(MAX_PDF_BYTES + 1)
             return (resp.status, data) if len(data) <= MAX_PDF_BYTES else (413, b"")
     except urllib.error.HTTPError as exc:
@@ -185,7 +197,10 @@ class Ladder:
         if len(text.split()) >= FULL_TEXT_MIN_WORDS:
             self.pdf.parent.mkdir(parents=True, exist_ok=True)
             self.pdf.write_bytes(data)  # later runs and the closest-work check read the local copy
-        source = (f"literature/pdfs/{self.key}.pdf ({text.count(chr(12))} pages, pdftotext; from {redact(url)} via {route}"
+            origin = f"literature/pdfs/{self.key}.pdf"
+        else:
+            origin = redact(url)
+        source = (f"{origin} ({text.count(chr(12))} pages, pdftotext; from {redact(url)} via {route}"
                   f"{', version ' + version if version else ''})")
         return self.from_text(route, url, text, source, version_label(url, version, route))
 

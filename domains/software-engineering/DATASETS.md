@@ -11,16 +11,16 @@
 | PyPI / npm / Maven Central metadata | Package ecosystems, dependencies | https://pypi.org/ ; https://www.npmjs.com/ ; https://central.sonatype.com/ |
 | deps.dev | Dependency graphs and advisories across ecosystems | https://deps.dev/ |
 | NVD / OSV | Vulnerability databases | https://nvd.nist.gov/ ; https://osv.dev/ |
-| Stack Exchange data dump | Q&A posts | https://archive.org/details/stackexchange |
+| Stack Exchange data dump | Q&A posts *(Archive.org uploads halted Jul 2024; newer dumps require Stack Exchange account & terms)* | https://archive.org/details/stackexchange |
 | Defects4J / BugsInPy | Reproducible real bugs (Java / Python) | https://github.com/rjust/defects4j ; https://github.com/soarsmu/BugsInPy |
 | Research software repos | Scientific models with multiple implementations (e.g. AquaCrop, WOFOST/PCSE) | project repositories |
 | World of Code | Cross-ecosystem map of commits, authors and projects for large-scale MSR | https://worldofcode.org/ |
 | Libraries.io | Package and dependency metadata across many ecosystems | https://libraries.io/ |
-| SWE-bench | Real GitHub issues with tests for evaluating issue resolution (LLM agents) | https://www.swebench.com/ |
-| HumanEval | Hand-written programming problems with unit tests (code generation) | https://github.com/openai/human-eval |
+| SWE-bench / SWE-bench Verified | Real GitHub issues with tests for LLM agents *(verify contamination & test-suite quality; consider SWE-rebench)* | https://www.swebench.com/ |
+| HumanEval / EvalPlus (HumanEval+) | Hand-written coding problems *(original HumanEval is heavily saturated/memorized; prefer EvalPlus or LiveCodeBench)* | https://github.com/openai/human-eval |
 | CodeXGLUE | Benchmark suite for code understanding and generation tasks | https://github.com/microsoft/CodeXGLUE |
 | CodeSearchNet | Functions paired with documentation across six languages | https://github.com/github/CodeSearchNet |
-| BigCloneBench | Labelled code-clone pairs for clone detection | https://github.com/clonebench/BigCloneBench |
+| BigCloneBench | Code-clone pairs *(CAUTION: Krinke & Ragkhitwetsagul showed severe label/identifier invalidity in WT3/T4; avoid as sole ML benchmark)* | https://github.com/clonebench/BigCloneBench |
 
 > Public code benchmarks may be in a model's training data. Before using one for an LLM study, compare its
 > release date with the model's training cutoff and plan a contamination analysis (PITFALLS 7, 11).

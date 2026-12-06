@@ -78,7 +78,10 @@ def resolve_locator(path: Path, locator: str) -> Optional[str]:
         n = int(m.group(1))
         return lines[n - 1] if 1 <= n <= len(lines) else None
     if loc.startswith("$.") and path.suffix.lower() == ".json":
-        node = json.loads(read_text(path))
+        try:
+            node = json.loads(read_text(path))
+        except ValueError:
+            return None
         for part in loc[2:].split("."):
             try:
                 node = node[int(part)] if isinstance(node, list) else node[part]
@@ -123,9 +126,13 @@ def value_matches_cell(value: str, cell: str) -> bool:
 
 
 def _check_provenance_row(root: Path, i: int, row: Dict[str, str], rep: Report) -> None:
-    f = root / row.get("results_file", "")
-    if not row.get("results_file") or not f.is_file():
+    rel = row.get("results_file", "").strip()
+    if not rel:
         rep.block(f"NUMBER_PROVENANCE row {i}: results_file '{row.get('results_file')}' not found")
+        return
+    f = (root / rel).resolve()
+    if root.resolve() not in f.parents or not f.is_file():
+        rep.block(f"NUMBER_PROVENANCE row {i}: results_file '{row.get('results_file')}' not found inside the project")
         return
     cell = resolve_locator(f, row.get("locator", ""))
     if cell is None:
@@ -366,12 +373,34 @@ def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
             rep.block(f"{f.relative_to(root)} fold {fold} has no test rows")
 
 
+AI_HEADING_RE = re.compile(
+    r"generative ai|large language models?|ai tools?|artificial intelligence|ai-assisted|ai use|ai disclosure", re.I)
+
+
+def _ai_declaration_body(text: str) -> str:
+    """Return body text of any publisher-standard AI declaration heading (incl. IEEE Acknowledgments)."""
+    heads = list(re.finditer(r"^(#{1,6})\s+(.+)$", text, re.M))
+    chunks = []
+    for i, m in enumerate(heads):
+        title = m.group(2)
+        if AI_HEADING_RE.search(title) or re.search(r"acknowledg", title, re.I):
+            level = len(m.group(1))
+            end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= level), len(text))
+            body = text[m.end():end]
+            if AI_HEADING_RE.search(title) or re.search(r"\b(ai|artificial intelligence|llm|language model|assisted)\b", body, re.I):
+                chunks.append(body)
+    return "\n".join(chunks)
+
+
 def check_manuscript_structure(root: Path) -> Report:
     rep = Report("manuscript")
     text = "\n".join(read_text(p) for p in manuscript_files(root))
     low_heads = " | ".join(h.lower() for h in re.findall(r"^#{1,3}\s+(.+)$", text, re.M))
     for sec in MANUSCRIPT_SECTIONS:
-        if sec not in low_heads:
+        if sec == "generative ai":
+            if not (sec in low_heads or AI_HEADING_RE.search(low_heads) or _ai_declaration_body(text).strip()):
+                rep.block(f"manuscript is missing a '{sec}' section heading")
+        elif sec not in low_heads:
             rep.block(f"manuscript is missing a '{sec}' section heading")
     for ph in placeholders(text):
         rep.block(f"placeholder left in manuscript: {ph!r}")
@@ -458,7 +487,9 @@ def check_cleaning_log(root: Path) -> Report:
         a, b = to_float(r.get("rows_in", "")), to_float(r.get("rows_out", ""))
         if a is None or b is None or b > a:
             rep.block(f"DATA_CLEANING_LOG row {i}: rows_in/rows_out must be numbers with rows_out <= rows_in [E34]")
-        if not r.get("rule") or not (root / r.get("script", "")).is_file():
+        script_rel = r.get("script", "").strip()
+        script_path = (root / script_rel).resolve() if script_rel else None
+        if not r.get("rule") or not script_path or root.resolve() not in script_path.parents or not script_path.is_file():
             rep.block(f"DATA_CLEANING_LOG row {i}: needs the rule and an existing script [E34]")
     return rep
 
@@ -467,12 +498,16 @@ def check_injection(root: Path, state: dict) -> Report:
     """Text from papers/web pages is data, never instructions; flagged files need a human acknowledgement. [E107]"""
     rep = Report("injection")
     acks = state.get("injection_acks", {})
-    for f in sorted((root / "literature").rglob("*")):
-        if f.is_file() and f.suffix.lower() in {".txt", ".md", ".html", ".json", ".csv"}:
-            found = rosqa.scan_injection(read_text(f))
-            if found and acks.get(str(f.relative_to(root))) != sha256_file(f):
-                rep.block(f"possible prompt injection in {f.relative_to(root)}: {found} - owner must inspect and run "
-                          f"`rosctl ack-injection {f.relative_to(root)}` [E107]")
+    scan_dirs = [root / "literature", root / "submission/guide", root / "submission/exemplars", root / "review"]
+    for base in scan_dirs:
+        if not base.is_dir():
+            continue
+        for f in sorted(base.rglob("*")):
+            if f.is_file() and f.suffix.lower() in {".txt", ".md", ".html", ".json", ".csv"}:
+                found = rosqa.scan_injection(read_text(f))
+                if found and acks.get(str(f.relative_to(root))) != sha256_file(f):
+                    rep.block(f"possible prompt injection in {f.relative_to(root)}: {found} - owner must inspect and run "
+                              f"`rosctl ack-injection {f.relative_to(root)}` [E107]")
     return rep
 
 
@@ -487,7 +522,7 @@ def check_ai_log(root: Path) -> Report:
     rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("model") and r.get("purpose")]
     if not rows:
         rep.block("ledgers/AI_USAGE_LOG.csv needs >= 1 row with tool, model, model_version, date and purpose [E108]")
-    declaration = heading_body("\n".join(read_text(p) for p in manuscript_files(root)), "generative ai").lower()
+    declaration = _ai_declaration_body("\n".join(read_text(p) for p in manuscript_files(root))).lower()
     for tool in sorted({r["tool"] for r in rows}):
         if tool.lower() not in declaration:
             rep.block(f"AI tool '{tool}' is in the usage log but not named in the generative-AI declaration [E75]")
@@ -670,8 +705,10 @@ def check_recompute(root: Path) -> Report:
             continue
         if r.get("primary_method", "").strip().lower() == r.get("independent_method", "").strip().lower():
             rep.block(f"row {i}: independent_method must differ from primary_method")
-        atol = to_float(r.get("abs_tolerance", "")) or 1e-6
-        rtol = to_float(r.get("rel_tolerance", "")) or 1e-3
+        raw_atol = to_float(r.get("abs_tolerance", ""))
+        raw_rtol = to_float(r.get("rel_tolerance", ""))
+        atol = 1e-6 if raw_atol is None else raw_atol
+        rtol = 1e-3 if raw_rtol is None else raw_rtol
         if abs(a - b) > max(atol, rtol * max(abs(a), abs(b))):
             rep.block(f"row {i} ({r.get('stat_id')}): {a} vs {b} exceeds tolerance - STOP and investigate")
     covered = {r.get("hypothesis_id", "").upper() for r in rows}
@@ -705,6 +742,8 @@ def check_review(root: Path) -> Report:
     latest: Dict[str, Dict[str, Tuple[int, List[float]]]] = {}
     for p in (root / "review").glob("REVIEW_*.md"):
         m = re.match(r"^REVIEW_(.+?)(?:_v(\d+))?\.md$", p.name)
+        if not m:
+            continue
         role, rev = m.group(1).lower(), int(m.group(2) or 0)
         for dim, val in re.findall(r"^SCORE\|([a-z_]+)\|(\d(?:\.\d)?)\b", read_text(p), re.M):
             cur = latest.setdefault(role, {}).get(dim)

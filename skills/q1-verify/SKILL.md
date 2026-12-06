@@ -22,26 +22,34 @@ rosctl check review       # scorecard complete, all >= 4, four independent revie
 ```
 
 How `check numbers` decides: it extracts decimals, percentages and integers > 10 (except years and
-anything inside `code spans`, `[@...]`, `[Source: ...]`, URLs, or figure/table/section labels) and
+anything inside `[@...]`, `[Source: ...]`, URLs, figure/table/section labels, or software/seed/ID
+`code spans` containing letters — bare numeric `code spans` such as `` `0.82` `` are blocked by C61) and
 requires a matching `value` in `ledgers/NUMBER_PROVENANCE.csv`. Each row's `locator` must resolve to
 exactly one place (`keycol=keyval:column` or `column` in CSV, `$.path.0` in JSON, `line:N` in text),
 and the manuscript value must be a correct rounding of that exact cell (fraction ↔ percent allowed).
 
 ## 2. Re-computation comparison script (template)
 
-Write `analysis/recompute/compare.py` that loads both values and appends rows to
-`ledgers/RECOMPUTATION_AUDIT.csv`; never type the values by hand:
+Write `analysis/recompute/compare.py` that loads both values and writes `ledgers/RECOMPUTATION_AUDIT.csv`
+cleanly on each full run (never append across repeated runs, and never type the values by hand):
 
 ```python
 import csv, json, math
 from pathlib import Path
 
-def record(stat_id, hyp, desc, primary, p_method, independent, i_method, atol=1e-6, rtol=1e-3):
+HEADER = ["stat_id", "hypothesis_id", "description", "primary_value", "primary_method",
+          "independent_value", "independent_method", "atol", "rtol", "status"]
+
+def write_audit(rows):
+    with Path("ledgers/RECOMPUTATION_AUDIT.csv").open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(HEADER)
+        w.writerows(rows)
+
+def compare_row(stat_id, hyp, desc, primary, p_method, independent, i_method, atol=1e-6, rtol=1e-3):
     ok = math.isclose(primary, independent, rel_tol=rtol, abs_tol=atol)
-    with Path("ledgers/RECOMPUTATION_AUDIT.csv").open("a", newline="") as fh:
-        csv.writer(fh).writerow([stat_id, hyp, desc, primary, p_method, independent, i_method,
-                                 atol, rtol, "match" if ok else "MISMATCH"])
-    return ok
+    return [stat_id, hyp, desc, primary, p_method, independent, i_method,
+            atol, rtol, "match" if ok else "MISMATCH"]
 ```
 
 ## 3. Claim–evidence audit

@@ -40,7 +40,7 @@ Three rules matter from day one:
 
 ### The proposal format
 
-`PROPOSAL.md` has 13 sections. Replace every `<placeholder>` and check it with `rosctl lint-proposal`
+`PROPOSAL.md` has 15 sections (0–14). Replace every `<placeholder>` and check it with `rosctl lint-proposal`
 (aim for no blockers and a score of 90+). The full guide with weak-to-strong examples is
 [PROPOSAL_GUIDE.md](PROPOSAL_GUIDE.md); a worked example is
 [examples/agriculture-rice-yield-transfer/PROPOSAL.md](../examples/agriculture-rice-yield-transfer/PROPOSAL.md).
@@ -128,7 +128,7 @@ You do: read the 3 closest papers yourself, then `rosctl approve literature` or 
 ### protocol: Protocol (freezes the plan)
 
 ```
-Stage protocol. Draft protocol/PROTOCOL.md as a pre-registered plan: label every analysis A1, A2, ...,
+Stage protocol. Draft protocol/PROTOCOL.md as a specified and frozen analysis plan: label every analysis A1, A2, ...,
 give each hypothesis its decision rule. Run `rosctl journal discover "<journal>"`, save the guide pages
 (`rosctl journal save <url> --to guide --name <page>`) and >= 2 exemplar articles, then build
 submission/JOURNAL_PROFILE.md and submission/REQUIREMENTS.csv from them (every rule quoted from the guide).

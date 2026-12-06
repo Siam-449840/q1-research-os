@@ -42,7 +42,7 @@ Antigravity (folder-টা workspace হিসেবে খুলুন)। প�
 
 ## ৪. Proposal লেখা
 
-`PROPOSAL.md`-এ ১৩টা অংশ। প্রতিটা `<placeholder>` বদলে দিন, তারপর যাচাই করুন:
+`PROPOSAL.md`-এ ১৫টা অংশ (০–১৪)। প্রতিটা `<placeholder>` বদলে দিন, তারপর যাচাই করুন:
 
 ```bash
 rosctl lint-proposal    # লক্ষ্য: কোনো blocker নেই, score 90+

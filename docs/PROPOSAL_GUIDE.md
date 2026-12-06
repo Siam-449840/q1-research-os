@@ -1,6 +1,6 @@
 # How to write a proposal that gets the best out of Q1 Research OS
 
-The agent does 90–95 % of the work, but it can only be as good as its brief. `PROPOSAL.md` is that
+The agent can handle most of the mechanical execution (an unverified estimate of 90–95 % of routine tasks; not benchmarked against a manual baseline), but it can only be as good as its brief. `PROPOSAL.md` is that
 brief: the single document that decides **what** is studied, **how** success is judged, and **what the
 agent may decide alone**. An hour spent sharpening it saves weeks of work in the wrong direction.
 

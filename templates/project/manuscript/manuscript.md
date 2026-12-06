@@ -2,7 +2,7 @@
 
 <!-- Write in this order: Methods → Results → Discussion → Introduction → Conclusion → Abstract → Title.
 Every number needs a row in ledgers/NUMBER_PROVENANCE.csv; every [@citekey] needs a row in
-ledgers/CLAIM_SUPPORT.csv. Put software versions, seeds and IDs in `code spans`. -->
+ledgers/CLAIM_SUPPORT.csv. Put software name+version, seeds and IDs in `code spans` (e.g. `Python 3.12`, never bare numbers). -->
 
 ## Abstract
 
@@ -38,7 +38,7 @@ ledgers/CLAIM_SUPPORT.csv. Put software versions, seeds and IDs in `code spans`.
 
 ## Data Availability
 
-<dataset sources and access; processed data archive DOI (placeholder until the owner uploads)>
+<dataset sources and access; processed data archive DOI (placeholder until archived and deposited)>
 
 ## Code Availability
 
@@ -46,7 +46,7 @@ ledgers/CLAIM_SUPPORT.csv. Put software versions, seeds and IDs in `code spans`.
 
 ## Declaration of Generative AI Use
 
-<run `rosctl declare-ai` and paste its statement here after checking it is true; name the tasks the tools assisted with, never 'written by AI'>
+<run `rosctl declare-ai` and paste its statement here (using the heading required by the target publisher if different) after checking it is true; name the tasks the tools assisted with, never 'written by AI'>
 
 ## Author Contributions (CRediT)
 

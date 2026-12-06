@@ -340,12 +340,20 @@ def check_presentation(text: str, figure_files: Sequence[str]) -> Findings:
     """Every figure embedded with a real caption, every table captioned, every display equation well formed. [C93]"""
     blockers: List[str] = []
     captions = {path.rsplit("/", 1)[-1]: cap for cap, path in CAPTIONED_IMAGE_RE.findall(text)}
+    captions_by_stem = {name.rsplit(".", 1)[0]: cap for name, cap in captions.items() if "." in name}
+    manifest_stems = {}
     for f in figure_files:
         name = f.rsplit("/", 1)[-1]
-        if name not in captions:
+        if "." in name:
+            manifest_stems.setdefault(name.rsplit(".", 1)[0], set()).add(name)
+    for f in figure_files:
+        name = f.rsplit("/", 1)[-1]
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        paired_embedded = stem in captions_by_stem and len(manifest_stems.get(stem, set())) > 1
+        if name not in captions and not paired_embedded:
             blockers.append(f"{f} is not embedded with ![caption](figures/{name}); a figure without a caption cannot be "
                             "submitted, and the Word export would drop it [C93]")
-        elif words(captions[name]) < MIN_FIGURE_CAPTION_WORDS:
+        elif name in captions and words(captions[name]) < MIN_FIGURE_CAPTION_WORDS:
             blockers.append(f"{f}: caption has {words(captions[name])} words (< {MIN_FIGURE_CAPTION_WORDS}); say what is "
                             "shown, the units and what the error bars are [C93]")
     lines = text.splitlines()

@@ -40,7 +40,9 @@ Do NOT give them PROPOSAL.md, chat history or the author's opinions.
 ## Output files
 
 - `review/REVIEW_<role>_v<N>.md` with role ∈ `editor`, `methods`, `domain`, `reproducibility`
-  (≥ 150 words each; the review gate requires all four).
+  (≥ 150 words each; the review gate requires all four). Start every review file with
+  `Reviewer: <model id or human name>` (C47 requires at least one reviewer independent of the drafting model
+  logged in `ledgers/AI_USAGE_LOG.csv`).
 - `review/ISSUES.csv`: `issue_id, reviewer, severity (major|minor), location, issue, action,
   status (open|resolved|justified), resolution_note`.
 - `review/Q1_SCORECARD.csv`: editor consolidates one score (1–5) per rubric dimension with evidence.

@@ -102,7 +102,7 @@ def packet_fingerprint(root: Path, stage: str) -> str:
 
 
 def packet_refusal(root: Path, stage: str) -> str:
-    """'' when the packet exists and matches the current project; otherwise why approval must wait. [C95]"""
+    """'' when the packet exists and matches the current project; otherwise why approval must wait. [C97]"""
     m = PACKET_FP_RE.search(read_text(root / packet_rel(stage)))
     if not m:
         return f"{packet_rel(stage)} is missing: run `rosctl packet {stage}` and read it before approving"

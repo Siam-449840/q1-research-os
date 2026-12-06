@@ -1,6 +1,7 @@
 # Domain pack: <your discipline>
 
-> Copy this folder to `domains/<your-discipline>/`, fill every file, and open a pull request.
+> Copy this folder to `domains/<your-discipline>/`, fill every file, add or update the discipline's row in
+> `core/DISCIPLINES.csv` with `tier=A` (required so `load_disciplines()` stays in sync), and open a pull request.
 > `rosctl init <dir> --domain <your-discipline>` will then copy it into new projects as `.ros/domain/`.
 > Without a filled pack the pipeline still works, but the agent has to rely on general knowledge.
 

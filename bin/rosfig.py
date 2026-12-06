@@ -49,12 +49,20 @@ def _jpeg(data: bytes) -> ImageInfo:
     width = height = None
     dpi = None
     pos = 2
-    while pos + 4 <= len(data) and data[pos] == 0xFF:
+    while pos + 2 <= len(data) and data[pos] == 0xFF:
+        while pos + 1 < len(data) and data[pos + 1] == 0xFF:  # JPEG fill bytes
+            pos += 1
+        if pos + 2 > len(data):
+            break
         marker = data[pos + 1]
-        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:  # markers without a length field
+        if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:  # markers without a length field
             pos += 2
             continue
+        if pos + 4 > len(data):
+            break
         length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+        if length < 2:
+            break
         seg = data[pos + 4:pos + 2 + length]
         if marker == 0xE0 and seg[:5] == b"JFIF\x00" and len(seg) >= 12:
             units, xd = seg[7], struct.unpack(">H", seg[8:10])[0]
@@ -68,21 +76,31 @@ def _jpeg(data: bytes) -> ImageInfo:
 
 
 def _tiff(data: bytes) -> ImageInfo:
+    if len(data) < 8:
+        return None, None, None
     end = "<" if data[:2] == b"II" else ">"
-    (ifd,) = struct.unpack(end + "I", data[4:8])
-    (count,) = struct.unpack(end + "H", data[ifd:ifd + 2])
-    tags = {}
-    for i in range(count):
-        e = ifd + 2 + 12 * i
-        tag, typ, _n, raw = struct.unpack(end + "HHI4s", data[e:e + 12])
-        if typ == 3:
-            tags[tag] = struct.unpack(end + "H", raw[:2])[0]
-        elif typ == 4:
-            tags[tag] = struct.unpack(end + "I", raw)[0]
-        elif typ == 5:
-            (off,) = struct.unpack(end + "I", raw)
-            num, den = struct.unpack(end + "II", data[off:off + 8])
-            tags[tag] = num / den if den else None
+    try:
+        (ifd,) = struct.unpack(end + "I", data[4:8])
+        if ifd + 2 > len(data):
+            return None, None, None
+        (count,) = struct.unpack(end + "H", data[ifd:ifd + 2])
+        tags = {}
+        for i in range(count):
+            e = ifd + 2 + 12 * i
+            if e + 12 > len(data):
+                break
+            tag, typ, _n, raw = struct.unpack(end + "HHI4s", data[e:e + 12])
+            if typ == 3:
+                tags[tag] = struct.unpack(end + "H", raw[:2])[0]
+            elif typ == 4:
+                tags[tag] = struct.unpack(end + "I", raw)[0]
+            elif typ == 5:
+                (off,) = struct.unpack(end + "I", raw)
+                if off + 8 <= len(data):
+                    num, den = struct.unpack(end + "II", data[off:off + 8])
+                    tags[tag] = num / den if den else None
+    except struct.error:
+        return None, None, None
     xres, unit = tags.get(282), tags.get(296, 2)
     dpi = None if xres is None else xres if unit == 2 else xres * CM_PER_INCH if unit == 3 else None
     return tags.get(256), tags.get(257), dpi

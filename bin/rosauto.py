@@ -292,11 +292,13 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
 # ----------------------------------------------------------------------------- data download (E25, E26, E32)
 
 def download_filename(url: str, dataset_id: str) -> str:
-    """Readable file name: URL basename, plus an extension inferred from a `format=` query when missing."""
+    """Readable file name: URL basename, plus a safe extension inferred from a `format=` query when missing."""
     parsed = urllib.parse.urlparse(url)
-    name = Path(parsed.path).name or dataset_id
+    raw_name = Path(urllib.parse.unquote(parsed.path)).name
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".") or dataset_id
     if not Path(name).suffix:
-        fmt = (urllib.parse.parse_qs(parsed.query).get("format") or [""])[0].lower()
+        fmt_raw = (urllib.parse.parse_qs(parsed.query).get("format") or [""])[0].lower()
+        fmt = re.sub(r"[^a-z0-9]", "", fmt_raw)[:12]
         name = f"{dataset_id}_{name}.{fmt or 'dat'}"
     return name
 
@@ -307,15 +309,21 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
         raise RuntimeError("only http(s) sources are accepted")
     if not license_.strip():
         raise RuntimeError("--license is required: read it on the source page; never guess")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", dataset_id):
+        raise RuntimeError("invalid --id (use letters, digits, dots, dashes or underscores)")
     filename = download_filename(url, dataset_id)
-    target = root / "data/raw" / dataset_id / filename
+    root_res = root.resolve()
+    raw_root = (root_res / "data/raw").resolve()
+    target = (raw_root / dataset_id / filename).resolve()
+    if raw_root not in target.parents:
+        raise RuntimeError("refused path outside data/raw/")
     if target.exists():
-        raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
+        raise RuntimeError(f"{target.relative_to(root_res)} exists; raw data is never overwritten")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(fetch_bytes(url))
     row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url, "origin": "public",
            "version_or_access_date": f"accessed {today()}", "license": license_,
-           "path": str(target.relative_to(root)), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
+           "path": str(target.relative_to(root_res)), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
            "notes": "downloaded by rosctl fetch"}
     append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
     target.chmod(0o444)

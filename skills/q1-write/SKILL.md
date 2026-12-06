@@ -15,8 +15,8 @@ Read in full (not skimmed):
 
 1. `submission/JOURNAL_PROFILE.md`: section names and order, word limits, abstract format, keywords,
    highlights, reference style, house style. These are the journal's rules, copied from its guide in protocol.
-2. The exemplar papers listed in the profile (full text in `literature/text/`; fetch them with
-   `rosctl add-ref` + `rosctl fetch-text`). Write down in the profile's "Structure and tone" section how they
+2. The exemplar papers listed in the profile (saved under `submission/exemplars/` with
+   `rosctl journal save <url> --to exemplar --name <paper>`; full text in `literature/text/` if also cited). Write down in the profile's "Structure and tone" section how they
    state the gap, report results and place limitations. Model the manuscript on them, not on a generic
    template.
 3. `literature/NOVELTY_VERDICT.md`, `protocol/PROTOCOL.md`, `ledgers/PROTOCOL_EXECUTION.csv`, the results
@@ -110,7 +110,8 @@ for length, run the checks after every chunk, and paste the gate output instead 
 ## 7. Word export
 
 - Supervisor copy: `rosctl export-docx --draft --with-sources` (marked DRAFT; evidence bindings visible).
-- Final copy: `rosctl export-docx` refuses while the manuscript gate fails. Output: `submission/out/manuscript.docx`.
+- Final copy: `rosctl export-docx` writes a marked `submission/out/manuscript_DRAFT.docx` if the manuscript gate
+  or `final_audit` (Stage 9 review, C99) has not passed; once both pass, it writes `submission/out/manuscript.docx`.
 - Journal formatting: references use `submission/style.csl` (downloaded automatically from the CSL repository
   when the profile says `Reference style: ... (CSL: <name>)`); page styles use `submission/reference.docx`
   if the journal provides a Word template (open it, save it as reference.docx).

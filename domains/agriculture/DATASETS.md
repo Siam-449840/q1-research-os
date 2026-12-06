@@ -14,7 +14,7 @@
 | AgERA5 | ERA5 derived daily agro-meteorological indicators | CDS | https://cds.climate.copernicus.eu/ |
 | CHIRPS | Quasi-global gridded rainfall, 0.05°, 1981– | Download / GEE | https://www.chc.ucsb.edu/data/chirps |
 | WorldClim | Climate normals and CMIP6 downscaled projections | Download | https://www.worldclim.org/ |
-| CMIP6 (ESGF) | Global climate model projections | ESGF nodes | https://esgf.llnl.gov/ |
+| CMIP6 (ESGF) | Global climate model projections | ESGF MetaGrid / STAC nodes (legacy CoG retired) | https://aims2.llnl.gov/ |
 | GHCN-Daily | Station observations | NOAA NCEI | https://www.ncei.noaa.gov/products/land-based-station/global-historical-climatology-network-daily |
 
 ## Satellite & geospatial
@@ -23,10 +23,10 @@
 |---|---|---|---|
 | Sentinel-2 / Sentinel-1 | 10 m optical / C-band SAR | Copernicus Data Space (free) | https://dataspace.copernicus.eu/ |
 | Landsat Collection 2 | 30 m optical/thermal, 1984– | USGS EarthExplorer / GEE | https://www.usgs.gov/landsat-missions |
-| MODIS (e.g. MOD13Q1 NDVI/EVI) | 250 m–1 km vegetation, LST, ET, 2000– | NASA LP DAAC / GEE | https://lpdaac.usgs.gov/ |
+| MODIS / VIIRS (MOD13Q1, VNP13Q1) | 250 m–1 km vegetation, LST, ET, 2000– (legacy LP DAAC Data Pool retired 2025) | NASA Earthdata Cloud / AppEEARS / GEE | https://search.earthdata.nasa.gov/ |
 | Google Earth Engine catalog | Petabyte catalog + compute (free for research/non-commercial) | GEE | https://developers.google.com/earth-engine/datasets |
 | Microsoft Planetary Computer | STAC catalog of analysis-ready data | STAC API | https://planetarycomputer.microsoft.com/ |
-| FAO WaPOR | Water productivity, ET, biomass (Africa & Near East) | Portal / API | https://data.apps.fao.org/wapor/ |
+| FAO WaPOR v3 | Water productivity, ET, biomass (Global Level 1 ~300 m; Level 2 100 m) | Portal / API / GEE | https://data.apps.fao.org/wapor/ |
 | OpenET | Field-scale ET (USA) | Portal / API | https://openetdata.org/ |
 | SMAP | Soil moisture | NASA NSIDC | https://smap.jpl.nasa.gov/ |
 | ESA WorldCover / WorldCereal | Land cover / crop type maps | Download / GEE | https://esa-worldcover.org/ and https://esa-worldcereal.org/ |
@@ -39,7 +39,7 @@
 | USDA NASS Quick Stats | US county/state crop statistics | API (free key) | https://quickstats.nass.usda.gov/ |
 | Eurostat agriculture | EU regional crop and farm statistics | API | https://ec.europa.eu/eurostat/ |
 | MapSPAM | Gridded crop area/production/yield (by crop, by system) | Download | https://www.mapspam.info/ |
-| FAO GAEZ v4 | Agro-ecological zones, suitability, attainable yield | Portal | https://gaez.fao.org/ |
+| FAO GAEZ v5 (launched Apr 2025; v4 legacy) | Agro-ecological zones, suitability, attainable yield (2020 baseline, CMIP6) | Portal | https://gaez.fao.org/ |
 | Global Yield Gap Atlas | Yield potential and gaps by climate zone | Portal | https://www.yieldgap.org/ |
 | National statistics offices | Sub-national yields (e.g. Bangladesh Bureau of Statistics) | Reports / portals | https://bbs.gov.bd/ (example) |
 

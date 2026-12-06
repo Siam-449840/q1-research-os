@@ -209,7 +209,7 @@ ACTIONS: List[dict] = [
      "help_bn": "পাণ্ডুলিপির একটি সংখ্যা কোন results ঘর থেকে এসেছে তা locator আর rounding যাচাই করে লেখে।",
      "fields": [_f("value", "Number as written", required=True, label_bn="লেখা সংখ্যা"),
                 _f("results_file", "Results file", required=True, label_bn="Results ফাইল"),
-                _f("locator", "Locator (e.g. row=A1:col=estimate)", required=True, label_bn="Locator"),
+                _f("locator", "Locator (e.g. model=rf:rmse or $.metrics.rmse)", required=True, label_bn="Locator"),
                 _f("at", "Where in the manuscript (e.g. manuscript/manuscript.md:12)", required=True, label_bn="পাণ্ডুলিপির কোথায়"),
                 _f("script", "Script (optional)", label_bn="Script (ঐচ্ছিক)")],
      "argv": lambda v: ["cite-number", v["value"], v["results_file"], v["locator"], "--at", v["at"],
@@ -293,7 +293,7 @@ ACTIONS: List[dict] = [
      "help": "Starts a domain pack for a discipline from the registry (pitfalls, datasets, search words).",
      "help_bn": "Registry থেকে একটি বিষয়ের domain pack শুরু করে (ঝুঁকি, ডেটাসেট, খোঁজার শব্দ)।",
      "fields": [_f("discipline", "Discipline id (e.g. hydrology)", required=True, label_bn="বিষয়ের id")],
-     "argv": lambda v: ["domain", "init", v["discipline"]], "no_project": True},
+     "argv": lambda v: ["domain", "init", v["discipline"]]},
     {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an old (v1) project",
      "label_bn": "পুরোনো (v1) প্রজেক্ট আপগ্রেড",
      "help": "Converts S0-S10 stages to the named stages. The old state is backed up first.",
@@ -373,6 +373,9 @@ def public_catalog() -> dict:
     return {"actions": [strip(a) for a in ACTIONS], "human": [strip(a) for a in HUMAN_ACTIONS]}
 
 
+MULTI_TOKEN_FIELDS = {"paths", "dois", "keys", "files"}
+
+
 def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]:
     """Only declared fields, bounded strings, choices from the list. Raises ValueError with a plain message."""
     clean: Dict[str, object] = {}
@@ -394,6 +397,13 @@ def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]
             raise ValueError(f"'{f['label']}' must be a stage id")
         if val.startswith("-") and f["type"] != "longtext":
             raise ValueError(f"'{f['label']}' may not start with '-'")
+        if val and f["name"] in MULTI_TOKEN_FIELDS:
+            try:
+                toks = shlex.split(val)
+            except ValueError as exc:
+                raise ValueError(f"'{f['label']}' has unmatched quotes") from exc
+            if any(tok.startswith("-") for tok in toks):
+                raise ValueError(f"'{f['label']}' items may not start with '-'")
         clean[f["name"]] = val
     return clean
 
@@ -412,12 +422,13 @@ class Job:
         self.id, self.label, self.argv, self.cwd, self.kind = jid, label, argv, cwd, kind
         self.started, self.ended, self.code = time.time(), None, None
         self.lines: List[str] = []
+        self.offset: int = 0
         self.proc: Optional[subprocess.Popen] = None
         self.on_end: Optional[Callable[["Job"], None]] = None
 
     def summary(self) -> dict:
         return {"id": self.id, "label": self.label, "kind": self.kind, "started": self.started, "ended": self.ended,
-                "code": self.code, "running": self.ended is None, "lines": len(self.lines),
+                "code": self.code, "running": self.ended is None, "lines": self.offset + len(self.lines),
                 "command": display_command(self.argv)}
 
 
@@ -460,33 +471,41 @@ class JobManager:
     def _pump(self, job: Job) -> None:
         assert job.proc is not None and job.proc.stdout is not None
         for line in job.proc.stdout:
-            job.lines.append(line.rstrip("\n"))
-            if len(job.lines) > MAX_LINES:
-                del job.lines[: len(job.lines) - MAX_LINES]
+            with self.lock:
+                job.lines.append(line.rstrip("\n"))
+                if len(job.lines) > MAX_LINES:
+                    drop = len(job.lines) - MAX_LINES
+                    del job.lines[:drop]
+                    job.offset += drop
         job.proc.stdout.close()
         job.code = job.proc.wait()
         if job.on_end:
             try:
                 job.on_end(job)
             except Exception as exc:  # the checkpoint must never hide the job's own result
-                job.lines.append(f"[checkpoint could not be saved: {exc}]")
+                with self.lock:
+                    job.lines.append(f"[checkpoint could not be saved: {exc}]")
         job.ended = time.time()
 
     def stop(self, jid: str) -> None:
-        job = self.jobs.get(jid)
-        if not job or job.ended is not None or job.proc is None:
-            raise ValueError("no running job with that id")
-        job.proc.terminate()
-        job.lines.append("[stopped by you in the Studio]")
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job or job.ended is not None or job.proc is None:
+                raise ValueError("no running job with that id")
+            job.proc.terminate()
+            job.lines.append("[stopped by you in the Studio]")
 
     def listing(self) -> List[dict]:
-        return [self.jobs[j].summary() for j in reversed(self.order) if j in self.jobs]
+        with self.lock:
+            return [self.jobs[j].summary() for j in reversed(self.order) if j in self.jobs]
 
     def output(self, jid: str, since: int) -> dict:
-        job = self.jobs.get(jid)
-        if not job:
-            raise ValueError("no such job")
-        return {**job.summary(), "since": since, "text": job.lines[since:]}
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job:
+                raise ValueError("no such job")
+            start = max(0, since - job.offset)
+            return {**job.summary(), "since": since, "next_since": job.offset + len(job.lines), "text": list(job.lines[start:])}
 
 
 # --------------------------------------------------------------------------- per-user files (never in a project)
@@ -517,7 +536,7 @@ def load_prefs() -> dict:
 def save_prefs(prefs: dict) -> None:
     path = _studio_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
     tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
 
@@ -555,14 +574,22 @@ def _write_script(lines: List[str], suffix: str) -> Path:
     return path
 
 
+def _ps_quote(value: object) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
 def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -> Tuple[Path, List[str]]:
     """A single-use script for a new terminal window, and the command that opens it."""
     plat = platform_name()
     if plat == "windows":
-        body = ["@echo off", f"title {title}", f'cd /d "{cwd}"', *[f"echo {b}" for b in banner], "echo.",
-                subprocess.list2cmdline(argv), "echo.", "pause"]
-        path = _write_script(body, ".bat")
-        return path, ["cmd", "/c", "start", "", str(path)]
+        ps_lines = [f"$Host.UI.RawUI.WindowTitle = {_ps_quote(title)}",
+                    f"Set-Location -LiteralPath {_ps_quote(cwd)}",
+                    *[f"Write-Host {_ps_quote(b)}" for b in banner], "Write-Host ''",
+                    "& " + " ".join(_ps_quote(a) for a in argv),
+                    "Write-Host ''", "Read-Host 'Press Enter to close this window' | Out-Null"]
+        ps1 = _write_script(ps_lines, ".ps1")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1}"'], ".bat")
+        return bat, ["cmd", "/c", "start", "", str(bat)]
     body = ["#!/bin/bash", f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
             "clear", *[f"echo {shlex.quote(b)}" for b in banner], "echo",
             " ".join(shlex.quote(a) for a in argv), "echo", "read -r -p 'Press Enter to close this window. ' _"]
@@ -706,7 +733,7 @@ def save_checkpoint(root: Path, data: dict) -> dict:
     path = checkpoint_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**data, "project": str(root), "updated": time.time()}
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, path)
     return data
@@ -837,10 +864,13 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
     pfile = _write_script([prompt], ".txt")
     flag = agent.get("interactive", [])
     if plat == "windows":
-        ps = (f"$env:Path = '{rosctl_shim_dir()};' + $env:Path; $p = Get-Content -Raw '{pfile}'; "
-              f"Set-Location '{root}'; & {cli} {' '.join(flag)} $p")
-        bat = _write_script(["@echo off", f"title {agent['name']} - Q1 Research OS",
-                             f'powershell -NoProfile -NoExit -Command "{ps}"'], ".bat")
+        ps_lines = [f"$Host.UI.RawUI.WindowTitle = {_ps_quote(agent['name'] + ' - Q1 Research OS')}",
+                    f"$env:Path = {_ps_quote(str(rosctl_shim_dir()) + ';')} + $env:Path",
+                    f"$p = Get-Content -Raw -LiteralPath {_ps_quote(pfile)}",
+                    f"Set-Location -LiteralPath {_ps_quote(root)}",
+                    "& " + " ".join([_ps_quote(cli), *(_ps_quote(x) for x in flag), "$p"])]
+        ps1 = _write_script(ps_lines, ".ps1")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1}"'], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
     inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
              f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
@@ -918,11 +948,12 @@ class Studio:
 
     def stale(self, state: dict, fresh: bool = False) -> List[str]:
         """stale_stages re-fingerprints the inputs (seconds on a big project): reuse it for 20 s unless asked."""
-        key = json.dumps({k: state.get(k) for k in ("passed", "approvals")}, sort_keys=True, default=str)
+        root = self.need_root()
+        key = json.dumps({"root": str(root), **{k: state.get(k) for k in ("passed", "approvals")}}, sort_keys=True, default=str)
         cached = self._stale
         if not fresh and cached and cached[1] == key and time.time() - cached[0] < 20:
             return cached[2]
-        value = self.ros.stale_stages(self.need_root(), state)
+        value = self.ros.stale_stages(root, state)
         self._stale = (time.time(), key, value)
         return value
 
@@ -1028,9 +1059,14 @@ class Studio:
                         "checklist": checklists.get(st, []),
                         "packet": ros.packet_rel(st), "packet_exists": packet.is_file(),
                         "command": f"rosctl approve {st}"})
+        prop_was_approved = bool(state.get("proposal_approval"))
+        manifest_entries = ros.read_manifest(root)[0]
+        prop_ok = prop_was_approved and ros.check_proposal_lock(root, state, manifest_entries).ok
         out.insert(2, {"stage": "proposal", "name": "Proposal (the approved text is locked by its fingerprint)",
-                       "approved": bool(state.get("proposal_approval")), "was_approved": bool(state.get("proposal_approval")),
-                       "stale": False, "passed": False, "current": False, "approved_at": (state.get("proposal_approval") or {}).get("at", ""),
+                       "approved": prop_ok, "was_approved": prop_was_approved,
+                       "stale": prop_was_approved and not prop_ok, "passed": prop_ok,
+                       "current": ("literature" in state.get("approvals", {}) and not prop_ok),
+                       "approved_at": (state.get("proposal_approval") or {}).get("at", ""),
                        "checklist": [], "packet": "", "packet_exists": False, "command": "rosctl approve proposal"})
         return 200, {"approvals": out, "note": "Approvals are typed by you in a secure window. The app cannot approve."}
 
@@ -1200,7 +1236,9 @@ class Studio:
                 except (OSError, ValueError, SystemExit):
                     row["exists"] = False
             rows.append(row)
-        domains = sorted(d.name for d in (self.ros.FRAMEWORK_ROOT / "domains").iterdir() if d.is_dir())
+        deep = sorted(d.name for d in (self.ros.FRAMEWORK_ROOT / "domains").iterdir() if d.is_dir())
+        reg = sorted(k for k in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT) if k not in deep)
+        domains = [*deep, *reg]
         return 200, {"projects": rows, "current": str(self.root) if self.root else None, "domains": domains,
                      "home": str(Path.home())}
 
@@ -1209,6 +1247,7 @@ class Studio:
         if not is_project(path):
             raise ValueError("that folder is not a Q1 Research OS project (no .ros/state.json). Use 'New project'.")
         self.root = path.resolve()
+        self._stale = None
         remember_project(self.root)
         return 200, {"project": str(self.root)}
 
@@ -1223,7 +1262,7 @@ class Studio:
             raise ValueError("choose track A or B")
         if not parent.is_dir():
             raise ValueError("the parent folder does not exist")
-        if not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir():
+        if not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir() and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT):
             raise ValueError("unknown domain pack")
         target = parent / name
         if target.exists() and any(target.iterdir()):
@@ -1234,6 +1273,7 @@ class Studio:
         if out.returncode != 0 or not is_project(target):
             raise ValueError((out.stdout + out.stderr).strip()[-1500:] or "init failed")
         self.root = target.resolve()
+        self._stale = None
         remember_project(self.root)
         return 200, {"project": str(self.root), "log": out.stdout[-3000:]}
 

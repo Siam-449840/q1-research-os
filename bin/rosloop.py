@@ -66,33 +66,33 @@ def excluded_inputs(root: Path) -> set:
 
 def track_problems(root: Path, state: dict, entries: List[dict]) -> List[str]:
     """The track is chosen once (`rosctl init --track`, or the owner's `rosctl track set`), chained into STAGE_MANIFEST,
-    and every file must agree with it: a dropped brief or an edited Metadata line cannot switch the rules. [C102]"""
+    and every file must agree with it: a dropped brief or an edited Metadata line cannot switch the rules. [C104]"""
     track = project_track(state)
     if track not in TRACKS:
         return ["no proposal track recorded: create projects with `rosctl init --track A|B`; for an existing project "
-                "the owner runs `rosctl track set A|B --reason \"...\"` in a real terminal [C102]"]
+                "the owner runs `rosctl track set A|B --reason \"...\"` in a real terminal [C104]"]
     logged = [e for e in entries if e.get("event") == TRACK_EVENT]
     out = []
     if not logged or logged[-1].get("track") != track:
         out.append(f"the recorded track {track} has no matching STAGE_MANIFEST entry (state edited by hand): the owner "
-                   f"runs `rosctl track set A|B --reason \"...\"` [C102]")
+                   f"runs `rosctl track set A|B --reason \"...\"` [C104]")
     declared = proposal_track(read_text(root / PROPOSAL))
     if declared and declared != track:
         out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: tracks change "
-                   f"only through the owner's `rosctl track set` [C102]")
+                   f"only through the owner's `rosctl track set` [C104]")
     if track == "B" and (root / BRIEF).exists():
         out.append(f"{BRIEF} exists but this is a Track B project (the researcher's proposal is the intake input): "
-                   f"remove it, or the owner switches tracks with `rosctl track set A` [C102]")
+                   f"remove it, or the owner switches tracks with `rosctl track set A` [C104]")
     return out
 
 
 def check_brief(root: Path) -> Report:
-    """Track A intake: a short brief, no gap claims yet (they come from the literature stage). [C102]"""
+    """Track A intake: a short brief, no gap claims yet (they come from the literature stage). [C104]"""
     rep = Report("brief")
     text = read_text(root / BRIEF)
     if not text:
         rep.block(f"Track A starts from {BRIEF} (topic, question idea, data idea, journal idea): copy "
-                  f"{BRIEF_TEMPLATE} from the framework or ask the agent to interview you [C102]")
+                  f"{BRIEF_TEMPLATE} from the framework or ask the agent to interview you [C104]")
         return rep
     if words(text) < MIN_BRIEF_WORDS:
         rep.block(f"{BRIEF} has {words(text)} words (< {MIN_BRIEF_WORDS}): say what you want to find out and why")

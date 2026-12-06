@@ -22,7 +22,7 @@ C20,auto,literature,stage_literature,Novelty verdict has contrary-evidence and s
 C21,auto,intake,lint_proposal,"Proposal lint: falsifiable hypotheses, decision rules, data, validation",test_blank_template_is_blocked_to_prevent_agents_starting_on_placeholders;test_hypothesis_without_decision_rule_is_blocked_because_it_cannot_be_falsified
 C22,auto,intake,check_neutral_questions,Research questions must not presuppose answers,test_leading_research_question_is_blocked
 C23,auto,protocol,stage_protocol,Protocol SHA-256 frozen at protocol; changes only as dated deviations,test_protocol_edit_after_freeze_is_detected_but_deviation_log_is_allowed
-C24,auto,protocol,check_protocol_requirements,Method-conditional protocol requirements (24 rules),test_protocol_method_rules_fire_and_clear
+C24,auto,protocol,check_protocol_requirements,Method-conditional protocol requirements (23 rules),test_protocol_method_rules_fire_and_clear
 C25,auto,data,stage_data,Raw data hashed and read-only,test_modified_raw_data_is_detected_by_hash
 C26,auto,data,stage_data,"Data provenance: URL, license, path",test_full_pipeline_s0_to_s10_then_fault_injection
 C27,auto,data,check_schema,"Data schema: units, types, ranges, date formats, mangled values",test_schema_catches_units_dates_decimal_commas_excel_and_bengali_digits
@@ -38,14 +38,14 @@ C36,auto,analysis,check_splits,Split manifest: no group in train and test,test_g
 C37,auto,recompute,check_recompute,Independent re-computation within tolerance,test_mismatch_is_blocked_so_silent_bugs_stop_the_pipeline
 C38,auto,manuscript,check_stats,p-values recomputed from statistics,test_inconsistent_p_value_is_blocked_and_decision_errors_named
 C39,auto,manuscript,check_numbers,Every number traced to an exact cell,test_unprovenanced_number_is_blocked_to_prevent_fabricated_results;test_value_elsewhere_in_file_no_longer_counts
-C40,auto,manuscript,check_numbers,Performance numbers must not come from training data,test_training_set_metric_is_blocked
+C40,auto,manuscript,check_metric_split,Performance numbers must not come from training data,test_training_set_metric_is_blocked
 C41,auto,manuscript,check_manuscript_structure,Every protocol hypothesis reported,test_dropped_hypothesis_and_thin_limitations_are_blocked
 C42,auto,manuscript,check_manuscript_structure,Limitations section >= 120 words,test_dropped_hypothesis_and_thin_limitations_are_blocked
 C43,auto,manuscript,check_ai_log,AI usage log and declaration consistency,test_ai_usage_log_required_and_declared
 C44,auto,manuscript,check_manuscript_structure,"Required sections, no placeholders or [VERIFY]",test_full_pipeline_s0_to_s10_then_fault_injection
 C45,auto,figures,stage_figures,"Figures script-generated from logged runs, error bars declared",test_figure_needs_error_bar_type_and_logged_script
 C46,auto,review,check_review,"Four independent reviewer reports, no self-scoring",test_self_review_without_reports_is_blocked
-C47,auto,review,check_review,At least one reviewer differs from the drafting model,test_reviews_all_by_drafting_model_are_blocked
+C47,auto,review,check_reviewer_diversity,At least one reviewer differs from the drafting model,test_reviews_all_by_drafting_model_are_blocked
 C48,auto,manuscript,check_participant_quotes,Participant quotes must occur in raw transcripts,test_invented_participant_quote_is_blocked
 C49,auto,literature,check_injection,Prompt-injection scan of sources; human acknowledgement required,test_prompt_injection_in_sources_blocks_until_human_ack
 C50,auto,submission,stage_submission,Journal verified by owner with source and date,test_full_pipeline_s0_to_s10_then_fault_injection
