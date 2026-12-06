@@ -765,7 +765,7 @@ const VIEWS = {
     if (!d.bundles.length) blocked.append(el("p", {class: "muted"}, t("r_none")));
     d.bundles.forEach((b, i) => {
       const msg = el("span", {class: "muted small"});
-      const btn = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { try { const r = await api("/api/hermes/save", {id: b.id}); msg.textContent = "✓ " + r.saved; btn.disabled = true; } catch (e) { msg.textContent = e.message; } }}, t("save"));
+      const btn = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { btn.disabled = true; try { const r = await api("/api/hermes/save", {id: b.id}); msg.textContent = "✓ " + r.saved; } catch (e) { btn.disabled = false; msg.textContent = e.message; } }}, t("save"));
       blocked.append(el("pre", {class: "doc"}, d.bytes[i]), el("div", {class: "row", style: "margin-top:8px"}, btn, msg));
     });
     v.append(blocked);
@@ -776,7 +776,7 @@ const VIEWS = {
       el("button", {class: "btn", on: async () => {
         const r = await api("/api/hermes/describe", {message: m.value, command: c.value});
         const note = el("span", {class: "muted small"});
-        const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; save.disabled = true; } catch (e) { note.textContent = e.message; } }}, t("save"));
+        const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { save.disabled = true; try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; } catch (e) { save.disabled = false; note.textContent = e.message; } }}, t("save"));
         out.replaceChildren(el("pre", {class: "doc", style: "margin-top:12px"}, r.bytes), el("div", {class: "row", style: "margin-top:8px"}, save, note));
       }}, t("preview")), out));
   }

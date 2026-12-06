@@ -374,20 +374,30 @@ def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
 
 
 AI_HEADING_RE = re.compile(
-    r"generative ai|large language models?|ai tools?|artificial intelligence|ai-assisted|ai use|ai disclosure", re.I)
+    r"\b(?:generative ai|ai[- ]assisted|ai use|ai tools?|ai disclosure)\b"
+    r"|\b(?:use of|declaration of|statement on|disclosure of)\s+(?:generative\s+)?(?:ai|artificial intelligence|large language models?|llms?)\b"
+    r"|\b(?:artificial intelligence|large language models?|llms?)\s+(?:use|declaration|statement|disclosure)\b",
+    re.I,
+)
+AI_ACK_BODY_RE = re.compile(
+    r"\b(?:generative ai|ai[- ]assisted|ai tools?|artificial intelligence|llms?|large language models?)\b",
+    re.I,
+)
 
 
 def _ai_declaration_body(text: str) -> str:
-    """Return body text of any publisher-standard AI declaration heading (incl. IEEE Acknowledgments)."""
-    heads = list(re.finditer(r"^(#{1,6})\s+(.+)$", text, re.M))
+    """Return body text of any publisher-standard AI declaration heading (incl. IEEE Acknowledgments with AI disclosure)."""
+    clean = strip_code(text)
+    heads = list(re.finditer(r"^(#{1,6})\s+(.+)$", clean, re.M))
     chunks = []
     for i, m in enumerate(heads):
         title = m.group(2)
-        if AI_HEADING_RE.search(title) or re.search(r"acknowledg", title, re.I):
+        is_ai_head = bool(AI_HEADING_RE.search(title))
+        if is_ai_head or re.search(r"\backnowledg", title, re.I):
             level = len(m.group(1))
-            end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= level), len(text))
-            body = text[m.end():end]
-            if AI_HEADING_RE.search(title) or re.search(r"\b(ai|artificial intelligence|llm|language model|assisted)\b", body, re.I):
+            end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= level), len(clean))
+            body = clean[m.end():end]
+            if is_ai_head or AI_ACK_BODY_RE.search(body):
                 chunks.append(body)
     return "\n".join(chunks)
 
@@ -395,10 +405,13 @@ def _ai_declaration_body(text: str) -> str:
 def check_manuscript_structure(root: Path) -> Report:
     rep = Report("manuscript")
     text = "\n".join(read_text(p) for p in manuscript_files(root))
-    low_heads = " | ".join(h.lower() for h in re.findall(r"^#{1,3}\s+(.+)$", text, re.M))
+    clean = strip_code(text)
+    heads_list = [h.strip() for h in re.findall(r"^#{1,3}\s+(.+)$", clean, re.M)]
+    low_heads = " | ".join(h.lower() for h in heads_list)
     for sec in MANUSCRIPT_SECTIONS:
         if sec == "generative ai":
-            if not (sec in low_heads or AI_HEADING_RE.search(low_heads) or _ai_declaration_body(text).strip()):
+            has_ai = any(sec in h.lower() or AI_HEADING_RE.search(h) for h in heads_list) or bool(_ai_declaration_body(clean).strip())
+            if not has_ai:
                 rep.block(f"manuscript is missing a '{sec}' section heading")
         elif sec not in low_heads:
             rep.block(f"manuscript is missing a '{sec}' section heading")
@@ -503,11 +516,15 @@ def check_injection(root: Path, state: dict) -> Report:
         if not base.is_dir():
             continue
         for f in sorted(base.rglob("*")):
+            if base.name == "review" and f.name.startswith("PACKET_"):
+                continue  # OS-generated review packets quote gate blockers verbatim; never self-flag
             if f.is_file() and f.suffix.lower() in {".txt", ".md", ".html", ".json", ".csv"}:
-                found = rosqa.scan_injection(read_text(f))
-                if found and acks.get(str(f.relative_to(root))) != sha256_file(f):
-                    rep.block(f"possible prompt injection in {f.relative_to(root)}: {found} - owner must inspect and run "
-                              f"`rosctl ack-injection {f.relative_to(root)}` [E107]")
+                raw = f.read_text(encoding="utf-8", errors="replace")
+                found = rosqa.scan_injection(raw)
+                rel = f.relative_to(root).as_posix()
+                if found and acks.get(rel) != sha256_file(f):
+                    rep.block(f"possible prompt injection in {rel}: {found} - owner must inspect and run "
+                              f"`rosctl ack-injection {rel}` [E107]")
     return rep
 
 
@@ -556,8 +573,12 @@ def tracked_outputs(root: Path) -> Dict[str, str]:
 
 
 def analysis_inputs(root: Path) -> Dict[str, str]:
-    return {str(p.relative_to(root)): sha256_file(p) for p in (root / "analysis").rglob("*")
-            if p.is_file() and "__pycache__" not in p.parts} if (root / "analysis").is_dir() else {}
+    out = {str(p.relative_to(root)): sha256_file(p) for p in (root / "analysis").rglob("*")
+           if p.is_file() and "__pycache__" not in p.parts} if (root / "analysis").is_dir() else {}
+    flow = root / "manuscript/flowchart.json"
+    if flow.is_file():
+        out["manuscript/flowchart.json"] = sha256_file(flow)
+    return out
 
 
 RETAINED_RUNS = Path("ledgers/RETAINED_RUNS.jsonl")

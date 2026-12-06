@@ -115,13 +115,13 @@ ACTIONS: List[dict] = [
      "help": "Fetches the official record for each DOI, makes a citekey and verifies it.",
      "help_bn": "প্রতিটি DOI-এর অফিসিয়াল রেকর্ড আনে, citekey বানায় আর যাচাই করে।",
      "fields": [_f("dois", "DOIs (space-separated)", required=True, label_bn="DOI (স্পেস দিয়ে আলাদা)")],
-     "argv": lambda v: ["add-ref", *v["dois"].split()]},
+     "argv": lambda v: ["add-ref", *shlex.split(v["dois"])]},
     {"id": "fetch-text", "group": "literature", "kind": "job", "network": True, "label": "Get full texts legally",
      "label_bn": "বৈধভাবে পূর্ণ লেখা আনুন",
      "help": "Tries open-access routes for each citekey and logs every attempt honestly.",
      "help_bn": "প্রতিটি citekey-এর জন্য ওপেন-অ্যাক্সেস পথ চেষ্টা করে আর প্রতিটি চেষ্টা সৎভাবে লগ করে।",
      "fields": [_f("keys", "Citekeys (space-separated)", required=True, label_bn="Citekey (স্পেস দিয়ে আলাদা)")],
-     "argv": lambda v: ["fetch-text", *v["keys"].split()]},
+     "argv": lambda v: ["fetch-text", *shlex.split(v["keys"])]},
     {"id": "verify-refs", "group": "literature", "kind": "job", "network": True, "label": "Verify all references",
      "label_bn": "সব reference যাচাই", "help": "Resolves every DOI and URL in refs.bib against registries.",
      "help_bn": "refs.bib-এর প্রতিটি DOI আর URL registry-তে মিলিয়ে দেখে।", "fields": [],
@@ -447,13 +447,17 @@ class JobManager:
         self.lock = threading.Lock()
         self.popen = popen
 
-    def busy(self, kind: str) -> Optional[Job]:
+    def _busy_unlocked(self, kind: str) -> Optional[Job]:
         return next((j for j in self.jobs.values() if j.ended is None and j.kind == kind), None)
+
+    def busy(self, kind: str) -> Optional[Job]:
+        with self.lock:
+            return self._busy_unlocked(kind)
 
     def start(self, label: str, argv: List[str], cwd: Optional[Path], kind: str = "os",
               env: Optional[Dict[str, str]] = None, on_end: Optional[Callable[[Job], None]] = None) -> Job:
         with self.lock:
-            running = self.busy(kind)
+            running = self._busy_unlocked(kind)
             if running:
                 raise ValueError(f"'{running.label}' is still running. Wait for it, or stop it in Activity.")
             job = Job(secrets.token_hex(4), label, argv, cwd, kind)
@@ -470,29 +474,37 @@ class JobManager:
 
     def _pump(self, job: Job) -> None:
         assert job.proc is not None and job.proc.stdout is not None
-        for line in job.proc.stdout:
-            with self.lock:
-                job.lines.append(line.rstrip("\n"))
-                if len(job.lines) > MAX_LINES:
-                    drop = len(job.lines) - MAX_LINES
-                    del job.lines[:drop]
-                    job.offset += drop
-        job.proc.stdout.close()
-        job.code = job.proc.wait()
-        if job.on_end:
-            try:
-                job.on_end(job)
-            except Exception as exc:  # the checkpoint must never hide the job's own result
+        try:
+            for line in job.proc.stdout:
                 with self.lock:
-                    job.lines.append(f"[checkpoint could not be saved: {exc}]")
-        job.ended = time.time()
+                    job.lines.append(line.rstrip("\n"))
+                    if len(job.lines) > MAX_LINES:
+                        drop = len(job.lines) - MAX_LINES
+                        del job.lines[:drop]
+                        job.offset += drop
+            job.proc.stdout.close()
+            code = job.proc.wait()
+            with self.lock:
+                job.code = code
+        finally:
+            if job.on_end:
+                try:
+                    job.on_end(job)
+                except Exception as exc:  # the checkpoint must never hide the job's own result
+                    with self.lock:
+                        job.lines.append(f"[checkpoint could not be saved: {exc}]")
+            with self.lock:
+                job.ended = time.time()
 
     def stop(self, jid: str) -> None:
         with self.lock:
             job = self.jobs.get(jid)
             if not job or job.ended is not None or job.proc is None:
                 raise ValueError("no running job with that id")
-            job.proc.terminate()
+            try:
+                job.proc.terminate()
+            except OSError:
+                pass
             job.lines.append("[stopped by you in the Studio]")
 
     def listing(self) -> List[dict]:
@@ -537,8 +549,12 @@ def save_prefs(prefs: dict) -> None:
     path = _studio_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def remember_project(root: Path) -> None:
@@ -559,7 +575,7 @@ def platform_name() -> str:
     return "mac" if sys.platform == "darwin" else ("windows" if os.name == "nt" else "linux")
 
 
-def _write_script(lines: List[str], suffix: str) -> Path:
+def _write_script(lines: List[str], suffix: str, encoding: str = "utf-8") -> Path:
     folder = cache_dir() / "windows"
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*"):  # keep the folder small; scripts are single-use
@@ -569,13 +585,18 @@ def _write_script(lines: List[str], suffix: str) -> Path:
         except OSError:
             pass
     path = folder / f"ros-{secrets.token_hex(4)}{suffix}"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding=encoding)
     path.chmod(0o700)
     return path
 
 
 def _ps_quote(value: object) -> str:
-    return "'" + str(value).replace("'", "''") + "'"
+    s = str(value).replace("'", "''")
+    for cp in (0x2018, 0x2019, 0x201A, 0x201B):  # PowerShell treats Unicode curly quotes as single-quote delimiters
+        ch = chr(cp)
+        if ch in s:
+            s = s.replace(ch, f"' + [char]0x{cp:04X} + '")
+    return f"'{s}'"
 
 
 def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -> Tuple[Path, List[str]]:
@@ -587,8 +608,9 @@ def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -
                     *[f"Write-Host {_ps_quote(b)}" for b in banner], "Write-Host ''",
                     "& " + " ".join(_ps_quote(a) for a in argv),
                     "Write-Host ''", "Read-Host 'Press Enter to close this window' | Out-Null"]
-        ps1 = _write_script(ps_lines, ".ps1")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1}"'], ".bat")
+        ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
+        ps1_bat = str(ps1).replace("%", "%%")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
         return bat, ["cmd", "/c", "start", "", str(bat)]
     body = ["#!/bin/bash", f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
             "clear", *[f"echo {shlex.quote(b)}" for b in banner], "echo",
@@ -734,8 +756,12 @@ def save_checkpoint(root: Path, data: dict) -> dict:
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**data, "project": str(root), "updated": time.time()}
     tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return data
 
 
@@ -866,11 +892,12 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
     if plat == "windows":
         ps_lines = [f"$Host.UI.RawUI.WindowTitle = {_ps_quote(agent['name'] + ' - Q1 Research OS')}",
                     f"$env:Path = {_ps_quote(str(rosctl_shim_dir()) + ';')} + $env:Path",
-                    f"$p = Get-Content -Raw -LiteralPath {_ps_quote(pfile)}",
+                    f"$p = Get-Content -Raw -Encoding UTF8 -LiteralPath {_ps_quote(pfile)}",
                     f"Set-Location -LiteralPath {_ps_quote(root)}",
                     "& " + " ".join([_ps_quote(cli), *(_ps_quote(x) for x in flag), "$p"])]
-        ps1 = _write_script(ps_lines, ".ps1")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1}"'], ".bat")
+        ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
+        ps1_bat = str(ps1).replace("%", "%%")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
     inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
              f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
@@ -981,11 +1008,12 @@ class Studio:
             who, step = "you", "approve_or_check"
         else:
             who, step = "ai", "work"
+        prop_ok = bool(state.get("proposal_approval")) and ros.check_proposal_lock(root, state, ros.read_manifest(root)[0]).ok
         data.update({"name": root.name, "track": state.get("track", ""), "platform": platform_name(),
                      "blocked_at": blocked.get("at", "") if blocked.get("stage") == cur else "",
                      "blocked_count": blocked.get("count", len(items)) if blocked.get("stage") == cur else 0,
                      "items": items, "next_who": who, "next_step": step, "needs_approval": needs,
-                     "proposal_approved": bool(state.get("proposal_approval")),
+                     "proposal_approved": prop_ok,
                      "passed_at": {k: v.get("at", "") for k, v in state.get("passed", {}).items()},
                      "approved_at": {k: v.get("at", "") for k, v in state.get("approvals", {}).items()}})
         return 200, data
@@ -1195,7 +1223,7 @@ class Studio:
                                     "task": task, "started": time.time(), "tail": old.get("tail", []),
                                     "history": (old.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
         job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt), root, "agent",
-                              env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, j.lines, j.code))
+                              env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, list(j.lines), j.code))
         return job.summary()
 
     def agent_resume(self, q, b):
@@ -1262,7 +1290,9 @@ class Studio:
             raise ValueError("choose track A or B")
         if not parent.is_dir():
             raise ValueError("the parent folder does not exist")
-        if not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir() and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT):
+        valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", domain)) and ".." not in domain
+        if not valid_dom or (not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir()
+                             and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT)):
             raise ValueError("unknown domain pack")
         target = parent / name
         if target.exists() and any(target.iterdir()):

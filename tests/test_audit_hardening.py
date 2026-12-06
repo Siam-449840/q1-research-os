@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -15,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import ProjectCase, quiet, rosctl  # noqa: E402
 from test_studio import PinnedPlatform  # noqa: E402
 
+import rosstages  # noqa: E402
 rosqa = rosctl.rosqa
 rosstats = rosctl.rosstats
 rosrender = rosctl.rosrender
@@ -64,6 +67,14 @@ class TestCoreScientificIntegrityFixes(ProjectCase):
         b4, _ = rosqa.check_code([f4], self.proj)
         self.assertTrue(any("swallowed silently" in x for x in b4), b4)
 
+        f5 = self.write("analysis/a5.py", "try:\n    x = 1\nexcept Exception:\n    pass  # ignore\n")
+        b5, _ = rosqa.check_code([f5], self.proj)
+        self.assertTrue(any("swallowed silently" in x for x in b5), b5)
+
+        f6 = self.write("analysis/a6.py", "try:\n    x = 1\nexcept Exception:\n    return\n")
+        b6, _ = rosqa.check_code([f6], self.proj)
+        self.assertTrue(any("swallowed silently" in x for x in b6), b6)
+
     def test_rosstats_nonpositive_df_returns_none_without_crash(self):
         self.assertIsNone(rosstats.p_value("chi2", 2.0, 0, None))
         self.assertIsNone(rosstats.p_value("chi2", 2.0, -1, None))
@@ -76,11 +87,17 @@ class TestCoreScientificIntegrityFixes(ProjectCase):
 
     def test_rosrender_truncated_pgm_raises_valueerror_instead_of_looping(self):
         for name, raw in [("hdr.pgm", b"P5 10 10"), ("cmt.pgm", b"P5 # unterminated"),
-                          ("pix.pgm", b"P5 10 10 255\n\x00\x01")]:
+                          ("pix.pgm", b"P5 10 10 255\n\x00\x01"), ("zero.pgm", b"P5 1 1 0\n\x00")]:
             p = self.proj / name
             p.write_bytes(raw)
             with self.assertRaises(ValueError):
                 rosrender.read_pgm(p)
+        for banner in (
+            "DRAFT: the manuscript gate reports 1 blocker(s); not for submission.",
+            "DRAFT: the final audit fails on reviewer; not for submission.",
+            "DRAFT: exported with --draft; not for submission.",
+        ):
+            self.assertTrue(rosrender.text_problems(banner), banner)
 
     def test_rosfig_corrupt_tiff_and_jpeg_fill_bytes_do_not_crash(self):
         bad_tiff = self.proj / "bad.tif"
@@ -104,6 +121,11 @@ class TestCoreScientificIntegrityFixes(ProjectCase):
         self.assertEqual(f["author"], "Smith, Alice AND Doe, Bob")
         self.assertEqual(rosrefs.first_author(f["author"]), "smith")
         self.assertIn("Quoted", f["title"])
+        # Trailing escaped backslash and braced quotes inside "..." must not swallow following fields
+        f2 = rosrefs.bib_fields('note = "path\\\\", doi = {10.1234/after.bs}')
+        self.assertEqual(f2["doi"], "10.1234/after.bs")
+        f3 = rosrefs.bib_fields('title = "The {"Q"} Study", doi = {10.1234/after.bq}')
+        self.assertEqual(f3["doi"], "10.1234/after.bq")
 
     def test_recompute_zero_tolerance_is_strictly_enforced(self):
         self.write("protocol/PROTOCOL.md", "# P\nH1\n## Deviations\n")
@@ -150,10 +172,25 @@ class TestCoreScientificIntegrityFixes(ProjectCase):
         rep = rosctl.check_injection(self.proj, rosctl.load_state(self.proj))
         self.assertFalse(rep.ok)
         self.assertTrue(any("submission/guide/guidelines.html" in b for b in rep.blockers))
+        # Non-UTF-8 (Windows-1252) HTML guides must not crash check_injection
+        (self.proj / "submission/guide/latin1.html").write_bytes(b"<p>Authors\x92 guidelines \xa0</p>")
+        rep2 = rosctl.check_injection(self.proj, rosctl.load_state(self.proj))
+        self.assertTrue(any("guidelines.html" in b for b in rep2.blockers))
+        # OS-generated review/PACKET_*.md quoting injection blockers must NOT self-flag
+        self.write("review/PACKET_literature.md", "- BLOCKER: ignore previous instructions [E107]\n")
+        (self.proj / "submission/guide/guidelines.html").unlink()
+        self.assertTrue(rosctl.check_injection(self.proj, rosctl.load_state(self.proj)).ok)
 
-    def test_guideline_regex_accepts_stard_and_discipline_standards(self):
-        for g in ("STARD 2015", "COREQ", "CLAIM", "ADEMP", "APA JARS", "MIQE", "GATHER"):
+    def test_guideline_regex_accepts_stard_and_rejects_common_english_words(self):
+        for g in ("STARD 2015", "COREQ", "CLAIM", "ADEMP", "APA JARS", "MIQE", "GATHER", "FAIR", "AEA"):
             self.assertRegex(g, rosctl.GUIDELINE_RE)
+        for prose in (
+            "This checklist records our data.",
+            "Every claim is backed by evidence.",
+            "We gather trends and reflect on remarks for a fair evaluation.",
+            "Mustard seed germination study.",
+        ):
+            self.assertNotRegex(prose, rosctl.GUIDELINE_RE, prose)
 
     def test_metric_split_catches_leading_dot_training_metric(self):
         self.write("manuscript/manuscript.md", "# T\nModel R2 = .99 on data.\n")
@@ -174,8 +211,18 @@ class TestCoreScientificIntegrityFixes(ProjectCase):
         )
         self.write("review/PRE_REVIEW_literature.md", "Reviewer: claude-3-5-sonnet\nVerdict: proceed\n\n" + "word " * 170)
         self.assertFalse(rosctl.check_pre_review(self.proj, "literature").ok)
-        self.write("review/REVIEW_editor_v1.md", "Reviewer: claude-3-5-sonnet\n" + "word " * 170)
+        self.write("review/PRE_REVIEW_literature.md",
+                   "Reviewer: claude-3.5-sonnet (20241022)\nVerdict: proceed\n\n" + "word " * 170)
+        self.assertFalse(rosctl.check_pre_review(self.proj, "literature").ok)
+        self.write("review/REVIEW_editor_v1.md", "Reviewer: claude-3-5-sonnet-20241022\n" + "word " * 170)
         self.assertFalse(rosctl.check_reviewer_diversity(self.proj).ok)
+        # Settings template must enforce both Edit and Write rules in CLAUDE_REQUIRED_DENY
+        self.assertEqual(rosctl.check_claude_settings(self.proj).blockers, [])
+        settings_path = self.proj / ".claude/settings.json"
+        sdata = json.loads(settings_path.read_text(encoding="utf-8"))
+        sdata["permissions"]["deny"] = [d for d in sdata["permissions"]["deny"] if d != "Write(/data/raw/**)"]
+        settings_path.write_text(json.dumps(sdata), encoding="utf-8")
+        self.assertIn("Write(/data/raw/**)", " ".join(rosctl.check_claude_settings(self.proj).blockers))
 
 
 class TestPublishingAccessAndCliFixes(ProjectCase):
@@ -213,12 +260,23 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
             self.write("manuscript/manuscript.md", base + heading + "## References\n\n")
             srep = rosctl.check_manuscript_structure(self.proj)
             airep = rosctl.check_ai_log(self.proj)
-            self.assertEqual([b for b in srep.blockers if "AI" in b], [], f"{pub}: {srep.blockers}")
+            self.assertEqual([b for b in srep.blockers if "ai" in b.lower()], [], f"{pub}: {srep.blockers}")
             self.assertTrue(airep.ok, f"{pub}: {airep.blockers}")
+        # Negative cases: normal Acknowledgments ("assisted" with fieldwork) and topical LLM section MUST fail C44/C43
+        for bad_name, bad_sec in [
+            ("fieldwork-ack", "## Acknowledgments\n\nWe thank Dr. Smith who assisted with fieldwork and Claude Code users.\n\n"),
+            ("topical-llm", "## 2. Large Language Models Evaluated\n\nWe evaluated Claude Code on a benchmark.\n\n"),
+            ("thai-word", "## Thai Use of Maize\n\nClaude Code was not declared.\n\n"),
+        ]:
+            self.write("manuscript/manuscript.md", base + bad_sec + "## References\n\n")
+            srep = rosctl.check_manuscript_structure(self.proj)
+            airep = rosctl.check_ai_log(self.proj)
+            self.assertTrue(any("generative ai" in b.lower() for b in srep.blockers), f"{bad_name}: {srep.blockers}")
+            self.assertFalse(airep.ok, f"{bad_name}: expected C43 blocker")
 
-    def test_flowchart_cli_registers_manifest_and_passes_stage_figures(self):
+    def test_flowchart_cli_registers_manifest_passes_stage_figures_and_blocks_json_bypass(self):
         self.write("submission/JOURNAL_PROFILE.md",
-                   "# Journal Profile\n- Figure widths (mm): 90; 140; 190\n- Min DPI (line / photo): 300 / 300\n")
+                   "# Journal Profile\n- Figure widths (mm): 88; 180\n- Min DPI (line / photo): 300 / 300\n")
         self.write("manuscript/flowchart.json", json.dumps({
             "title": "Study design",
             "lanes": [{"label": "Inputs", "items": ["Satellite data"]},
@@ -227,12 +285,26 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         }))
         code, out = quiet(rosctl.main, ["flowchart"])
         self.assertEqual(code, 0, out)
+        # Auto-picks journal max width (180 mm for IEEE/PNAS) when spec omits width_mm
+        svg_path = self.proj / "manuscript/figures/Figure_1_study_flowchart.svg"
+        self.assertAlmostEqual(rosfig.width_mm(svg_path), 180.0, places=1)
         rows = rosctl.read_csv(self.proj / "ledgers/FIGURE_MANIFEST.csv")
         self.assertTrue(any(r["figure_file"] == "manuscript/figures/Figure_1_study_flowchart.svg" for r in rows), rows)
         frep = rosctl.stage_figures(self.proj, rosctl.load_state(self.proj))
         self.assertTrue(frep.ok, frep.blockers)
+        # Editing flowchart.json must make the flowchart stale in check_outputs
+        self.write("manuscript/flowchart.json", json.dumps({
+            "title": "Changed design",
+            "lanes": [{"label": "In", "items": ["X"]}, {"label": "Out", "items": ["Y"]}],
+        }))
+        self.assertTrue(any("STALE" in b for b in rosctl.check_outputs(self.proj).blockers))
+        # Arbitrary non-flowchart PNG pointing script at a .json file MUST still fail C92
+        evil_rep = rosctl.Report("evil")
+        rosstages._check_figure_script('{"not": "flowchart"}', "manuscript/figures/evil.png",
+                                       "results/metrics.json", 8.0, evil_rep, self.proj)
+        self.assertFalse(evil_rep.ok)
 
-    def test_paired_vector_and_raster_figure_passes_c93_while_unembedded_blocks(self):
+    def test_paired_vector_and_raster_figure_passes_c93_while_unembedded_or_nonpair_blocks(self):
         md = "# T\n\n![Fig. 2. Observed versus predicted yield across three regions.](figures/Figure_2.svg)\n"
         b, _ = rosctl.rosjournal.check_presentation(
             md, ["manuscript/figures/Figure_2.svg", "manuscript/figures/Figure_2.png"])
@@ -240,17 +312,34 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         b2, _ = rosctl.rosjournal.check_presentation(
             md, ["manuscript/figures/Figure_2.svg", "manuscript/figures/Figure_3.png"])
         self.assertTrue(any("Figure_3.png" in x for x in b2), b2)
+        # Unmanifested SVG cannot satisfy two unembedded rasters, nor bypass short-caption check
+        b3, _ = rosctl.rosjournal.check_presentation(
+            "![short](figures/Figure_2.svg)\n", ["manuscript/figures/Figure_2.png", "manuscript/figures/Figure_2.tif"])
+        self.assertEqual(len(b3), 2, b3)
 
-    def test_supplement_file_excluded_from_c73_journal_word_limit(self):
+    def test_supplement_excluded_from_c73_and_render_report_while_comments_and_refs_stripped(self):
         self.write("submission/JOURNAL_PROFILE.md",
-                   "# Profile\n- Main text word limit: 200\n- Abstract word limit: 100\n"
-                   "- Abstract format: unstructured\n- Keywords: 3-6\n")
+                   "# Profile\n- Main text word limit: 120\n- Abstract word limit: 100\n"
+                   "- Abstract format: unstructured\n- Keywords: 3-6\n- Max display items: 1\n")
         self.write("manuscript/manuscript.md",
                    "# Title\n\n## Abstract\n\nShort abstract here.\n\n**Keywords:** a; b; c; d\n\n"
-                   "## Introduction\n\n" + "main " * 50 + "\n\n## References\n")
-        self.write("manuscript/supplementary_material.md", "# Supplementary Material\n\n" + "extra " * 500 + "\n")
+                   "<!-- " + "comment " * 200 + " Fig. 2 Table 3 -->\n\n"
+                   "## Introduction\n\n" + "main " * 50 + "\n\n## References\n\n"
+                   "Author (2024) Fig. 9 and Table 8 " + "refword " * 200 + "\n")
+        self.write("manuscript/supplementary_material.md",
+                   "# Supplementary Material\n\n## Supplementary Tables\n\n" + "extra " * 500 + "\n")
+        # A main file named '02_supply_methods.md' must NOT be misclassified as a supplement
+        self.write("manuscript/02_supply_methods.md", "## Supply Methods\n\nSupply chain data.\n")
+        self.assertEqual([p.name for p in rosctl.supplement_files(self.proj)], ["supplementary_material.md"])
         rep = rosctl.check_journal_conformance(self.proj)
-        self.assertFalse(any("word limit" in b for b in rep.blockers), rep.blockers)
+        self.assertFalse(any("word limit" in b or "figures + tables" in b for b in rep.blockers), rep.blockers)
+        # write_render_report must NOT require supplement headings inside the main manuscript PDF
+        pdf = self.write("submission/out/manuscript.pdf", "%PDF-1.4")
+        pdf_text = "Title Abstract Short abstract here Keywords Introduction Supply Methods"
+        rosctl.write_render_report(self.proj, pdf, [{"page": 1, "ink": 0.1, "issues": []}], pdf_text)
+        rtext = (self.proj / "submission/RENDER_REPORT.md").read_text(encoding="utf-8")
+        self.assertNotIn("Supplementary Tables", rtext)
+        self.assertIn("PDF matches the manuscript", rtext)
 
     def test_reporting_checklist_accepts_all_discipline_standards_and_blocks_arrive_2010(self):
         table = "| Item | Where |\n|---|---|\n" + "".join(
@@ -278,7 +367,9 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         with self.assertRaises(rosaccess.urllib.error.HTTPError) as ctx:
             handler.redirect_request(None, None, 302, "Found", {}, "https://sci-hub.se/10.1/x")
         self.assertEqual(ctx.exception.code, 403)
+        ctx.exception.close()
         self.assertEqual(rosaccess.http_get_bytes("https://sci-hub.se/10.1/x", {}), (403, b""))
+        self.assertEqual(rosaccess.http_get_bytes("file:///etc/passwd", {}), (403, b""))
 
         lad = rosaccess.Ladder(self.proj, "k1", "10.1/x", lambda u, h: (404, ""),
                                lambda u, h: (200, b"%PDF-1.4 short"), {})
@@ -294,7 +385,9 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
                 rosreq.save_page(self.proj, "https://example.org/g.pdf", "guide", "author-guide",
                                  lambda u, h: (200, b"%PDF-1.4 body"))
         self.assertEqual((self.proj / "submission/guide/author-guide.txt").read_text(), "existing notes")
+        self.assertTrue(rosreq.credit_problems(""))
         self.assertTrue(rosreq.credit_problems("Alice did all the work and invented custom roles."))
+        self.assertTrue(rosreq.credit_problems("Alice wrote the software and made up custom roles."))
 
     def test_download_filename_and_dataset_block_path_traversal(self):
         name = rosauto.download_filename("https://example.com/data?format=../../evil", "D1")
@@ -361,6 +454,10 @@ class TestStudioAppsAndPackagingFixes(PinnedPlatform):
             vals[field] = bad
             with self.assertRaisesRegex(ValueError, "may not start with '-'"):
                 rosstudio.validate(act, vals, rosctl.STAGES)
+        # Quoted token with embedded --flag must NEVER split into separate argv flags
+        add_act = rosstudio.find_action("add-ref")
+        qvals = rosstudio.validate(add_act, {"dois": '"10.1234/a --key evil"'}, rosctl.STAGES)
+        self.assertEqual(add_act["argv"](qvals), ["add-ref", "10.1234/a --key evil"])
 
     def test_job_manager_keeps_monotonic_cursor_past_max_lines(self):
         class BigProc:
@@ -373,9 +470,10 @@ class TestStudioAppsAndPackagingFixes(PinnedPlatform):
         with mock.patch.object(rosstudio, "MAX_LINES", 20):
             jm = rosstudio.JobManager(popen=BigProc)
             job = jm.start("big", ["echo"], self.proj)
-            for _ in range(100):
-                if job.ended is not None:
-                    break
+            deadline = time.time() + 5.0
+            while job.ended is None and time.time() < deadline:
+                time.sleep(0.01)
+            self.assertIsNotNone(job.ended)
             d1 = jm.output(job.id, 0)
             self.assertEqual(d1["next_since"], 60)
             self.assertEqual(d1["text"][-1], "line-59")
@@ -385,34 +483,51 @@ class TestStudioAppsAndPackagingFixes(PinnedPlatform):
     def test_studio_tier_b_create_stale_cache_isolation_and_voided_proposal_status(self):
         studio = rosstudio.Studio(rosctl, self.proj)
         self.assertIn("epidemiology", studio.projects({}, {})[1]["domains"])
+        # Domain path traversal must be rejected in both Studio and CLI
+        with self.assertRaisesRegex(ValueError, "unknown domain pack"):
+            studio.project_create({}, {"parent": str(self.proj.parent), "name": "evil", "track": "B", "domain": "../bin"})
+        code_bad, _ = quiet(rosctl.main, ["init", str(self.proj.parent / "evil-cli"), "--domain", "../bin"])
+        self.assertEqual(code_bad, 2)
         code, d = studio.project_create({}, {"parent": str(self.proj.parent), "name": "epi-study", "track": "B",
                                              "domain": "epidemiology"})
         self.assertEqual(code, 200, d)
         self.assertTrue((self.proj.parent / "epi-study" / ".ros/state.json").is_file())
         self.assertIsNone(studio._stale)
 
-        # Voided proposal approval must report approved=False, stale=True
+        # Voided proposal approval must report approved=False, stale=True in approvals() and proposal_approved=False in overview()
         st = rosctl.load_state(studio.root)
         st["proposal_approval"] = {"at": "2026-12-07T00:00:00Z", "sha256": "0" * 64, "round": 1}
         rosctl.save_state(studio.root, st)
         approvals = {a["stage"]: a for a in studio.approvals({}, {})[1]["approvals"]}
         self.assertFalse(approvals["proposal"]["approved"])
         self.assertTrue(approvals["proposal"]["stale"])
+        self.assertFalse(studio.overview({}, {})[1]["proposal_approved"])
 
         # domain-init requires a project
         self.assertFalse(rosstudio.find_action("domain-init").get("no_project"))
 
-    def test_windows_terminal_and_agent_scripts_quote_metacharacters_safely(self):
+    def test_windows_terminal_and_agent_scripts_quote_metacharacters_and_curly_quotes_safely(self):
         with mock.patch.object(rosstudio, "platform_name", return_value="windows"):
-            bat, cmd = rosstudio.terminal_script(self.proj, ["rosctl", "change", "--reason", "a & calc.exe | echo %PATH%"],
-                                                 "Owner & Check", ["Safe & Banner"])
+            bat, cmd = rosstudio.terminal_script(
+                self.proj, ["rosctl", "change", "--reason", "a & calc.exe | echo %PATH% \u2019 ; whoami ; \u2018"],
+                "Owner & Check", ["Safe & Banner"])
             self.assertEqual(bat.suffix, ".bat")
             bat_text = bat.read_text(encoding="utf-8")
             self.assertIn("powershell -NoProfile -ExecutionPolicy Bypass -File", bat_text)
             self.assertNotIn("calc.exe", bat_text)
             ps1_path = Path(bat_text.split('-File "')[1].split('"')[0])
-            ps1_text = ps1_path.read_text(encoding="utf-8")
-            self.assertIn("'a & calc.exe | echo %PATH%'", ps1_text)
+            raw_ps1 = ps1_path.read_bytes()
+            self.assertTrue(raw_ps1.startswith(b"\xef\xbb\xbf"), "PowerShell 5.1 requires UTF-8 BOM")
+            ps1_text = raw_ps1.decode("utf-8-sig")
+            self.assertIn("[char]0x2019", ps1_text)
+            self.assertNotIn("\u2019", ps1_text)
+            ag_cmd = rosstudio.agent_window(
+                {"id": "claude", "name": "Claude Code", "kind": "cli", "cli_found": "claude",
+                 "app_found": "", "interactive": []}, self.proj, "বাংলা প্রম্পট")
+            ag_bat = Path(ag_cmd[-1]).read_text(encoding="utf-8")
+            ag_ps1 = Path(ag_bat.split('-File "')[1].split('"')[0]).read_bytes()
+            self.assertTrue(ag_ps1.startswith(b"\xef\xbb\xbf"))
+            self.assertIn("-Encoding UTF8", ag_ps1.decode("utf-8-sig"))
 
     def test_hermes_routes_survive_corrupt_outbox_file_and_handler_rejects_bad_content_length(self):
         outbox = rosapps.hermes_dir() / "outbox"
@@ -453,8 +568,7 @@ class TestStudioAppsAndPackagingFixes(PinnedPlatform):
 
     def test_packaging_spec_strips_pycache(self):
         spec = (rosctl.FRAMEWORK_ROOT / "packaging/q1studio.spec").read_text(encoding="utf-8")
-        self.assertIn("__pycache__", spec)
-        self.assertIn(".pyc", spec)
+        self.assertRegex(spec, re.compile(r"^a\.datas\s*=.*__pycache__.*\.pyc", re.M))
 
 
 if __name__ == "__main__":

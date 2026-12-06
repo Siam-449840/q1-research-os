@@ -284,11 +284,9 @@ def credit_problems(section: str) -> List[str]:
                 item = re.sub(r"^\s*and\s+", "", item.strip()).rstrip(". ").strip()
                 if item and _role_key(item) not in _ROLE_KEYS:
                     out.append(f"'{item}' is not a CRediT role (use: {'; '.join(CREDIT_ROLES)}) [C108]")
-    if not structured and section.strip():
-        norm_sec = _role_key(section)
-        if not any(rk in norm_sec for rk in _ROLE_KEYS):
-            out.append(f"author contributions must name official CRediT roles (e.g. 'Author: Conceptualization, Methodology'; "
-                       f"roles: {'; '.join(CREDIT_ROLES)}) [C108]")
+    if not structured:
+        out.append(f"author contributions must list official CRediT roles in 'Author: Role, Role' or 'Role: Authors' form "
+                   f"(roles: {'; '.join(CREDIT_ROLES)}) [C108]")
     return out
 
 

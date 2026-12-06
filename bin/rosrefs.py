@@ -58,6 +58,10 @@ def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
     return 0, ""
 
 
+_FIELD_RE = re.compile(r"([A-Za-z_][\w-]*)\s*=\s*")
+_BARE_RE = re.compile(r"[^,\n}]*")
+
+
 def bib_fields(body: str) -> Dict[str, str]:
     """Parse `name = {value}` / `"value"` / bare value fields, honouring nested braces and ignoring `=` inside values."""
     fields: Dict[str, str] = {}
@@ -67,12 +71,12 @@ def bib_fields(body: str) -> Dict[str, str]:
             i += 1
         if i >= n or body[i] == "}":
             break
-        m = re.match(r"([A-Za-z_][\w-]*)\s*=\s*", body[i:])
+        m = _FIELD_RE.match(body, i)
         if not m:
             i += 1
             continue
         name = m.group(1).lower()
-        i += m.end()
+        i = m.end()
         if i >= n:
             break
         if body[i] == "{":
@@ -89,15 +93,26 @@ def bib_fields(body: str) -> Dict[str, str]:
             value = body[i + 1:j]
             i = j + 1
         elif body[i] == '"':
-            j = i + 1
+            j, qdepth = i + 1, 0
             while j < n:
-                if body[j] == '"' and body[j - 1] != "\\":
-                    break
+                ch = body[j]
+                if ch == "{":
+                    qdepth += 1
+                elif ch == "}" and qdepth > 0:
+                    qdepth -= 1
+                elif ch == '"' and qdepth == 0:
+                    bs = 0
+                    k = j - 1
+                    while k > i and body[k] == "\\":
+                        bs += 1
+                        k -= 1
+                    if bs % 2 == 0:
+                        break
                 j += 1
             value = body[i + 1:j]
             i = j + 1
         else:
-            bare = re.match(r"[^,\n}]*", body[i:])
+            bare = _BARE_RE.match(body, i)
             value = bare.group(0) if bare else ""
             i += len(value)
         fields.setdefault(name, re.sub(r"[{}]", "", value).strip())

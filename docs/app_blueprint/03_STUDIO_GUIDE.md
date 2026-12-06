@@ -99,6 +99,6 @@ submission workbench and the Approvals page. Screenshots taken on the private pi
 - **Background AI runs.** These depend on each tool's own permission settings. Without them, the agent may stop to
   ask for permission, and the job then ends.
 - **Clipboard.** The Antigravity clipboard step uses pbcopy (macOS), clip (Windows) or xclip (Linux).
-- **Desktop app.** Since v3.2.0, `packaging/q1studio.spec` + `apps/desktop/launcher.py` package the Studio as a
+- **Desktop app.** Since v3.2.0, `packaging/q1studio.spec` + `bin/rosdesktop.py` package the Studio as a
   standalone PyInstaller + `pywebview` desktop app (falling back to the system browser when `pywebview` is unavailable).
   `rosctl studio` continues to launch the same local web server directly.

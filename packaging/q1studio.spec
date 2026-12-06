@@ -31,7 +31,7 @@ a = Analysis([str(ROOT / "bin" / "rosdesktop.py")], pathex=[str(ROOT / "bin")], 
 # keep the OS out of the frozen archive: it runs from the bundled source in bin/
 a.pure = [m for m in a.pure if not (m[0].startswith("ros") and (ROOT / "bin" / f"{m[0]}.py").exists())]
 # strip __pycache__ and .pyc files so release bundles never ship host bytecode
-a.datas = [d for d in a.datas if "__pycache__" not in d[0] and not d[0].endswith(".pyc")]
+a.datas = [d for d in a.datas if "__pycache__" not in d[0] and "__pycache__" not in d[1] and not d[0].lower().endswith((".pyc", ".pyo"))]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=NAME if sys.platform != "linux" else "q1-research-studio",
           console=sys.platform.startswith("linux"), icon=ICON,

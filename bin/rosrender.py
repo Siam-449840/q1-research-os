@@ -31,7 +31,8 @@ TEXT_PROBLEMS = [
     (re.compile(r"Error! (?:Reference source not found|Bookmark not defined)"), "broken Word cross-reference"),
     (re.compile(r"\[@|(?<![\w.])@[A-Za-z][\w:-]*\d{2,4}\b"), "raw citation key (the citation was not resolved)"),
     (re.compile(r"\[Source:"), "[Source: ...] tags: this is a review copy; export without --with-sources"),
-    (re.compile(r"DRAFT: the manuscript gate"), "DRAFT banner: the manuscript gate had blockers at export"),
+    (re.compile(r"\bDRAFT:\s*(?:the manuscript gate|the final audit|exported with --draft)|\bDRAFT:.*not for submission"),
+     "DRAFT banner: not a final submission copy"),
     (re.compile(r"\b(?:TODO|TBD|XXX)\b|<(?:insert|add|todo|tbd)[^<>]{0,40}>", re.I), "placeholder text"),
 ]
 
@@ -88,7 +89,7 @@ def read_pgm(path: Path) -> Tuple[int, int, bytes]:
             end += 1
         tokens.append(data[pos:end])
         pos = end
-    if tokens[0] != b"P5" or int(tokens[3]) > 255:
+    if tokens[0] != b"P5" or not (1 <= int(tokens[3]) <= 255):
         raise ValueError(f"{path.name}: expected an 8-bit binary PGM")
     width, height = int(tokens[1]), int(tokens[2])
     if width <= 0 or height <= 0:

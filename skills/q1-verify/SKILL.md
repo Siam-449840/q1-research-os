@@ -38,7 +38,7 @@ import csv, json, math
 from pathlib import Path
 
 HEADER = ["stat_id", "hypothesis_id", "description", "primary_value", "primary_method",
-          "independent_value", "independent_method", "atol", "rtol", "status"]
+          "independent_value", "independent_method", "abs_tolerance", "rel_tolerance", "status"]
 
 def write_audit(rows):
     with Path("ledgers/RECOMPUTATION_AUDIT.csv").open("w", newline="") as fh:

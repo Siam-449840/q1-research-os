@@ -306,9 +306,10 @@ def check_code(files: List[Path], root: Path) -> Findings:
             nxt_idx = i + 1
             while nxt_idx < len(lines) and (not lines[nxt_idx].strip() or lines[nxt_idx].lstrip().startswith("#")):
                 nxt_idx += 1
-            nxt_stmt = lines[nxt_idx].strip() if nxt_idx < len(lines) else ""
+            nxt_stmt = _r_code(lines[nxt_idx]).strip() if nxt_idx < len(lines) else ""
             silent = SILENT_EXCEPT.match(line) or (BARE_EXCEPT_HEAD.match(line)
-                                                   and nxt_stmt in {"pass", "continue", "...", "return None", "return []", "return {}"})
+                                                   and nxt_stmt in {"pass", "continue", "...", "return", "return None",
+                                                                    "return 0", "return np.nan", "return []", "return {}"})
             if silent and not _annotated(lines, i, "except"):
                 blockers.append(f"{rel}:{i + 1} exception swallowed silently; handle, log or re-raise [E101]")
             if IGNORE_WARNINGS.search(line) and not _annotated(lines, i, "warnings"):

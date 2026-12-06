@@ -262,6 +262,14 @@ def check_guideline_versions(root: Path, rel: str, text: str) -> Report:
     return rep
 
 
+def main_manuscript_text(root: Path) -> str:
+    """Main-body manuscript text (excluding supplement/appendix files), stripped of code/comments/references."""
+    supp = set(supplement_files(root))
+    main_files = [p for p in manuscript_files(root) if p not in supp]
+    files = main_files or manuscript_files(root)
+    return "\n".join(strip_code(body_without_references(read_text(p))) for p in files)
+
+
 def check_journal_conformance(root: Path) -> Report:
     """The manuscript meets the target journal's formal limits (sections, words, abstract, keywords, ...). [C73]"""
     profile = read_text(root / rosjournal.PROFILE)
@@ -269,11 +277,8 @@ def check_journal_conformance(root: Path) -> Report:
         rep = Report("journal conformance")
         rep.block(f"{rosjournal.PROFILE} missing (protocol stage) [C72]")
         return rep
-    supp = set(supplement_files(root))
-    main_files = [p for p in manuscript_files(root) if p not in supp]
-    body = "\n\n".join(read_text(p) for p in main_files) if main_files else manuscript_text(root)
     return _wrap("journal conformance", rosjournal.check_conformance(
-        profile, body, read_text(root / rosjournal.HIGHLIGHTS)))
+        profile, main_manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS)))
 
 
 def check_presentation(root: Path) -> Report:
@@ -309,7 +314,7 @@ def _cell(text: str) -> str:
 def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], pdf_text: str) -> Tuple[int, int]:
     """Compliance matrix (one row per requirement) + one row per page. Returns (failed requirements, flagged pages)."""
     prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
-    text = manuscript_text(root)
+    text = main_manuscript_text(root)
     try:
         rows = rosjournal.compliance_rows(prof, text, read_text(root / rosjournal.HIGHLIGHTS))
     except ValueError as exc:
@@ -402,8 +407,11 @@ def check_readability(root: Path) -> Report:
     return rep
 
 
+SUPP_NAME_RE = re.compile(r"(?:^|[_\-\s])(?:supp(?:lement(?:ary)?)?|appendix)(?:$|[_\-\s\d])", re.I)
+
+
 def supplement_files(root: Path) -> List[Path]:
-    return [p for p in manuscript_files(root) if re.search(r"supp|appendix", p.stem, re.I)]
+    return [p for p in manuscript_files(root) if SUPP_NAME_RE.search(p.stem)]
 
 
 def supplement_key(root: Path) -> set:
@@ -604,7 +612,7 @@ def stage_figures(root: Path, state: dict) -> Report:
             rep.block(f"{rel}: colorblind_safe must be 'yes'")
         if p.suffix.lower() in RASTER_SUFFIXES:
             _check_raster_dpi(p, rel, row, rep)
-        _check_figure_script(read_text(root / row.get("script", "")), rel, row.get("script", ""), min_pt, rep)
+        _check_figure_script(read_text(root / row.get("script", "")), rel, row.get("script", ""), min_pt, rep, root)
         if widths:
             check_figure_width(p, rel, widths, rep)
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
@@ -632,11 +640,31 @@ def _figure_rules(root: Path, rep: Report) -> Tuple[Optional[List[float]], Optio
         return None, None
 
 
-def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optional[float], rep: Report) -> None:
+SVG_FONT_RE = re.compile(r'font-size\s*=\s*["\'](\d+(?:\.\d+)?)(?:pt|px)?["\']', re.I)
+
+
+def _is_rosmanu_flowchart(root: Optional[Path], rel: str, script_rel: str) -> bool:
+    if root is None or not rel.lower().endswith(".svg") or not script_rel.lower().endswith(".json"):
+        return False
+    rec = output_manifest(root).get(rel)
+    cmd = str((rec or {}).get("command") or "")
+    return "rosmanu.py" in cmd and " draw " in f" {cmd} "
+
+
+def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optional[float], rep: Report,
+                         root: Optional[Path] = None) -> None:
     """The palette and the font sizes are read from the generating script, not taken from the ledger. [C92, E126]"""
     if not script:
         return
-    if script_rel.lower().endswith(".json"):  # flowchart spec drawn by built-in rosmanu (palette already verified safe)
+    if _is_rosmanu_flowchart(root, rel, script_rel):
+        svg_text = read_text(root / rel) if root is not None else ""
+        for msg in rosfig.palette_problems(svg_text):
+            rep.block(f"{rel}: generated SVG {msg} [C92]")
+        svg_sizes = [float(x) for x in SVG_FONT_RE.findall(svg_text)]
+        small = sorted({sz for sz in svg_sizes if min_pt is not None and sz < min_pt})
+        if small:
+            rep.block(f"{rel}: generated SVG sets font size(s) {', '.join(f'{s:g}' for s in small)} pt; the journal's "
+                      f"minimum is {min_pt:g} pt [C92]")
         return
     for msg in rosfig.palette_problems(script):
         rep.block(f"{rel}: {script_rel} {msg} [C92]")
@@ -704,12 +732,14 @@ def stage_manuscript(root: Path, state: dict) -> Report:
 
 
 GUIDELINE_RE = re.compile(
-    r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|STARD|"
-    r"COREQ|SRQR|CLAIM|SQUIRE|REMARK|TIDieR|GATHER|STREGA|MIAME|MINSEQE|MIQE|STROME-ID|MIxS|"
-    r"COBIDAS|STRENDA|ADEMP|APA JARS|MOOSE|TREND|REFLECT|ODMAP|ROSES|STRANGE|PROBAST|\bBIDS\b|"
-    r"\bFAIR\b|ACL Responsible NLP|\bAEA\b|ISO 1404[04]|ISO 14155|ISO 19115|Menlo Report|"
-    r"ACM artifact|DA-RT|NeurIPS|What Works Clearinghouse|Empirical Standards|"
-    r"no single reporting guideline|minimum reporting", re.I)
+    r"\b(?:TRIPOD(?:\+AI|-AI)?|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|ODD|CHEERS|CONSORT|SPIRIT|ARRIVE|"
+    r"STARD|COREQ|SRQR|CLAIM|SQUIRE|REMARK|TIDieR|GATHER|STREGA|MIAME|MINSEQE|MIQE|STROME-ID|MIxS|"
+    r"COBIDAS|STRENDA|ADEMP|APA JARS|MOOSE|TREND|REFLECT|ODMAP|ROSES|STRANGE|PROBAST|BIDS|"
+    r"FAIR|AEA|DA-RT)\b"
+    r"|(?i:\b(?:ACL Responsible NLP|ISO 1404[04]|ISO 14155|ISO 19115|Menlo Report|"
+    r"ACM artifact|NeurIPS|What Works Clearinghouse|Empirical Standards|"
+    r"no single reporting guideline|minimum reporting)\b)"
+)
 MIN_CHECKLIST_ITEMS = 8
 
 
@@ -852,7 +882,20 @@ def check_gap_hunt(root: Path, stage: str) -> Report:
 
 
 def _norm_model(name: str) -> str:
-    return re.sub(r"[\s._-]+", "", name.strip().lower())
+    clean = re.sub(r"\([^)]*\)", "", name)
+    return re.sub(r"[\s._-]+", "", clean.strip().lower())
+
+
+def _model_keys(rows: List[Dict[str, str]]) -> set:
+    keys = set()
+    for r in rows:
+        m = _norm_model(r.get("model", ""))
+        v = _norm_model(r.get("model_version", ""))
+        if m:
+            keys.add(m)
+            if v:
+                keys.add(m + v)
+    return keys
 
 
 def check_pre_review(root: Path, stage: str) -> Report:
@@ -866,7 +909,7 @@ def check_pre_review(root: Path, stage: str) -> Report:
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
     who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
-    used = {_norm_model(r.get("model", "")) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
+    used = _model_keys(read_csv(root / "ledgers/AI_USAGE_LOG.csv"))
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
     elif _norm_model(who.group(1)) in used:
@@ -884,8 +927,8 @@ def check_pre_review(root: Path, stage: str) -> Report:
 def check_reviewer_diversity(root: Path) -> Report:
     """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
     rep = Report("reviewer diversity")
-    drafting = {_norm_model(r.get("model", "")) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-                if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)} - {""}
+    drafting = _model_keys([r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
+                            if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)])
     reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
         m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)

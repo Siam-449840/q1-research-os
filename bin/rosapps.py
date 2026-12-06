@@ -175,8 +175,12 @@ def save_bundle(bundle: Dict[str, object], env: Optional[Mapping[str, str]] = No
     out.mkdir(parents=True, exist_ok=True)
     p = out / f"{str(bundle['created_utc']).replace(':', '')}_{bundle['id']}.json"
     tmp = p.with_suffix(f".{secrets.token_hex(4)}.tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, p)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return p
 
 
@@ -234,11 +238,15 @@ def write_triage(inbox: Path, sig: str, status: str, note: str) -> None:
     rows[sig] = {"signature": sig, "status": status, "note": scrub(note)[:300], "changed_utc": now_utc()}
     target = inbox / TRIAGE
     tmp = target.with_suffix(f".{secrets.token_hex(4)}.tmp")
-    with tmp.open("w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows.values())
-    os.replace(tmp, target)
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows.values())
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def clusters(bundles: List[Dict[str, object]], triage: Optional[Dict[str, Dict[str, str]]] = None) -> List[dict]:

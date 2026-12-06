@@ -89,9 +89,10 @@ def copy_extra_skills(source: str, dest: Path) -> None:
 
 def cmd_init(args: argparse.Namespace) -> int:
     target = Path(args.dir).resolve()
-    domain_src = FRAMEWORK_ROOT / "domains" / args.domain
+    valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", args.domain)) and ".." not in args.domain
+    domain_src = (FRAMEWORK_ROOT / "domains" / args.domain) if valid_dom else Path("/nonexistent")
     registry = load_disciplines(FRAMEWORK_ROOT)
-    if not domain_src.is_dir() and args.domain not in registry:
+    if not valid_dom or (not domain_src.is_dir() and args.domain not in registry):
         print(unknown_discipline(FRAMEWORK_ROOT, args.domain))
         return 2
     if (target / STATE_FILE).exists():
@@ -811,10 +812,11 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
     if _human_guard():
         return 3
     f = (Path.cwd() / args.file).resolve()
+    rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
-    state.setdefault("injection_acks", {})[str(f.relative_to(root))] = sha256_file(f)
+    state.setdefault("injection_acks", {})[rel] = sha256_file(f)
     save_state(root, state)
-    print(f"Acknowledged {f.relative_to(root)} (re-flagged automatically if the file changes).")
+    print(f"Acknowledged {rel} (re-flagged automatically if the file changes).")
     return 0
 
 
@@ -1393,11 +1395,13 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
     """Study flowchart (inputs -> design/controls -> analysis -> verification -> outputs) as a vector SVG, drawn
     through a logged `rosctl run` so it is a traceable output like every other figure. [C116]"""
     root = find_root(Path.cwd())
-    spec_rel = args.spec or "manuscript/flowchart.json"
-    spec_path = (root / spec_rel).resolve()
-    if root.resolve() not in spec_path.parents:
-        print(f"BLOCKED: {spec_rel!r} must be inside the project")
+    root_res = root.resolve()
+    spec_arg = args.spec or "manuscript/flowchart.json"
+    spec_path = (root_res / spec_arg).resolve()
+    if root_res not in spec_path.parents:
+        print(f"BLOCKED: {spec_arg!r} must be inside the project")
         return 1
+    spec_rel = spec_path.relative_to(root_res).as_posix()
     if not spec_path.is_file():
         spec_path.parent.mkdir(parents=True, exist_ok=True)
         spec_path.write_text(json.dumps(rosmanu.default_flow_spec(), indent=2) + "\n", encoding="utf-8")
@@ -1405,17 +1409,29 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
               f"then run `rosctl flowchart` again")
         return 1
     try:
-        rosmanu.load_flow_spec(spec_path)
-    except (ValueError, KeyError) as exc:
+        spec = rosmanu.load_flow_spec(spec_path)
+    except (ValueError, KeyError, TypeError) as exc:
         print(f"BLOCKED: {exc}")
         return 1
-    out_rel = args.out or "manuscript/figures/Figure_1_study_flowchart.svg"
-    out_path = (root / out_rel).resolve()
-    if root.resolve() not in out_path.parents:
-        print(f"BLOCKED: {out_rel!r} must be inside the project")
+    out_arg = args.out or "manuscript/figures/Figure_1_study_flowchart.svg"
+    out_path = (root_res / out_arg).resolve()
+    if root_res not in out_path.parents:
+        print(f"BLOCKED: {out_arg!r} must be inside the project")
         return 1
-    code = cmd_run(argparse.Namespace(command=[sys.executable, str(Path(rosmanu.__file__).resolve()), "draw", spec_rel,
-                                               out_rel], note="study flowchart [C116]"))
+    out_rel = out_path.relative_to(root_res).as_posix()
+    if out_path.suffix.lower() != ".svg" or out_rel.startswith((".ros/", "data/raw/")):
+        print(f"BLOCKED: flowchart output {out_rel!r} must be an .svg file outside .ros/ and data/raw/")
+        return 1
+    draw_cmd = [sys.executable, str(Path(rosmanu.__file__).resolve()), "draw", spec_rel, out_rel]
+    if "width_mm" not in spec:
+        try:
+            prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
+            widths = rosjournal.parse_widths(prof.get("figure widths (mm)", "none"))
+            if widths:
+                draw_cmd.append(f"{max(widths):g}")
+        except ValueError:
+            pass
+    code = cmd_run(argparse.Namespace(command=draw_cmd, note="study flowchart [C116]"))
     if code == 0:
         man_path = root / "ledgers/FIGURE_MANIFEST.csv"
         existing = read_csv(man_path)
@@ -1747,7 +1763,8 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     if not files:
         print("no manuscript/*.md to export")
         return 1
-    main_files = [p for p in files if not re.search(r"supp|appendix", p.stem, re.I)]
+    supp = set(supplement_files(root))
+    main_files = [p for p in files if p not in supp]
     export_files = main_files or files  # keep supplementary/appendix files separate from manuscript.docx [C118]
     rep = run_stage_checks(root, load_state(root), "manuscript")
     if not rep.ok and not args.draft:

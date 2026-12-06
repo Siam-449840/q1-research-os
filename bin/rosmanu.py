@@ -253,9 +253,23 @@ def default_flow_spec() -> dict:
 
 def load_flow_spec(path: Path) -> dict:
     spec = json.loads(path.read_text(encoding="utf-8"))
-    for lane in spec.get("lanes", []):
+    if not isinstance(spec, dict):
+        raise ValueError(f"{path.name}: flowchart spec must be a JSON object")
+    lanes = spec.get("lanes")
+    if not isinstance(lanes, list) or not 2 <= len(lanes) <= 7:
+        raise ValueError(f"{path.name}: the flowchart needs 2 to 7 lanes")
+    for lane in lanes:
+        if not isinstance(lane, dict) or not isinstance(lane.get("items", []), list):
+            raise ValueError(f"{path.name}: each lane must be an object with an 'items' list")
         if any("<" in str(x) for x in [lane.get("label", ""), *lane.get("items", [])]):
             raise ValueError(f"{path.name}: replace the <placeholders> with your study's own short labels first")
+    if "width_mm" in spec and spec["width_mm"] is not None:
+        try:
+            wmm = float(spec["width_mm"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{path.name}: width_mm must be a positive number") from exc
+        if not (wmm > 0 and wmm < 1000):
+            raise ValueError(f"{path.name}: width_mm must be between 0 and 1000")
     return spec
 
 
@@ -419,11 +433,14 @@ def check_separation(root: Path, main_rel: Optional[str], supplements: List[str]
 
 if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`, so the figure is a logged output
     import sys
-    if len(sys.argv) != 4 or sys.argv[1] != "draw":
-        sys.exit("usage: rosmanu.py draw SPEC.json OUT.svg")
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != "draw":
+        sys.exit("usage: rosmanu.py draw SPEC.json OUT.svg [WIDTH_MM]")
     try:
-        svg = flowchart_svg(load_flow_spec(Path(sys.argv[2])))
-    except (ValueError, KeyError, OSError) as exc:
+        spec = load_flow_spec(Path(sys.argv[2]))
+        if len(sys.argv) == 5 and "width_mm" not in spec:
+            spec["width_mm"] = float(sys.argv[4])
+        svg = flowchart_svg(spec)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
         sys.exit(f"BLOCKED: {exc}")
     out = Path(sys.argv[3])
     out.parent.mkdir(parents=True, exist_ok=True)

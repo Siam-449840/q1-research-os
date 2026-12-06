@@ -15,7 +15,7 @@ Journals frequently used for computational/secondary-data agricultural research,
 | Remote sensing & digital ag | Remote Sensing of Environment; ISPRS Journal of Photogrammetry and Remote Sensing; Computers and Electronics in Agriculture; Precision Agriculture; Smart Agricultural Technology; Plant Phenomics |
 | Soil | Geoderma; Soil Biology and Biochemistry; Catena; SOIL |
 | Water | Agricultural Water Management; Water Resources Research; Journal of Hydrology |
-| Breeding & genomics | Theoretical and Applied Genetics; The Plant Genome; Plant Biotechnology Journal; G3: Genes|Genomes|Genetics |
+| Breeding & genomics | Theoretical and Applied Genetics; The Plant Genome; Plant Biotechnology Journal; G3: Genes\|Genomes\|Genetics |
 | Plant protection | Phytopathology; Pest Management Science; Plant Disease |
 | Economics & policy | Food Policy; American Journal of Agricultural Economics; Agricultural Economics; World Development; Global Food Security |
 | Modelling & software | Environmental Modelling & Software; Geoscientific Model Development; Ecological Modelling; Empirical Software Engineering (for software-quality studies of models) |

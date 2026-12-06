@@ -43,9 +43,20 @@ OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature
 OUTPUT_FILES = ["ledgers/RECOMPUTATION_AUDIT.csv"]
 METRIC_RE = re.compile(r"\b(R2|R²|r-squared|accuracy|RMSE|MAE|AUC|F1|precision|recall|MAPE|NSE|kappa)\b", re.I)
 TRAIN_RE = re.compile(r"(?<![a-z])train(ing)?(?![a-z])", re.I)
-CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)",
-                        "Edit(/ledgers/RUN_LOG.csv)", "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
-                        "Bash(rosctl ack-injection *)"]
+CLAUDE_REQUIRED_DENY = [
+    "Edit(/data/raw/**)", "Write(/data/raw/**)",
+    "Edit(/.ros/**)", "Write(/.ros/**)",
+    "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)", "Write(/ledgers/OUTPUT_MANIFEST.jsonl)",
+    "Edit(/ledgers/STAGE_MANIFEST.jsonl)", "Write(/ledgers/STAGE_MANIFEST.jsonl)",
+    "Edit(/ledgers/RETAINED_RUNS.jsonl)", "Write(/ledgers/RETAINED_RUNS.jsonl)",
+    "Edit(/ledgers/RUN_LOG.csv)", "Write(/ledgers/RUN_LOG.csv)",
+    "Edit(/protocol/OWNER_METHOD.md)", "Write(/protocol/OWNER_METHOD.md)",
+    "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
+    "Bash(rosctl ack-injection *)", "Bash(rosctl checklist remove *)",
+    "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
+    "Bash(rosctl track set *)", "Bash(rosctl knowledge accept *)",
+    "Bash(rosctl knowledge rollback *)",
+]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
 AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]

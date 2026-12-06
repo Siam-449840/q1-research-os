@@ -323,7 +323,7 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
     target.write_bytes(fetch_bytes(url))
     row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url, "origin": "public",
            "version_or_access_date": f"accessed {today()}", "license": license_,
-           "path": str(target.relative_to(root_res)), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
+           "path": target.relative_to(root_res).as_posix(), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
            "notes": "downloaded by rosctl fetch"}
     append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
     target.chmod(0o444)
