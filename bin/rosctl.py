@@ -41,6 +41,7 @@ import roshuman  # noqa: E402
 import roslatex  # noqa: E402
 import roscontext  # noqa: E402
 import rosscope  # noqa: E402
+import roslang  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
@@ -336,9 +337,14 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         print("upgraded ledgers/FIGURE_MANIFEST.csv header with 'caption' column")
     if _upgrade_claude_settings_deny(root):
         print("upgraded .claude/settings.json with v4 human-review & Hermes deny rules")
-    for sdir in (".claude/skills/q1-pipeline/stages", ".agent/skills/q1-pipeline/stages", ".agents/skills/q1-pipeline/stages"):
+    if not new.get("writing_profile"):
+        parsed_wp = roslang.parse_writing_profile(read_text(root / "PROPOSAL.md"))
+        if parsed_wp:
+            new["writing_profile"] = parsed_wp
+            print("backfilled writing_profile from PROPOSAL.md")
+    for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
         if (root / sdir).is_dir():
-            shutil.copytree(FRAMEWORK_ROOT / "skills/q1-pipeline/stages", root / sdir, dirs_exist_ok=True)
+            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
     shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
     save_state(root, new)
     print(f"Migrated to v4 (state v{STATE_VERSION}; backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
@@ -653,6 +659,7 @@ def approve_proposal(args: argparse.Namespace) -> int:
         print("Cannot approve the proposal before the literature stage is approved: the suggestions rest on it.")
         return 1
     rep, pending = rosloop.proposal_findings(root, state, read_manifest(root)[0])
+    rep.extend(check_writing_profile(root, state))
     rep.print()
     if not rep.ok:
         print("Cannot approve: fix the blockers (`rosctl proposal status`).")
@@ -693,6 +700,9 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
     rosloop.append_round(root, rnd, "approve", note, report_rel)
     state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
                                   "suggestions_sha256": suggestions, "note": note, "manifest": h}
+    wp = roslang.effective_writing_profile(root, state)
+    if wp:
+        state["writing_profile"] = wp
     save_state(root, state)
     return rnd
 
@@ -1717,6 +1727,8 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "scope-creep": check_scope_creep,
     "analysis-hygiene": check_analysis_hygiene,
     "output-hygiene": check_output_hygiene,
+    "academic-language": lambda root: check_academic_language(root, load_state(root)),
+    "writing-profile": lambda root: check_writing_profile(root, load_state(root)),
 }
 
 
@@ -2327,6 +2339,70 @@ def cmd_context(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_writing_profile(args: argparse.Namespace) -> int:
+    """Show, check, or (human-only after proposal approval) update writing_profile in state. [C130, E146, E147]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    if args.action == "show":
+        wp = roslang.effective_writing_profile(root, state)
+        if getattr(args, "json", False):
+            emit_json({"command": "writing-profile", "writing_profile": wp})
+            return 0
+        if not wp:
+            print("writing_profile: UNKNOWN — needs researcher (fill PROPOSAL.md or run `rosctl writing-profile set ...`)")
+            return 0
+        for k in (*roslang.REQUIRED_PROFILE_FIELDS, "journal", "guide_url", *roslang.GUIDE_AUDIT_FIELDS):
+            if wp.get(k):
+                print(f"  {k:<24} {wp[k]}")
+        return 0
+    if args.action == "check":
+        rep = check_writing_profile(root, state, require_guide_audit=bool(args.strict_guide))
+        if getattr(args, "json", False):
+            emit_json({"command": "writing-profile", "report": report_dict(rep)})
+        else:
+            rep.print()
+        return 0 if rep.ok else 1
+    # action == "set": human-only after proposal approval; always logged in STAGE_MANIFEST
+    if state.get("proposal_approval"):
+        if _human_guard():
+            return 3
+    cur = roslang.effective_writing_profile(root, state)
+    updates = {
+        "author_count": args.author_count,
+        "manuscript_language": args.language,
+        "english_variant": args.english_variant,
+        "discipline_style": args.discipline_style,
+        "voice_preference": args.voice,
+        "journal": args.journal,
+        "guide_url": args.guide_url,
+        "guide_language": args.guide_language,
+        "guide_english_variant": args.guide_english_variant,
+        "guide_voice_person": args.guide_voice_person,
+        "guide_tense": args.guide_tense,
+        "guide_abbreviations": args.guide_abbreviations,
+        "guide_units": args.guide_units,
+    }
+    merged = dict(cur)
+    for k, v in updates.items():
+        if v:
+            merged[k] = v.strip()
+    if not merged.get("journal"):
+        jname = roslang.current_target_journal(root)
+        if jname:
+            merged["journal"] = jname
+    errs = roslang.validate_writing_profile(merged, require_guide_audit=False)
+    if errs:
+        for e in errs:
+            print(f"error: {e}")
+        return 2
+    h = append_manifest(root, "writing-profile", "intake", writing_profile=merged,
+                        previous=cur, reason=(args.reason or "").strip())
+    state["writing_profile"] = merged
+    save_state(root, state)
+    print(f"Saved writing_profile to {STATE_FILE} (logged in {MANIFEST}, hash {h[:12]}).")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rosctl", description="Q1 Research OS gatekeeper")
     p.add_argument("--version", action="version", version=VERSION)
@@ -2589,6 +2665,24 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--save-from", default="", help="save a markdown summary file (or '-' for stdin) to .ros/context/<stage>_<run>.md")
     s.add_argument("--run", default="", help="optional run id for --save-from")
     s.set_defaults(fn=cmd_context)
+    s = sub.add_parser("writing-profile", help="show, check, or set researcher-fixed manuscript writing_profile [C130]")
+    s.add_argument("action", choices=["show", "set", "check"])
+    s.add_argument("--author-count", default="", help="single (1) | multiple (N)")
+    s.add_argument("--language", default="", help="default English; Bangla or other if journal requires")
+    s.add_argument("--english-variant", default="", help="US | UK | not applicable")
+    s.add_argument("--discipline-style", default="", help="STEM | Social science | Humanities | journal-defined")
+    s.add_argument("--voice", default="", help="journal default | active \"we\" allowed | mostly passive")
+    s.add_argument("--journal", default="", help="primary target journal name bound to this profile")
+    s.add_argument("--guide-url", default="", help="official https URL of the target journal author guide")
+    s.add_argument("--guide-language", default="", help="quoted guide line for language or 'not specified in guide'")
+    s.add_argument("--guide-english-variant", default="", help="quoted guide line for US/UK English or 'not specified in guide'")
+    s.add_argument("--guide-voice-person", default="", help="quoted guide line for voice/person or 'not specified in guide'")
+    s.add_argument("--guide-tense", default="", help="quoted guide line for tense or 'not specified in guide'")
+    s.add_argument("--guide-abbreviations", default="", help="quoted guide line for abbreviations or 'not specified in guide'")
+    s.add_argument("--guide-units", default="", help="quoted guide line for units or 'not specified in guide'")
+    s.add_argument("--reason", default="", help="reason for changing writing_profile (logged)")
+    s.add_argument("--strict-guide", action="store_true", help="require all 6 journal-guide quotes on check")
+    s.set_defaults(fn=cmd_writing_profile)
     return p
 
 

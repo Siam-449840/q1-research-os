@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+import roslang  # noqa: E402
 # --------------------------------------------------------------------------- proposal lint
 
 def lint_proposal(path: Path) -> Report:
@@ -62,6 +63,8 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
     if not re.search(r"proposal track:\**\s*[AB]\b", meta, re.I):
         rep.block("Metadata must say 'Proposal track: A' (no proposal yet: the agent drafts it from the literature) or "
                   "'Proposal track: B' (your own proposal: an independent review suggests changes) [C102]")
+    for err in roslang.validate_writing_profile(roslang.parse_writing_profile(meta), require_guide_audit=False):
+        rep.block(err)
 
 
 PRIMARY_JOURNAL_RE = re.compile(r"primary target journal[^\n]*https?://\S+", re.I)

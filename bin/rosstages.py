@@ -32,11 +32,13 @@ import roshuman  # noqa: E402  (v4.0 human_review stage & deep revision loop)
 import roslatex  # noqa: E402  (v4.0 LaTeX-first submission & Aries EM 2025 compliance)
 import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verbatim summary gate)
 import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
+import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roslatex import check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roscontext import check_context_summary  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roslang import check_academic_language, check_writing_profile  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosscope import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_analysis_hygiene,
     check_output_hygiene,
@@ -751,6 +753,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_citations(root))
     rep.extend(check_stats(root))
     rep.extend(check_language(root))
+    rep.extend(check_academic_language(root, state))
     rep.extend(check_style(root))
     rep.extend(check_readability(root))
     rep.extend(check_flowchart(root))
@@ -999,6 +1002,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
     rep.extend(check_stats_rigor(root, strict_ci=True))
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_ai_wording(root))
+    rep.extend(check_academic_language(root, state))
     rep.extend(check_hermes_rules(root, stage="human_review"))
     return rep
 
@@ -1029,6 +1033,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_latex_submission(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
+    rep.extend(check_academic_language(root, state))
     rep.extend(check_output_hygiene(root))
     rep.extend(check_scope_creep(root, "submission"))
     rep.extend(check_hermes_rules(root, stage="submission"))

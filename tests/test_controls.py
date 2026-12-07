@@ -29,7 +29,8 @@ class TestErrorMatrixIntegrity(unittest.TestCase):
             errors = list(csv.DictReader(fh))
         with (CORE / "CONTROLS.csv").open() as fh:
             controls = {r["control_id"]: r for r in csv.DictReader(fh)}
-        self.assertEqual([int(r["error_id"]) for r in errors], list(range(1, 137)))
+        self.assertGreaterEqual(len(errors), 136)
+        self.assertEqual([int(r["error_id"]) for r in errors], list(range(1, len(errors) + 1)))
         loader = unittest.defaultTestLoader
         suite_names = set()
         for test in loader.discover(str(Path(__file__).parent)):

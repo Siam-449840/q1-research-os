@@ -1,4 +1,4 @@
-# 136-Error Control Matrix
+# 150-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory human gate: 19. Residual risk: high: 30, low: 35, medium: 71.
+Enforcement: fail-closed gate: 67, fail-closed gate + human gate: 65, mandatory human gate: 18. Residual risk: high: 27, low: 46, medium: 77.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -14,7 +14,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 2 | Literature | Chimera citation (real DOI, other paper) | C02, C03 | fail-closed gate | low |
 | 3 | Literature | Wrong metadata (year, authors, volume, pages) | C03 | fail-closed gate | medium |
 | 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63, C102 | fail-closed gate + human gate | high |
-| 5 | Literature | Overstating a paper's findings | C11, H11 | fail-closed gate + human gate | high |
+| 5 | Literature | Overstating a paper's findings | C11, C130, H11 | fail-closed gate + human gate | medium |
 | 6 | Literature | Retracted paper used as valid source | C04 | fail-closed gate | medium |
 | 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69, C100 | fail-closed gate + human gate | medium |
 | 8 | Literature | Pretending to have read the PDF | C08 | fail-closed gate | low |
@@ -57,7 +57,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 45 | Statistics | Ignoring interactions | C24, H09 | fail-closed gate + human gate | medium |
 | 46 | Statistics | Inconsistent df, statistic and p-value | C38, C61 | fail-closed gate | low |
 | 47 | Statistics | Training-set R2/accuracy reported as performance | C40, C36 | fail-closed gate | medium |
-| 48 | Statistics | Correlation reported as causation | C24, H11 | fail-closed gate + human gate | high |
+| 48 | Statistics | Correlation reported as causation | C24, C130, H11 | fail-closed gate + human gate | medium |
 | 49 | ML | Fabricating results when code fails | C29, C30, C55, C64 | fail-closed gate | low |
 | 50 | ML | Claiming to have run code | C29, C30 | fail-closed gate | low |
 | 51 | ML | Silent bugs in running code | C37, C29, C35 | fail-closed gate | medium |
@@ -66,7 +66,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 54 | ML | Single-seed results | C24 | fail-closed gate | medium |
 | 55 | ML | Wrong metric (accuracy on imbalanced data) | C24 | fail-closed gate | medium |
 | 56 | ML | Hyperparameter tuning on the test set | C24, C36 | fail-closed gate | medium |
-| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29, C70 | fail-closed gate | low |
+| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29, C70, C131 | fail-closed gate | low |
 | 58 | Interpretation | Over-generalisation | H11 | mandatory human gate | high |
 | 59 | Interpretation | Untested mechanism as explanation | H11 | mandatory human gate | high |
 | 60 | Interpretation | Hiding or spinning negative results | C41, C59, C11, H16 | fail-closed gate + human gate | medium |
@@ -89,7 +89,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11, C88, C91 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83, C90 | fail-closed gate | medium |
-| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89 | fail-closed gate | low |
+| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89, C129 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
 | 82 | Agent | Pretending to follow the rules | C57, C53, C75, C82 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
@@ -139,13 +139,27 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 127 | Publication | False claims in the rebuttal | C52, C96 | fail-closed gate | low |
 | 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94, C127 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
-| 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
+| 130 | Publication | Leaking confidential material to AI | C132, H25 | fail-closed gate + human gate | medium |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
 | 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81, C126, H30 | fail-closed gate + human gate | high |
 | 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104, C125, C126, H30 | fail-closed gate + human gate | medium |
 | 134 | Human | Blind trust in checking tools | H26, C97, C125 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
 | 136 | Human | Loss of own expertise | H21, H28, C81, H29, H30 | fail-closed gate + human gate | high |
+| 137 | Agent behaviour | Editing without loading stage context or fabricating quotes from unread files | C128 | fail-closed gate | low |
+| 138 | Agent behaviour | Silent scope creep / over-engineering (unrequested files, features, boilerplate or unused dependencies) | C129 | fail-closed gate | low |
+| 139 | Agent behaviour | Vacuous, empty, skipped or assertion-free tests written before tests_lock | C131, C35 | fail-closed gate | low |
+| 140 | ML | Unseeded stochastic ML estimators or shuffled CV splitters missing random_state= | C131, C24 | fail-closed gate | low |
+| 141 | ML | Undeclared third-party imports in analysis/*.py absent from requirements.txt / pyproject.toml | C131, C33 | fail-closed gate | low |
+| 142 | Statistics | Mock, placeholder (TODO/TBD/MOCK) or non-finite (NaN/Inf) values left in results/ or manuscript/tables/ | C132, C31 | fail-closed gate | low |
+| 143 | Publication | Leaked secrets, API keys, private keys or local home paths in analysis/, manuscript/, proposal or submission/ | C132, H25 | fail-closed gate + human gate | low |
+| 144 | Agent behaviour | Guessing missing researcher inputs or leaving unresolved 'UNKNOWN — needs researcher' markers in gated files | C132, H30 | fail-closed gate + human gate | medium |
+| 145 | Manuscript | Second-person 'you/your', informal contractions or anthropomorphism in academic prose | C130 | fail-closed gate | low |
+| 146 | Manuscript | First-person plural 'we' in a single-author manuscript or missing/unapproved Stage 0 writing_profile | C130 | fail-closed gate | low |
+| 147 | Manuscript | Inconsistent US/UK English spelling mixing or unverified journal language conventions | C130, C72 | fail-closed gate | low |
+| 148 | Interpretation | Causal verbs on non-causal/observational designs or boosted claims over weak/partial evidence | C130, C24, H11 | fail-closed gate + human gate | medium |
+| 149 | Literature | Reporting-verb stance upgrade contradicting CLAIM_SUPPORT.csv (tentative/partial source cited as demonstrated/proved) | C130, C08, H05, H10 | fail-closed gate + human gate | medium |
+| 150 | Manuscript | Bangla academic register violations (সাধু/চলিত গুরুচণ্ডালী mixing, personal 'আমি দেখেছি', literary/newspaper idioms) | C130, H15 | fail-closed gate + human gate | low |
 
 ## Control registry
 
@@ -308,3 +322,8 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C126 | auto | human_review | `check_human_review_lock` | Human-only edit enforcement during human_review: requires bilingual HUMAN_REVIEW_BRIEF.md and analysed rounds, blocks AI edit markers, logged direct AI manuscript edits, unapproved script overwrites, and post-sign-off tampering of the frozen manuscript |
 | H30 | human | human_review | `rosctl approve human_review` | I personally read and revised the final manuscript, figures, captions, tables, and AI disclosure in my own editor, reviewed all suggestions myself, and accept full responsibility by typing 'I ACCEPT FINAL MANUSCRIPT'. |
 | C127 | auto | submission | `check_latex_submission` | LaTeX-first submission & Aries Editorial Manager March 2025 compliance: makes LaTeX mandatory whenever the journal accepts it, verifies official publisher template provenance (TEMPLATE_SOURCE.csv SHA-256; blocks invented classes), enforces EM flat folder / filename / graphics / no-shell-escape rules, audits compile logs (0 errors, 0 undefined refs, overfull box tolerance), and polishes Word-only DOCX exports |
+| C128 | auto | intake | `check_context_summary` | Mandatory read-before-work context step (`rosctl context <stage>`): builds a stage reading manifest (constitution, playbook, skills, domain pack, blockers, writing_profile, ledgers, literature texts, accepted Hermes lessons) and blocks if `.ros/context/<stage>_<run>.md` is missing, omits any manifest file, lacks valid line refs, or fabricates any verbatim quote |
+| C129 | auto | analysis | `check_scope_creep` | Over-engineering & silent scope-creep guard: blocks unrequested infrastructure/app boilerplate (Dockerfile, dashboard/server scripts), orphan unmapped scripts in analysis/, and unused unrequested dependencies in requirements.txt unless listed in PROPOSAL.md, PROTOCOL.md, or .ros/scope_allowlist.json |
+| C130 | auto | manuscript | `check_academic_language` | Researcher-fixed Stage 0 writing_profile (author_count, language, US/UK English, discipline style, voice, journal-guide quotes; human-only post-approval edits, journal-change re-check) plus fail-closed academic language linter (blocks 'you', single-author 'we', contractions, US/UK mixing, anthropomorphism, causal verbs on non-causal designs, boosted claims over weak evidence, reporting-verb stance upgrades vs CLAIM_SUPPORT, Bangla সাধু/চলিত mixing/personal/idioms; warns on phrasal verbs, intensifiers, tense, zombie nouns, bias-free hints; never silently rewrites) |
+| C131 | auto | analysis | `check_analysis_hygiene` | Analysis code & test hygiene: AST-blocks vacuous/empty/skipped/assertion-free tests (`assert True`, `pass`) before tests_lock, unseeded stochastic ML/CV estimators missing random_state=, and undeclared third-party imports in analysis/*.py absent from requirements.txt/pyproject.toml |
+| C132 | auto | analysis | `check_output_hygiene` | Output, secret & stop-marker hygiene: blocks NaN/Infinity/TODO/MOCK placeholders in results/ and manuscript/tables/, leaked API keys/private keys/local user home paths in analysis/manuscript/proposal/submission, and unresolved 'UNKNOWN — needs researcher' stop-markers in gated deliverables |

@@ -54,7 +54,8 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text",
                "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
                "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
-               "context", "scope-creep", "analysis-hygiene", "output-hygiene"]
+               "context", "scope-creep", "analysis-hygiene", "output-hygiene",
+               "academic-language", "writing-profile"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -110,6 +111,11 @@ ACTIONS: List[dict] = [
      "help": "Suggestions, rounds and whether your approval still matches the file.",
      "help_bn": "পরামর্শ, রাউন্ড, আর আপনার অনুমোদন এখনও ফাইলের সাথে মেলে কি না।", "fields": [],
      "argv": lambda v: ["proposal", "status"]},
+    {"id": "writing-profile-check", "group": "proposal", "kind": "job", "label": "Check writing profile",
+     "label_bn": "লেখার প্রোফাইল যাচাই",
+     "help": "Verifies author count, language, US/UK English variant, discipline style, voice and journal match (C130).",
+     "help_bn": "লেখক সংখ্যা, ভাষা, US/UK বানান, স্টাইল, voice আর জার্নালের সাথে মিল যাচাই করে (C130)।",
+     "fields": [], "argv": lambda v: ["writing-profile", "check"]},
     # ---- literature
     {"id": "search", "group": "literature", "kind": "job", "network": True, "label": "Search the literature",
      "label_bn": "সাহিত্য খুঁজুন", "help": "Searches a database, keeps the raw answer and logs the search.",
@@ -375,6 +381,24 @@ HUMAN_ACTIONS: List[dict] = [
      "help_bn": "টার্মিনালে `I ACCEPT FINAL MANUSCRIPT` লিখে চূড়ান্ত পাণ্ডুলিপি submission-এর জন্য স্থির করুন।",
      "fields": [_f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
      "argv": lambda v: ["human-review", "sign-off", *_opt("--note", v.get("note", ""))]},
+    {"id": "writing-profile-set", "label": "Set or update writing profile",
+     "label_bn": "লেখার প্রোফাইল সেট বা বদলান",
+     "help": "Researcher-only setting for author count, language, US/UK English, discipline style and voice. Every change is logged.",
+     "help_bn": "গবেষক-নির্ধারিত লেখক সংখ্যা, ভাষা, US/UK ইংরেজি, ডিসিপ্লিন স্টাইল ও voice; প্রতিটি পরিবর্তন লগ হয়।",
+     "fields": [_f("author_count", "Author count", "select", True, ["single (1)", "multiple (2)", "multiple (3+)"],
+                   label_bn="লেখক সংখ্যা"),
+                _f("language", "Manuscript language", "select", True, ["English", "Bangla"], label_bn="পাণ্ডুলিপির ভাষা"),
+                _f("english_variant", "English variant", "select", True, ["US", "UK", "not applicable"],
+                   label_bn="ইংরেজি ধরন (US/UK)"),
+                _f("discipline_style", "Discipline style", "select", True,
+                   ["STEM (IEEE/Vancouver/Nature/Elsevier)", "Social science (APA 7)", "Humanities (MLA/Chicago)", "journal-defined"],
+                   label_bn="ডিসিপ্লিন স্টাইল"),
+                _f("voice", "Voice preference", "select", True,
+                   ["journal default", "mostly passive", 'active "we" allowed'], label_bn="Voice পছন্দ"),
+                _f("reason", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["writing-profile", "set", "--author-count", v["author_count"], "--language", v["language"],
+                        "--english-variant", v["english_variant"], "--discipline-style", v["discipline_style"],
+                        "--voice", v["voice"], *_opt("--reason", v.get("reason", ""))]},
     {"id": "retain-run", "label": "Keep a failed run as evidence", "label_bn": "ব্যর্থ রান প্রমাণ হিসেবে রাখুন",
      "help": "Keeps a failed or stopped run's folder unchanged and never cited.",
      "help_bn": "ব্যর্থ বা থামানো রানের ফোল্ডার অপরিবর্তিত রাখে, কখনো উদ্ধৃত হয় না।",
