@@ -97,7 +97,8 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
             return (resp.status, data) if len(data) <= MAX_PDF_BYTES else (413, b"")
     except urllib.error.HTTPError as exc:
         code = exc.code
-        exc.close()
+        if getattr(exc, "fp", None) is not None:
+            exc.close()
         return code, b""
     except (urllib.error.URLError, TimeoutError, OSError):
         return 0, b""

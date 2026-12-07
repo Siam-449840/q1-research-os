@@ -367,7 +367,8 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         with self.assertRaises(rosaccess.urllib.error.HTTPError) as ctx:
             handler.redirect_request(None, None, 302, "Found", {}, "https://sci-hub.se/10.1/x")
         self.assertEqual(ctx.exception.code, 403)
-        ctx.exception.close()
+        if getattr(ctx.exception, "fp", None) is not None:
+            ctx.exception.close()
         self.assertEqual(rosaccess.http_get_bytes("https://sci-hub.se/10.1/x", {}), (403, b""))
         self.assertEqual(rosaccess.http_get_bytes("file:///etc/passwd", {}), (403, b""))
 
