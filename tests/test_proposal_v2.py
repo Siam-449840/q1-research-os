@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_e2e import EXAMPLE, PROSE, TestEndToEnd, quiet, rosctl  # noqa: E402
 
-TEXT = EXAMPLE.read_text()
+TEXT = EXAMPLE.read_text(encoding="utf-8")
 DATA_SECTION = TEXT.split("## 5. Data Sources")[1].split("## 6.")[0]
 OWN_DATA = ("\n| ID | Dataset | URL | Version / date | License | Coverage | Unit | Known issues | Access status |\n"
             "|---|---|---|---|---|---|---|---|---|\n"
@@ -41,7 +41,7 @@ def variant(method, data, owner_ref=False, own_data_section=False):
 def lint(text):
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "PROPOSAL.md"
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
         return " | ".join(rosctl.lint_proposal(p).blockers)
 
 
@@ -79,14 +79,14 @@ class TestImportProposal(unittest.TestCase):
 
     def src(self, name, data):
         p = Path(self.tmp.name) / name
-        p.write_bytes(data) if isinstance(data, bytes) else p.write_text(data)
+        p.write_bytes(data) if isinstance(data, bytes) else p.write_text(data, encoding="utf-8")
         return p
 
     def test_markdown_replaces_only_the_untouched_template_and_keeps_the_original(self):
         code, out = quiet(rosctl.main, ["import-proposal", str(self.src("mine.md", TEXT))])
         self.assertEqual(code, 0, out)
-        self.assertEqual((self.proj / "PROPOSAL.md").read_text(), TEXT)
-        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text()
+        self.assertEqual((self.proj / "PROPOSAL.md").read_text(encoding="utf-8"), TEXT)
+        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text(encoding="utf-8")
         self.assertIn(f"Template coverage: {len(rosctl.PROPOSAL_SECTIONS)}/{len(rosctl.PROPOSAL_SECTIONS)}", report)
         self.assertIn("Lint: score 100/100, 0 blocker(s)", report)
         kept = list((self.proj / "proposal/source").glob("*_mine.md"))
@@ -95,12 +95,12 @@ class TestImportProposal(unittest.TestCase):
 
     def test_owner_text_is_never_overwritten(self):
         mine = TEXT.replace("Bangladesh", "Bangladesh (owner draft)")
-        (self.proj / "PROPOSAL.md").write_text(mine)
+        (self.proj / "PROPOSAL.md").write_text(mine, encoding="utf-8")
         code, out = quiet(rosctl.main, ["import-proposal", str(self.src("new.md", TEXT))])
         self.assertEqual(code, 0, out)
-        self.assertEqual((self.proj / "PROPOSAL.md").read_text(), mine)
-        self.assertEqual((self.proj / "proposal/PROPOSAL.imported.md").read_text(), TEXT)
-        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text()
+        self.assertEqual((self.proj / "PROPOSAL.md").read_text(encoding="utf-8"), mine)
+        self.assertEqual((self.proj / "proposal/PROPOSAL.imported.md").read_text(encoding="utf-8"), TEXT)
+        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text(encoding="utf-8")
         self.assertRegex(report, r"Against the existing PROPOSAL.md: \+\d+ / -\d+ lines")
         self.assertIn("PROPOSAL.md was NOT changed", report)
 
@@ -111,16 +111,16 @@ class TestImportProposal(unittest.TestCase):
         subprocess.run(["pandoc", str(md), "-o", str(docx)], check=True, capture_output=True)
         code, out = quiet(rosctl.main, ["import-proposal", str(docx)])
         self.assertEqual(code, 0, out)
-        self.assertIn("pandoc", (self.proj / "proposal/IMPORT_REPORT.md").read_text())
-        self.assertIn("## 14. Risk Register", (self.proj / "PROPOSAL.md").read_text())
+        self.assertIn("pandoc", (self.proj / "proposal/IMPORT_REPORT.md").read_text(encoding="utf-8"))
+        self.assertIn("## 14. Risk Register", (self.proj / "PROPOSAL.md").read_text(encoding="utf-8"))
         self.assertEqual(rosctl.lint_proposal(self.proj / "PROPOSAL.md").blockers, [])
 
     @unittest.skipUnless(shutil.which("pdftotext"), "pdftotext not installed")
     def test_pdf_text_is_imported_and_lost_headings_are_reported(self):
         code, out = quiet(rosctl.main, ["import-proposal", str(self.src("p.pdf", minimal_pdf("Rice yield transfer proposal")))])
         self.assertEqual(code, 0, out)
-        self.assertIn("Rice yield transfer proposal", (self.proj / "PROPOSAL.md").read_text())
-        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text()
+        self.assertIn("Rice yield transfer proposal", (self.proj / "PROPOSAL.md").read_text(encoding="utf-8"))
+        report = (self.proj / "proposal/IMPORT_REPORT.md").read_text(encoding="utf-8")
         self.assertIn("MISSING: Metadata", report)  # PDF has no heading markup: the agent restructures, never invents
         self.assertIn("pdftotext", report)
         with self.assertRaises(SystemExit) as ctx:  # a damaged or scanned PDF is refused, not imported as empty text
@@ -187,8 +187,8 @@ class TestOwnerMethodAndGap(TestEndToEnd):
         self.assertIn("frozen protocol must implement and cite protocol/OWNER_METHOD.md",
                       " ".join(rosctl.stage_protocol(self.proj, rosctl.load_state(self.proj)).blockers))
         proto = self.proj / "protocol/PROTOCOL.md"
-        proto.write_text(proto.read_text().replace("## 5. Primary Analysis\n\n", "## 5. Primary Analysis\n\n"
-                                                   "The owner's method in protocol/OWNER_METHOD.md, unchanged.\n\n"))
+        proto.write_text(proto.read_text(encoding="utf-8").replace("## 5. Primary Analysis\n\n", "## 5. Primary Analysis\n\n"
+                                                   "The owner's method in protocol/OWNER_METHOD.md, unchanged.\n\n"), encoding="utf-8")
         self.assertFalse(any("C84" in b for b in rosctl.stage_protocol(self.proj, rosctl.load_state(self.proj)).blockers))
 
     def test_gap_must_rest_on_verified_references(self):

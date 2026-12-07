@@ -57,8 +57,12 @@ class TestV4AppsHttpRoutes(ProjectCase):
             {"XDG_DATA_HOME": self.xdg.name, "XDG_CONFIG_HOME": self.xdg.name},
         )
         self.env_patch.start()
+        # Pin platform for terminal_script() so headless Linux CI runners without gnome-terminal/xterm stay deterministic.
+        self.plat_patch = mock.patch.object(rosstudio, "platform_name", return_value="mac")
+        self.plat_patch.start()
 
     def tearDown(self):
+        self.plat_patch.stop()
         self.env_patch.stop()
         self.xdg.cleanup()
         super().tearDown()

@@ -263,8 +263,8 @@ def check_journal_requirements(root: Path) -> Report:
     rep = Report("journal requirements")
     guides = rosreq.guide_files(root)
     readable = rosreq.readable_texts(root, guides)
-    unreadable = [str(g.relative_to(root)) for g in guides if str(g.relative_to(root)) not in readable
-                  and not any(str(g.with_suffix(s).relative_to(root)) in readable for s in rosreq.READABLE)]
+    unreadable = [g.relative_to(root).as_posix() for g in guides if g.relative_to(root).as_posix() not in readable
+                  and not any(g.with_suffix(s).relative_to(root).as_posix() in readable for s in rosreq.READABLE)]
     for msg in rosreq.check_requirements(read_csv(root / rosreq.REQUIREMENTS), readable, unreadable,
                                          rosreq.exemplar_texts(root), rosreq.load_elements()):
         rep.block(msg)
@@ -330,7 +330,7 @@ def presentation_fingerprint(root: Path) -> str:
         p for p in (root / "manuscript/figures").glob("*")
         if p.is_file() and p.name != ".gitkeep" and p.name not in OS_METADATA_FILES
     )
-    return hashlib.sha256("".join(f"{p.relative_to(root)}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
+    return hashlib.sha256("".join(f"{p.relative_to(root).as_posix()}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
 
 
 def _cell(text: str) -> str:
@@ -356,7 +356,7 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     out = ["# Render report", "",
            f"<!-- Written by `rosctl render`; do not edit. The submission gate checks it against the PDF and the "
            f"manuscript (C94). Page previews: submission/out/pages/. -->", "",
-           f"- PDF: {pdf.relative_to(root)}", f"- PDF sha256: {sha256_file(pdf)}",
+           f"- PDF: {pdf.relative_to(root).as_posix()}", f"- PDF sha256: {sha256_file(pdf)}",
            f"- Manuscript sha256: {presentation_fingerprint(root)}", f"- Pages: {len(pages)}", f"- Rendered: {now_utc()}",
            "", "## Compliance matrix", "", "| Requirement | Journal | Manuscript | Status |", "|---|---|---|---|"]
     out += [f"| {_cell(r)} | {_cell(j)} | {_cell(m)} | {'FAIL: ' + _cell('; '.join(p)) if p else 'PASS'} |"
@@ -417,18 +417,18 @@ def check_readability(root: Path) -> Report:
         except ValueError:
             limit = None  # check_journal_conformance reports the unreadable value
     if main is not None:
-        rel = str(main.relative_to(root))
+        rel = main.relative_to(root).as_posix()
         body = strip_code(body_without_references(read_text(main)))
         rep.extend(_wrap(rel, rosqa.check_readability(rel, body, limit)))
         rep.extend(_wrap(rel, rosmanu.check_repetition(rel, body)))
         rep.extend(_wrap(rel, rosmanu.check_id_key(rel, body, supplement_key(root))))
     for p in manuscript_files(root):
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(body_without_references(read_text(p))))))
     tables = root / "manuscript/tables"
     for p in sorted(tables.glob("*")) if tables.is_dir() else []:
         if p.suffix.lower() in {".md", ".csv", ".tsv"}:
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()
             rep.extend(_wrap(rel, rosqa.check_leaks(rel, read_text(p))))
     return rep
 
@@ -451,7 +451,7 @@ def check_flowchart(root: Path) -> Report:
     main = main_manuscript(root)
     if main is None:
         return rep
-    rel = str(main.relative_to(root))
+    rel = main.relative_to(root).as_posix()
     text = read_text(main)
     words = None
     m = next((m for m in rosmanu.IMAGE.finditer(text) if rosmanu.FLOW_WORDS.search(m.group("alt"))
@@ -468,7 +468,7 @@ def check_ai_wording(root: Path) -> Report:
     for p in files:
         text = read_text(p)
         if text:
-            rep.extend(_wrap(str(p.relative_to(root)), rosmanu.check_declaration_wording(str(p.relative_to(root)), text)))
+            rep.extend(_wrap(p.relative_to(root).as_posix(), rosmanu.check_declaration_wording(p.relative_to(root).as_posix(), text)))
     return rep
 
 
@@ -502,7 +502,7 @@ def check_separation(root: Path) -> Report:
     """Separate journal parts; bulk tables go to the archive; internal builds are labelled. [C118]"""
     main = main_manuscript(root)
     return _wrap("separated files", rosmanu.check_separation(
-        root, str(main.relative_to(root)) if main else None, [str(p.relative_to(root)) for p in supplement_files(root)]))
+        root, main.relative_to(root).as_posix() if main else None, [p.relative_to(root).as_posix() for p in supplement_files(root)]))
 
 
 FIGURE_TEXT_SUFFIXES = {".pdf", ".svg"}
@@ -514,10 +514,12 @@ def figure_text(path: Path) -> Optional[str]:
     if not tool:
         return None
     try:
-        out = subprocess.run([tool, "-layout", str(path), "-"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([tool, "-layout", str(path), "-"], capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return out.stdout if out.returncode == 0 else None
+    if out.returncode == 0:
+        return out.stdout.decode("utf-8", "replace")
+    return None
 
 
 def check_figure_text(root: Path) -> Report:
@@ -528,7 +530,7 @@ def check_figure_text(root: Path) -> Report:
                   if p.is_file() and p.suffix.lower() in FIGURE_TEXT_SUFFIXES
                   and (d == "manuscript/figures" or re.search(r"graphical", p.name, re.I)))
     for p in figs:
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         text = rosmanu.svg_text(p) if p.suffix.lower() == ".svg" else figure_text(p)
         if text is None:
             rep.warn(f"{rel}: text could not be read (install poppler's pdftotext: `rosctl doctor`); figure words "
@@ -634,7 +636,7 @@ def stage_figures(root: Path, state: dict) -> Report:
         rep.block("manuscript/figures/ has no figures")
     widths, min_pt = _figure_rules(root, rep)
     for p in figs:
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         row = manifest.get(rel)
         if row is None:
             rep.block(f"{rel} not in ledgers/FIGURE_MANIFEST.csv")
@@ -976,7 +978,7 @@ def check_reviewer_diversity(root: Path) -> Report:
     for p in sorted((root / "review").glob("REVIEW_*.md")):
         m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)
         if not m:
-            rep.block(f"{p.relative_to(root)} must state 'Reviewer: <model id or human name>' [E89]")
+            rep.block(f"{p.relative_to(root).as_posix()} must state 'Reviewer: <model id or human name>' [E89]")
         else:
             reviewers.append(_norm_model(m.group(1)))
     if reviewers and all(r in drafting for r in reviewers):

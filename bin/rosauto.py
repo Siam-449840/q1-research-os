@@ -136,7 +136,7 @@ def add_local_dataset(root: Path, src: Path, dataset_id: str, origin: str, licen
         raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
     row = {"dataset_id": dataset_id, "name": name or src.name, "source_url": source, "origin": origin,
            "version_or_access_date": f"added {today()}", "license": license_, "ethics": ethics,
-           "path": str(target.relative_to(root)), "notes": "added by rosctl add-data"}
+           "path": target.relative_to(root).as_posix(), "notes": "added by rosctl add-data"}
     problems = [m for m in provenance_problems(row, 150) if "COLLECTION_PROTOCOL" not in m]
     if problems:
         raise RuntimeError("; ".join(problems))
@@ -198,7 +198,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         if not exe:
             raise RuntimeError("source needs the paper-search CLI (uv tool install paper-search-mcp); nothing logged")
         cmd = [exe, "search", query, "-n", "25", "-s", source] + (["-y", f"{year_from}-"] if year_from else [])
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         start = out.stdout.find("{")
         if out.returncode != 0 or start < 0:
             raise RuntimeError(f"paper-search failed (exit {out.returncode}); nothing logged")
@@ -207,7 +207,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
     row = {"date": today(), "source": source, "query": query, "filters": f"from {year_from}" if year_from else "",
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
-           "raw_output": str(raw.relative_to(root)), "notes": "logged by rosctl search"}
+           "raw_output": raw.relative_to(root).as_posix(), "notes": "logged by rosctl search"}
     append_row(root / "ledgers/SEARCH_LOG.csv", SEARCH_HEADER, row)
     return row
 
@@ -336,7 +336,7 @@ def locator_candidates(root: Path, value: str, matches: Callable[[str, str], boo
     """All (results_file, locator) cells whose content correctly rounds to `value`."""
     found: List[Tuple[str, str]] = []
     for f in files:
-        rel = str(f.relative_to(root))
+        rel = f.relative_to(root).as_posix()
         if f.suffix.lower() in {".csv", ".tsv"}:
             found += _csv_candidates(f, rel, value, matches)
         elif f.suffix.lower() == ".json":

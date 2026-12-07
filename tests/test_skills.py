@@ -145,7 +145,7 @@ class TestSingleSourceSkillsDistribution(ProjectCase):
         (self.proj / ".agent/skills/q1-write/SKILL.md").write_text("stale drift\n", encoding="utf-8")
         (self.proj / ".agents/skills/q1-verify/SKILL.md").write_text("stale drift\n", encoding="utf-8")
         st_path = self.proj / ".ros/state.json"
-        st_path.write_text(json.dumps({"version": 2, "domain": "agriculture", "passed": {}, "approvals": {}}))
+        st_path.write_text(json.dumps({"version": 2, "domain": "agriculture", "passed": {}, "approvals": {}}), encoding="utf-8")
         code, out = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code, 0, out)
         for target in (".claude/skills", ".agents/skills", ".agent/skills"):

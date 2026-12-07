@@ -280,7 +280,7 @@ class TestProjects(ProjectCase):
         studio.settings_save({}, {"key": "unpaywall_email", "value": "me@example.org"})
         keys = {k["key"]: k for k in studio.settings({}, {})[1]["keys"]}
         self.assertTrue(keys["unpaywall_email"]["set"])
-        self.assertFalse(any("me@example.org" in p.read_text(errors="ignore") for p in self.proj.rglob("*") if p.is_file()))
+        self.assertFalse(any("me@example.org" in p.read_text(errors="ignore", encoding="utf-8") for p in self.proj.rglob("*") if p.is_file()))
         with self.assertRaises(ValueError):
             studio.settings_save({}, {"key": "unpaywall_email", "value": "not-an-email"})
 

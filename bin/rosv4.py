@@ -116,7 +116,7 @@ def _figure_embedded_text(root: Path, rel: str) -> str:
         pdftotext = shutil.which("pdftotext")
         if pdftotext:
             try:
-                r = subprocess.run([pdftotext, str(p), "-"], capture_output=True, text=True, timeout=15)
+                r = subprocess.run([pdftotext, str(p), "-"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=15)
                 if r.returncode == 0:
                     return r.stdout
             except (OSError, subprocess.TimeoutExpired):

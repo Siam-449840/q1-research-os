@@ -32,7 +32,7 @@ class TestRegistry(unittest.TestCase):
         self.assertGreater(sum(rosctl.url_resolved(r) for r in reg.values()), len(reg) // 2)
 
     def test_malformed_registry_is_refused(self):
-        text = (FW / "core/DISCIPLINES.csv").read_text()
+        text = (FW / "core/DISCIPLINES.csv").read_text(encoding="utf-8")
         header, first = text.splitlines()[:2]
         bad = {
             "duplicate id": text + first + "\n",
@@ -61,10 +61,10 @@ class TestCoverage(ProjectCase):
             code, out = quiet(rosctl.main, ["init", str(Path(d) / "epi"), "--domain", "epidemiology"])
             self.assertEqual(code, 0, out)
             self.assertIn("Domain coverage: weak", out)
-            pack = (Path(d) / "epi/.ros/domain/DOMAIN.md").read_text()
+            pack = (Path(d) / "epi/.ros/domain/DOMAIN.md").read_text(encoding="utf-8")
             self.assertIn("Coverage: weak", pack)
             self.assertIn("STROBE", pack)
-            self.assertIn(rosctl.WEAK_MARKER, (Path(d) / "epi/.ros/domain/PITFALLS.md").read_text())
+            self.assertIn(rosctl.WEAK_MARKER, (Path(d) / "epi/.ros/domain/PITFALLS.md").read_text(encoding="utf-8"))
         self.assertIn("Domain coverage: deep", quiet(rosctl.main, ["gate"])[1])
         self.assertIn("Domain coverage: deep", quiet(rosctl.main, ["status"])[1])
 
@@ -104,7 +104,7 @@ class TestCoverage(ProjectCase):
         code, out = quiet(rosctl.main, ["domain", "init", "epidemiology"])
         self.assertEqual(code, 2)  # agriculture pack installed by setUp: never overwritten
         self.assertIn("refusing to overwrite", out)
-        self.assertEqual((self.proj / ".ros/domain/DOMAIN.md").read_text(), (FW / "domains/agriculture/DOMAIN.md").read_text())
+        self.assertEqual((self.proj / ".ros/domain/DOMAIN.md").read_text(encoding="utf-8"), (FW / "domains/agriculture/DOMAIN.md").read_text(encoding="utf-8"))
         shutil.rmtree(self.proj / ".ros/domain")
         shutil.copytree(FW / "domains/_template", self.proj / ".ros/domain")
         self.assertEqual(quiet(rosctl.main, ["domain", "init", "astrology"])[0], 2)
@@ -112,8 +112,8 @@ class TestCoverage(ProjectCase):
         code, out = quiet(rosctl.main, ["domain", "init", "software-engineering"])
         self.assertEqual(code, 0, out)
         self.assertEqual(self.state()["domain"], "software-engineering")
-        self.assertEqual((self.proj / ".ros/domain/PITFALLS.md").read_text(),
-                         (FW / "domains/software-engineering/PITFALLS.md").read_text())
+        self.assertEqual((self.proj / ".ros/domain/PITFALLS.md").read_text(encoding="utf-8"),
+                         (FW / "domains/software-engineering/PITFALLS.md").read_text(encoding="utf-8"))
         self.assertIn("Coverage: deep", out)
 
 
@@ -157,16 +157,16 @@ class TestKnowledge(unittest.TestCase):
     def test_accept_applies_versions_and_rollback_restores_the_exact_bytes(self):
         kid = self.propose()["id"]
         self.assertEqual(rosctl.accept_knowledge(self.fw, kid), 1)
-        text = (self.fw / self.target).read_text()
-        self.assertTrue(text.startswith(self.original.decode().rstrip()))
+        text = (self.fw / self.target).read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(self.original.decode("utf-8").replace("\r\n", "\n").rstrip()))
         self.assertIn(f"{PITFALL}\n\nSource: 10.2307/1942661 (knowledge K0001)", text)
-        self.assertEqual((self.fw / "knowledge/VERSION").read_text(), "1\n")
-        self.assertIn("accept K0001", (self.fw / "knowledge/CHANGELOG.md").read_text())
+        self.assertEqual((self.fw / "knowledge/VERSION").read_text(encoding="utf-8"), "1\n")
+        self.assertIn("accept K0001", (self.fw / "knowledge/CHANGELOG.md").read_text(encoding="utf-8"))
         with self.assertRaises(SystemExit):
             rosctl.accept_knowledge(self.fw, kid)  # not twice
         self.assertEqual(rosctl.rollback_knowledge(self.fw, kid), 2)
         self.assertEqual((self.fw / self.target).read_bytes(), self.original)
-        self.assertIn("rollback K0001", (self.fw / "knowledge/CHANGELOG.md").read_text())
+        self.assertIn("rollback K0001", (self.fw / "knowledge/CHANGELOG.md").read_text(encoding="utf-8"))
         self.assertEqual(rosctl.load_proposal(self.fw, kid)["status"], "rolled_back")
         with self.assertRaises(SystemExit):
             rosctl.rollback_knowledge(self.fw, kid)
@@ -175,13 +175,13 @@ class TestKnowledge(unittest.TestCase):
 
     def test_stale_proposals_and_rollbacks_over_later_edits_are_refused(self):
         kid = self.propose()["id"]
-        (self.fw / self.target).write_text("edited by hand\n")
+        (self.fw / self.target).write_text("edited by hand\n", encoding="utf-8")
         with self.assertRaises(SystemExit) as ctx:
             rosctl.accept_knowledge(self.fw, kid)
         self.assertIn("changed after K0001 was proposed", str(ctx.exception))
         (self.fw / self.target).write_bytes(self.original)
         rosctl.accept_knowledge(self.fw, kid)
-        with (self.fw / self.target).open("a") as fh:
+        with (self.fw / self.target).open("a", encoding="utf-8") as fh:
             fh.write("later edit\n")
         with self.assertRaises(SystemExit) as ctx:
             rosctl.rollback_knowledge(self.fw, kid)
@@ -228,7 +228,7 @@ class TestLessons(ProjectCase):
         rows = rosctl.read_csv(self.proj / "ledgers/LESSONS.csv")
         self.assertEqual([r["id"] for r in rows], ["L1", "L2", "L3"])
         outside = Path(self.tmp.name) / "outside.txt"
-        outside.write_text("x")
+        outside.write_text("x", encoding="utf-8")
         for evidence in ("results/missing.json", "@ghost2020", "10.9999/none", "../outside.txt", str(outside)):
             with self.subTest(evidence):
                 self.assertEqual(quiet(rosctl.main, ["lesson", lesson, "--evidence", evidence])[0], 2)

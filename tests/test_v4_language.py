@@ -31,7 +31,7 @@ class TestAcademicLanguageC130(ProjectCase):
 
     def test_c130_academic_language_blocks_you_single_we_contractions_us_uk_anthro_causal_boost_stance_and_bangla_mixing(self):
         # 1. Clean English US multiple-author manuscript passes with 0 blockers
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self._set_profile(author_count="multiple (2)", english_variant="US")
         self.write(
             "manuscript/manuscript.md",
@@ -120,7 +120,7 @@ class TestAcademicLanguageC130(ProjectCase):
 
     def test_c130_writing_profile_stage0_lock_journal_change_human_edit_and_migrate(self):
         # 1. Missing writing_profile in PROPOSAL.md blocks Stage 0 lint
-        text = EXAMPLE.read_text()
+        text = EXAMPLE.read_text(encoding="utf-8")
         no_wp = text.split("### Writing Profile")[0] + text.split("## 1. Contribution Statement")[1]
         no_wp = text.split("### Writing Profile")[0] + "\n## 1. Contribution Statement" + text.split("## 1. Contribution Statement")[1]
         p = self.write("PROPOSAL.md", no_wp)
@@ -184,7 +184,7 @@ class TestAcademicLanguageC130(ProjectCase):
 
         # 6. `rosctl migrate` backfills writing_profile from PROPOSAL.md on legacy v2 state
         st_path = self.proj / ".ros/state.json"
-        st_path.write_text(json.dumps({"version": 2, "domain": "agriculture", "passed": {}, "approvals": {}}))
+        st_path.write_text(json.dumps({"version": 2, "domain": "agriculture", "passed": {}, "approvals": {}}), encoding="utf-8")
         code_m, out_m = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code_m, 0, out_m)
         migrated = rosctl.load_state(self.proj)

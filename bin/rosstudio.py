@@ -1127,7 +1127,7 @@ class Studio:
             hits = sorted(root.glob(pattern)) if any(c in pattern for c in "*?[") else [root / pattern]
             hits = [h for h in hits if h.exists()]
             files.append({"pattern": pattern, "count": len(hits), "exists": bool(hits),
-                          "first": str(hits[0].relative_to(root)) if hits else ""})
+                          "first": hits[0].relative_to(root).as_posix() if hits else ""})
         state = ros.load_state(root)
         return 200, {"id": stage, "name": ros.STAGE_NAMES[stage], "playbook": f"skills/q1-pipeline/stages/{row['playbook']}",
                      "needs_approval": stage in ros.APPROVAL_STAGES, "files": files,

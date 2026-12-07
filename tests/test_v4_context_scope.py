@@ -47,7 +47,7 @@ class TestContextGateC128(ProjectCase):
         self.assertEqual(code, 0, out)
         mpath = self.proj / ".ros/context/intake_manifest.json"
         self.assertTrue(mpath.is_file())
-        manifest = json.loads(mpath.read_text())
+        manifest = json.loads(mpath.read_text(encoding="utf-8"))
         self.assertTrue(manifest["files"])
         self.assertTrue(any(f["role"] == "context_brief" for f in manifest["files"]))
 
@@ -100,27 +100,27 @@ class TestContextGateC128(ProjectCase):
         self.assertEqual(code, 200)
         self.assertEqual(payload["context_manifest"], ".ros/context/intake_manifest.json")
         self.assertTrue((self.proj / ".ros/context/intake_manifest.json").is_file())
-        self.assertIn("Always report units on colourbars.", (self.proj / ".ros/context/intake_brief.md").read_text())
+        self.assertIn("Always report units on colourbars.", (self.proj / ".ros/context/intake_brief.md").read_text(encoding="utf-8"))
         self.assertTrue(payload["manifest_files"])
 
         # Deleting manifest after creation still blocks via state['context_required_stages'] (High #3)
         mpath = self.proj / ".ros/context/intake_manifest.json"
-        orig = mpath.read_text()
+        orig = mpath.read_text(encoding="utf-8")
         mpath.unlink()
         self.assertFalse(rosctl.check_context_summary(self.proj, "intake").ok)
 
         # Truncating manifest to drop mandatory core file blocks (High #3)
-        mpath.write_text(json.dumps({"stage": "intake", "files": [{"path": ".ros/context/intake_brief.md"}]}))
+        mpath.write_text(json.dumps({"stage": "intake", "files": [{"path": ".ros/context/intake_brief.md"}]}), encoding="utf-8")
         rep_trunc = rosctl.check_context_summary(self.proj, "intake")
         self.assertFalse(rep_trunc.ok)
         self.assertTrue(any("missing mandatory core file" in b for b in rep_trunc.blockers), rep_trunc.blockers)
-        mpath.write_text(orig)
+        mpath.write_text(orig, encoding="utf-8")
 
         # Decoupled line reference (quoting line 1 while citing the last line) blocks (High #3)
         import re as _re
         manifest = json.loads(orig)
         good = _make_valid_summary(self.proj, manifest)
-        agents_lines = (self.proj / "AGENTS.md").read_text().splitlines()
+        agents_lines = (self.proj / "AGENTS.md").read_text(encoding="utf-8").splitlines()
         self.assertGreater(len(agents_lines), 20)
         far_line = len(agents_lines)
         decoupled = _re.sub(
@@ -205,6 +205,8 @@ class TestAnalysisHygieneC131(ProjectCase):
         self.write("requirements.txt", "numpy==2.1.0\nscikit-learn==1.5.2\ncatboost==1.2.7\n")
         self.write(
             "analysis/01_fit.py",
+            "import json\n"
+            "import math\n"
             "import numpy as np\n"
             "from sklearn.model_selection import KFold\n"
             "from sklearn.ensemble import RandomForestRegressor\n"
@@ -213,6 +215,11 @@ class TestAnalysisHygieneC131(ProjectCase):
             "rf = RandomForestRegressor(random_state=42)\n"
             "cb = CatBoostRegressor(random_seed=42)\n",
         )
+        # Python 3.9 fallback (no sys.stdlib_module_names) must still recognize json/math/unittest as stdlib
+        from unittest import mock as _mock
+        with _mock.patch.object(rosctl.rosscope.sys, "stdlib_module_names", None, create=True):
+            py39_stdlib = rosctl.rosscope._stdlib_names()
+        self.assertTrue({"json", "math", "os", "sys", "pathlib", "unittest"} <= py39_stdlib)
         self.write(
             "analysis/tests/test_model.py",
             "import unittest\n"

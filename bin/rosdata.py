@@ -117,7 +117,7 @@ def search(root: Path, query: str, fetch: Fetch, sources: Optional[List[str]] = 
             raw = root / RAW_DIR / f"{stamp}_{name}_{rosauto.slug(query)}.json"
             raw.parent.mkdir(parents=True, exist_ok=True)
             raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
-            row.update(hits=str(total), raw_output=str(raw.relative_to(root)), outcome="ok", note=url)
+            row.update(hits=str(total), raw_output=raw.relative_to(root).as_posix(), outcome="ok", note=url)
             for c in found:
                 rosauto.append_row(root / CANDIDATES, CANDIDATE_HEADER, {"source": name, "query": query, **c})
         rosauto.append_row(root / SEARCH_LOG, SEARCH_HEADER, row)

@@ -47,7 +47,7 @@ def soffice() -> Optional[str]:
 
 def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
     proc = subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(out_dir), str(docx)],
-                          capture_output=True, text=True, timeout=TIMEOUT_S)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     pdf = out_dir / (docx.stem + ".pdf")
     if proc.returncode != 0 or not pdf.is_file():
         raise RuntimeError(f"LibreOffice failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
@@ -55,7 +55,7 @@ def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
 
 
 def _run(cmd: List[str]) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     if proc.returncode != 0:
         raise RuntimeError(f"{cmd[0]} failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
     return proc.stdout

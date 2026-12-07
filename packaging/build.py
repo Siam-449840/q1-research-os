@@ -91,7 +91,7 @@ def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> N
     print("+", " ".join(str(a) for a in argv), flush=True)
     try:
         res = subprocess.run([str(a) for a in argv], env=env, cwd=cwd, capture_output=True, text=True,
-                             stdin=subprocess.DEVNULL, timeout=timeout)
+                             encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL, timeout=timeout)
     except subprocess.TimeoutExpired as exc:
         tail = (exc.stderr or b"")
         tail = tail.decode("utf-8", "replace") if isinstance(tail, bytes) else tail
@@ -145,13 +145,13 @@ def smoke(version: str) -> None:
     parity = verify_bundle_parity(bundle_root, ROOT)
     if parity:
         sys.exit("smoke: bundle parity failed:\n  " + "\n  ".join(parity))
-    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120,
-                         stdin=subprocess.DEVNULL)
+    out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=120, stdin=subprocess.DEVNULL)
     print(out.stdout.strip() or out.stderr.strip())
     if out.returncode != 0 or version not in out.stdout.split():
         sys.exit(f"smoke: `--version` did not report {version}")
-    help_out = subprocess.run([str(exe), "--help"], capture_output=True, text=True, timeout=120,
-                              stdin=subprocess.DEVNULL)
+    help_out = subprocess.run([str(exe), "--help"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=120, stdin=subprocess.DEVNULL)
     if help_out.returncode != 0 or "human-review" not in help_out.stdout or "export-latex" not in help_out.stdout:
         sys.exit("smoke: `--help` failed or missing v4 commands")
     with tempfile.TemporaryDirectory() as tmp:

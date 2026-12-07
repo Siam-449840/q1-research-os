@@ -95,9 +95,9 @@ class TestFlowchartCommand(ProjectCase):
     def test_flowchart_command_draws_a_logged_svg(self):
         code, out = quiet(rosctl.main, ["flowchart"])
         self.assertEqual(code, 1, out)  # placeholders not filled yet
-        self.assertIn("<short label>", out + (self.proj / "manuscript/flowchart.json").read_text())
+        self.assertIn("<short label>", out + (self.proj / "manuscript/flowchart.json").read_text(encoding="utf-8"))
         spec = {"title": "Study overview", "lanes": [{"label": l, "items": ["x"]} for l in rosmanu.FLOW_STAGES]}
-        (self.proj / "manuscript/flowchart.json").write_text(json.dumps(spec))
+        (self.proj / "manuscript/flowchart.json").write_text(json.dumps(spec), encoding="utf-8")
         code, out = quiet(rosctl.main, ["flowchart"])
         self.assertEqual(code, 0, out)
         svg = self.proj / "manuscript/figures/Figure_1_study_flowchart.svg"
@@ -112,7 +112,7 @@ class TestAiDeclaration(ProjectCase):
             self.assertTrue(rosmanu.check_declaration_wording("m.md", bad)[0], bad)
         ok = "During the preparation of this work the author used Claude Code for writing analysis code."
         self.assertEqual(rosmanu.check_declaration_wording("m.md", ok)[0], [])
-        (self.proj / "submission/COVER_LETTER.md").write_text("This script was generated entirely by AI.\n")
+        (self.proj / "submission/COVER_LETTER.md").write_text("This script was generated entirely by AI.\n", encoding="utf-8")
         self.assertTrue(any("[C117]" in b for b in rosctl.check_ai_wording(self.proj).blockers))
 
     def test_declaration_names_logged_tools_and_tasks_only(self):
@@ -131,13 +131,13 @@ class TestAiDeclaration(ProjectCase):
         code, out = quiet(rosctl.main, ["log-ai", "--tool", "OpenCode", "--model", "m3", "--purpose", "language editing"])
         code, out = quiet(rosctl.main, ["declare-ai", "--publisher", "plos"])
         self.assertEqual(code, 0, out)
-        self.assertIn("OpenCode (m3)", (self.proj / "submission/AI_DECLARATION.md").read_text())
+        self.assertIn("OpenCode (m3)", (self.proj / "submission/AI_DECLARATION.md").read_text(encoding="utf-8"))
 
 
 class TestManuscriptGateRunsTheNewChecks(ProjectCase):
     def test_manuscript_gate_includes_flowchart_and_ai_wording(self):
         (self.proj / "manuscript/manuscript.md").write_text(
-            "# T\n## Abstract\nx\n## 2. Methods\nThis manuscript was written entirely by AI.\n")
+            "# T\n## Abstract\nx\n## 2. Methods\nThis manuscript was written entirely by AI.\n", encoding="utf-8")
         rep = rosctl.stage_manuscript(self.proj, rosctl.load_state(self.proj))
         text = " ".join(rep.blockers)
         self.assertIn("[C116]", text)
@@ -147,9 +147,9 @@ class TestManuscriptGateRunsTheNewChecks(ProjectCase):
 class TestSeparation(ProjectCase):
     def test_separation_blocks_bulk_tables_missing_pack_and_inline_appendix(self):
         main = self.proj / "manuscript/manuscript.md"
-        main.write_text("# T\n## Abstract\nx\n## Appendix\n" + "word " * 1600 + "\n## References\n")
+        main.write_text("# T\n## Abstract\nx\n## Appendix\n" + "word " * 1600 + "\n## References\n", encoding="utf-8")
         supp = self.proj / "manuscript/supplementary_material.md"
-        supp.write_text("| run | value |\n|---|---|\n" + "".join(f"| r{i} | {i} |\n" for i in range(70)))
+        supp.write_text("| run | value |\n|---|---|\n" + "".join(f"| r{i} | {i} |\n" for i in range(70)), encoding="utf-8")
         rep = rosctl.check_separation(self.proj)
         text = " ".join(rep.blockers)
         self.assertIn("appendix of about", text)
@@ -158,7 +158,7 @@ class TestSeparation(ProjectCase):
         self.assertNotIn("HUMAN_SUBMISSION_PLAYBOOK.md is missing", text)  # comes with the project template
         out = self.proj / "submission/out"
         out.mkdir(parents=True, exist_ok=True)
-        (out / "combined_preview.docx").write_text("x")
+        (out / "combined_preview.docx").write_text("x", encoding="utf-8")
         self.assertTrue(any("INTERNAL_" in w for w in rosctl.check_separation(self.proj).warnings))
 
 
@@ -171,7 +171,7 @@ class TestBrains(PinnedPlatform):
         home = Path(self.tmp.name) / "home"
         self.assertIsNone(rosstudio.auth_state("codex", home, {})["signed_in"])
         (home / ".codex").mkdir(parents=True)
-        (home / ".codex/auth.json").write_text("{}")
+        (home / ".codex/auth.json").write_text("{}", encoding="utf-8")
         self.assertTrue(rosstudio.auth_state("codex", home, {})["signed_in"])
         self.assertTrue(rosstudio.auth_state("claude", home, {"ANTHROPIC_API_KEY": "k"})["signed_in"])
 

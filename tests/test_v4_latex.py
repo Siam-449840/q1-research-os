@@ -133,8 +133,15 @@ class TestLatexSubmission(ProjectCase):
         bib_text = (self.proj / "submission/out/references.bib").read_text(encoding="utf-8")
         self.assertIn("doe2024", bib_text)
         self.assertNotIn("unused2020", bib_text)
-        # C127 passes cleanly!
-        self.assertTrue(roslatex.check_latex_submission(self.proj).ok)
+        # C127 passes cleanly regardless of whether a local TeX compiler (e.g. MiKTeX on Windows CI) is installed
+        with mock.patch("shutil.which", return_value=None):
+            self.assertTrue(roslatex.check_latex_submission(self.proj).ok)
+        with mock.patch("shutil.which", return_value="/usr/bin/pdflatex"):
+            rep_no_log = roslatex.check_latex_submission(self.proj)
+            self.assertFalse(rep_no_log.ok)
+            self.assertTrue(any("manuscript.log not found" in b for b in rep_no_log.blockers))
+            (self.proj / "submission/out/manuscript.log").write_text("Output written on manuscript.pdf (1 page).\n", encoding="utf-8")
+            self.assertTrue(roslatex.check_latex_submission(self.proj).ok)
 
     def test_em_2025_compliance_log_verifier_docx_polish_and_pack(self):
         # 1) Aries Editorial Manager March 2025 rule violations
@@ -218,7 +225,7 @@ class TestLatexSubmission(ProjectCase):
         self.assertTrue((pack_dir / "manuscript.tex").is_file())
         self.assertTrue((pack_dir / "UPLOAD_ORDER.txt").is_file())
         self.assertTrue((pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").is_file())
-        self.assertIn("NEVER submits", (pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").read_text())
+        self.assertIn("NEVER submits", (pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

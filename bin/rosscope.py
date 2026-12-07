@@ -20,6 +20,7 @@ import json
 import math
 import re
 import sys
+import sysconfig
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
@@ -436,9 +437,32 @@ def _check_vacuous_tests(root: Path, rep: Report) -> None:
                 rep.block(f"{rel}:{fn.lineno} test '{fn.name}' contains zero assertions [C131, E139]")
 
 
+def _stdlib_names() -> Set[str]:
+    names = getattr(sys, "stdlib_module_names", None)
+    if names is not None:
+        return set(names) | {"builtins", "__future__"}
+    # Python 3.9 fallback: enumerate built-ins + stdlib directory cleanly without external dependencies.
+    out = set(sys.builtin_module_names) | {"builtins", "__future__"}
+    for key in ("stdlib", "platstdlib"):
+        d = sysconfig.get_path(key)
+        if not d:
+            continue
+        p = Path(d)
+        if not p.is_dir():
+            continue
+        for child in p.iterdir():
+            if child.name in ("site-packages", "dist-packages", "__pycache__"):
+                continue
+            if child.is_file() and child.suffix in (".py", ".so", ".pyd"):
+                out.add(child.name.split(".", 1)[0])
+            elif child.is_dir() and (child / "__init__.py").is_file():
+                out.add(child.name)
+    return out
+
+
 def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
     has_dep_file, declared = _declared_packages(root)
-    stdlib = set(getattr(sys, "stdlib_module_names", set())) | {"builtins", "__future__"}
+    stdlib = _stdlib_names()
     fw_mods = {p.stem for p in (FRAMEWORK_ROOT / "bin").glob("*.py")}
     local_mods = {p.stem for p in (root / "analysis").rglob("*.py")} if (root / "analysis").is_dir() else set()
     local_mods |= {p.name for p in (root / "analysis").iterdir() if p.is_dir()} if (root / "analysis").is_dir() else set()

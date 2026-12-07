@@ -61,7 +61,7 @@ class TestUnderstandingGate(ProjectCase):
         self.assertIn("already worked on this project", self.blockers())
 
     def test_literature_waits_for_owner_approval_of_understanding(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         code, out = quiet(rosctl.main, ["gate", "literature"])
         self.assertEqual(code, 1)
         self.assertIn("understanding needs owner approval", out)
@@ -87,16 +87,16 @@ class TestModesAndRegistry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             bad = Path(d) / "STAGES.csv"
             bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,0,a,no,stage_intake,x,\n"
-                           "intake,1,b,no,stage_intake,y,\n")
+                           "intake,1,b,no,stage_intake,y,\n", encoding="utf-8")
             with self.assertRaises(SystemExit):
                 rosctl.load_stage_registry(bad)
-            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,1,a,no,stage_intake,x,\n")
+            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,1,a,no,stage_intake,x,\n", encoding="utf-8")
             with self.assertRaises(SystemExit):  # positions must start at 0
                 rosctl.load_stage_registry(bad)
-            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,0,a,maybe,stage_intake,x,\n")
+            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,0,a,maybe,stage_intake,x,\n", encoding="utf-8")
             with self.assertRaises(SystemExit):  # approval must be yes/no
                 rosctl.load_stage_registry(bad)
-            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,0,a,no,stage_intake,x,\n")
+            bad.write_text("id,position,label,approval,gate,playbook,legacy_id\nintake,0,a,no,stage_intake,x,\n", encoding="utf-8")
             self.assertEqual([r["id"] for r in rosctl.load_stage_registry(bad)], ["intake"])
 
     def test_v1_stage_names_get_a_pointer_not_a_silent_mapping(self):
@@ -112,16 +112,16 @@ class TestPrimaryDataMode(unittest.TestCase):
             proj = Path(d) / "p"
             self.assertEqual(quiet(rosctl.main, ["init", str(proj), "--domain", "agriculture", "--mode",
                                                  "quantitative,primary-data"])[0], 0)
-            state = json.loads((proj / ".ros/state.json").read_text())
+            state = json.loads((proj / ".ros/state.json").read_text(encoding="utf-8"))
             self.assertEqual(state["modes"], ["quantitative", "primary-data"])
             row = {"dataset_id": "D1", "origin": "owner-collected", "ethics": "not applicable: survey"}
             text = " | ".join(rosctl.check_participant_ethics(proj, [row]).blockers)
             self.assertIn("needs an ethics approval or exemption reference", text)
             self.assertIn("data/ETHICS.md missing", text)
-            (proj / "data/ETHICS.md").write_text("Ethics. " + PROSE * 4)
+            (proj / "data/ETHICS.md").write_text("Ethics. " + PROSE * 4, encoding="utf-8")
             row["ethics"] = "approval: University ethics board ref 2025-117"
             self.assertIn("must describe how consent", " ".join(rosctl.check_participant_ethics(proj, [row]).blockers))
-            (proj / "data/ETHICS.md").write_text("Written informed consent was recorded on paper forms. " + PROSE * 5)
+            (proj / "data/ETHICS.md").write_text("Written informed consent was recorded on paper forms. " + PROSE * 5, encoding="utf-8")
             self.assertEqual(rosctl.check_participant_ethics(proj, [row]).blockers, [])
             (proj / "data/ETHICS.md").unlink()
             only_quant = rosctl.stage_data(proj, {"modes": ["quantitative"]}).blockers
@@ -136,7 +136,7 @@ class TestMigration(ProjectCase):
         v1 = {"version": 1, "framework_version": "1.6.0", "domain": "agriculture",
               "passed": {"S0": {"at": "a"}, "S1": {"at": "b"}}, "approvals": {"S1": {"at": "b", "checklist": []}},
               "protocol_hash": "abc"}
-        st.write_text(json.dumps(v1))
+        st.write_text(json.dumps(v1), encoding="utf-8")
         self.write("review/PRE_REVIEW_S1.md", "old pre-review")
         with self.assertRaises(SystemExit) as ctx:
             rosctl.main(["status"])
@@ -144,11 +144,11 @@ class TestMigration(ProjectCase):
         code, out = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code, 0, out)
         self.assertIn("Approvals from v1 (literature) have no STAGE_MANIFEST entry", out)
-        new = json.loads(st.read_text())
+        new = json.loads(st.read_text(encoding="utf-8"))
         self.assertEqual(sorted(new["passed"]), ["intake", "literature"])
         self.assertEqual(sorted(new["approvals"]), ["literature"])
         self.assertEqual((new["version"], new["protocol_hash"]), (rosctl.STATE_VERSION, "abc"))
-        self.assertEqual(json.loads((self.proj / ".ros/state.v1.json").read_text()), v1)
+        self.assertEqual(json.loads((self.proj / ".ros/state.v1.json").read_text(encoding="utf-8")), v1)
         self.assertTrue((self.proj / "review/PRE_REVIEW_literature.md").is_file())
         self.assertFalse((self.proj / "review/PRE_REVIEW_S1.md").exists())
         self.assertIn("Already on the latest v4", quiet(rosctl.main, ["migrate"])[1])
@@ -160,7 +160,7 @@ class TestMigration(ProjectCase):
         v2 = {"version": 2, "framework_version": "3.2.0", "domain": "agriculture",
               "passed": {"intake": {"at": "a"}, "review": {"at": "b"}},
               "approvals": {"review": {"at": "b", "checklist": []}}, "protocol_hash": "xyz"}
-        st.write_text(json.dumps(v2))
+        st.write_text(json.dumps(v2), encoding="utf-8")
         self.write("ledgers/FIGURE_MANIFEST.csv",
                    "figure_id,script,inputs,dpi,palette,error_bar_type,figure_file,caption_matches_numbers\n"
                    "F1,analysis/fig1.py,results/a.csv,300,Okabe-Ito,95% CI,manuscript/figures/fig1.svg,yes\n")
@@ -170,12 +170,12 @@ class TestMigration(ProjectCase):
         self.assertIn("rosctl migrate", str(ctx.exception))
         code, out = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code, 0, out)
-        new = json.loads(st.read_text())
+        new = json.loads(st.read_text(encoding="utf-8"))
         self.assertEqual(new["version"], rosctl.STATE_VERSION)
         self.assertEqual(new["framework_version"], rosctl.VERSION)
-        self.assertEqual(json.loads((self.proj / ".ros/state.v2.json").read_text()), v2)
-        self.assertIn("caption", (self.proj / "ledgers/FIGURE_MANIFEST.csv").read_text().splitlines()[0])
-        deny = json.loads((self.proj / ".claude/settings.json").read_text())["permissions"]["deny"]
+        self.assertEqual(json.loads((self.proj / ".ros/state.v2.json").read_text(encoding="utf-8")), v2)
+        self.assertIn("caption", (self.proj / "ledgers/FIGURE_MANIFEST.csv").read_text(encoding="utf-8").splitlines()[0])
+        deny = json.loads((self.proj / ".claude/settings.json").read_text(encoding="utf-8"))["permissions"]["deny"]
         self.assertIn("Bash(rosctl human-review sign-off *)", deny)
         self.assertIn("human_review needs owner approval",
                       " ".join(rosctl.run_stage_checks(self.proj, new, "submission").blockers))

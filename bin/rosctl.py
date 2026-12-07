@@ -694,7 +694,7 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
         rosloop.acknowledge_minor(root, minor_ids, rnd)
     proposal, suggestions = rosloop.lock_shas(root)
     report = rosloop.latest_report(root)
-    report_rel = str(report.relative_to(root)) if report else ""
+    report_rel = report.relative_to(root).as_posix() if report else ""
     wp = roslang.effective_writing_profile(root, state)
     h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
                         round=rnd, report=report_rel, minor_acknowledged=minor_ids,
@@ -986,7 +986,7 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
         return 2
     folder_path = (Path.cwd() / args.folder).resolve()
     try:
-        folder = folder_path.relative_to(root).as_posix()
+        folder = folder_path.relative_to(root.resolve()).as_posix()
     except ValueError:
         print(f"error: {args.folder} is outside the project")
         return 2
@@ -1037,7 +1037,7 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
 
 def _git(path: Path, *cmd: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}  # never rewrite .git/index while checking
-    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, env=env, timeout=600)
+    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
 
 
 def cmd_rehash_data(args: argparse.Namespace) -> int:
@@ -1387,7 +1387,7 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
     rows = read_csv(path)
     slots: Dict[Tuple[str, float], List[int]] = {}  # (file, numeric value) -> lines holding it, as number_matches
     for mf in manuscript_files(root):
-        rel = str(mf.relative_to(root))
+        rel = mf.relative_to(root).as_posix()
         for ln, tok in manuscript_numbers(read_text(mf)):
             if to_float(tok) is not None:
                 slots.setdefault((rel, to_float(tok)), []).append(ln)
@@ -1452,7 +1452,7 @@ def cmd_provenance(args: argparse.Namespace) -> int:
             if any(number_matches(tok, v) for v in values):
                 continue
             cands = rosauto.locator_candidates(root, tok, value_matches_cell, files)
-            loc = f"{mf.relative_to(root)}:{ln}"
+            loc = f"{mf.relative_to(root).as_posix()}:{ln}"
             script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
             if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:
                 rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER,
@@ -1620,7 +1620,7 @@ def cmd_brain(args: argparse.Namespace) -> int:
     cp = rosstudio.save_checkpoint(root, {**cp, "agent": aid, "agent_name": agent["name"], "status": "running"})
     proc = subprocess.run(rosstudio.agent_background_argv(full, prompt), cwd=str(root), stdin=subprocess.DEVNULL,
                           env={**os.environ, **rosstudio.agent_env()},
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout)
     cp = rosstudio.finish_checkpoint(root, cp, proc.stdout.splitlines(), proc.returncode)
     print(f"brain status: {cp['status']}")
@@ -1635,7 +1635,7 @@ def cmd_hash(args: argparse.Namespace) -> int:
         if root.resolve() not in path.parents and path != root.resolve():
             print(f"error: {p} is outside the project ({root})", file=sys.stderr)
             return 2
-        w.writerow([str(path.relative_to(root.resolve())), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
+        w.writerow([path.relative_to(root.resolve()).as_posix(), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
     return 0
 
 
@@ -1973,7 +1973,7 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     cmd = rosjournal.pandoc_command(pandoc, str(src), str(out), str(bib) if bib.is_file() else None,
                                     str(csl) if csl else None, str(ref_doc) if ref_doc.is_file() else None,
                                     os.pathsep.join([str(root / "manuscript"), str(root)]))
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     src.unlink()
     if proc.returncode != 0:
         print(f"pandoc failed ({proc.returncode}):\n{proc.stderr.strip()}")

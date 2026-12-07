@@ -297,7 +297,8 @@ def check_code(files: List[Path], root: Path) -> Findings:
     blockers: List[str] = []
     for f in files:
         lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
-        rel = f.relative_to(root)
+        rel_p = f.relative_to(root)
+        rel = rel_p.as_posix()
         for i, line in enumerate(lines):
             code = _r_code(line) if f.suffix.lower() in {".py", ".r", ".jl"} else line
             if SYNTHETIC.search(code) and not _annotated(lines, i, "random"):
@@ -316,7 +317,7 @@ def check_code(files: List[Path], root: Path) -> Findings:
                 blockers.append(f"{rel}:{i + 1} warnings globally suppressed [E101]")
         text = "\n".join(lines)
         if (WRITES_RESULTS.search(text) and not _reads_input(text) and "ros: allow-no-input" not in text
-                and "tests" not in rel.parts):
+                and "tests" not in rel_p.parts):
             blockers.append(f"{rel} writes to results/ but reads no data or upstream file: results must be computed, never "
                             f"typed in (simulation studies: annotate '# ros: allow-no-input <reason>') [E31,E100]")
         if f.suffix.lower() == ".r" and R_SILENT.search(text):
@@ -415,7 +416,7 @@ def check_factor_formulas(files: List[Path], root: Path, coded_categoricals: Lis
                 continue
             for rhs in formula_rhs(line, f.suffix):
                 for col, col_rows in by_col.items():
-                    key = (str(f.relative_to(root)), ln, col)
+                    key = (f.relative_to(root).as_posix(), ln, col)
                     if key in seen or all(_binary_column(r, root, cache) for r in col_rows):
                         continue
                     for m in re.finditer(rf"(?<![\w.]){re.escape(col)}(?![\w.])", rhs):
@@ -536,13 +537,13 @@ def check_pii(root: Path) -> Findings:
             header = next(reader, [])
             cols = [h for h in header if PII_HEADER.search(h.strip())]
             if cols:
-                hits.append(f"{f.relative_to(root)} columns {cols}")
+                hits.append(f"{f.relative_to(root).as_posix()} columns {cols}")
                 continue
             for n, row in enumerate(reader):
                 if n > 1000:
                     break
                 if any(PII_VALUE.search(c) for c in row):
-                    hits.append(f"{f.relative_to(root)} contains e-mail/phone-like values")
+                    hits.append(f"{f.relative_to(root).as_posix()} contains e-mail/phone-like values")
                     break
     ethics = root / "data/ETHICS.md"
     if hits and (not ethics.is_file() or len(re.findall(r"\w+", ethics.read_text(encoding="utf-8"))) < 80):

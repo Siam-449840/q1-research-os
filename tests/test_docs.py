@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import rosctl  # noqa: E402
 
 FW = rosctl.FRAMEWORK_ROOT
-README = (FW / "README.md").read_text()
-WORKFLOW = (FW / "docs/WORKFLOW.md").read_text()
-GUIDE_BN = (FW / "docs/GUIDE_BN.md").read_text()
+README = (FW / "README.md").read_text(encoding="utf-8")
+WORKFLOW = (FW / "docs/WORKFLOW.md").read_text(encoding="utf-8")
+GUIDE_BN = (FW / "docs/GUIDE_BN.md").read_text(encoding="utf-8")
 DOCS = [FW / "README.md", *sorted((FW / "docs").glob("*.md")), *sorted((FW / "skills").rglob("*.md"))]
 HISTORY = {"AUDIT_v1.4_FORENSIC.md", "GAP_ANALYSIS_v1.5.md", "GAP_ANALYSIS_v1.6.md", "PILOT_2026-11.md"}
 PATH_RE = re.compile(r"`([a-z_]+/[^`\s]+)`")
@@ -56,7 +56,7 @@ class TestCommandsDocumented(unittest.TestCase):
         for path in DOCS:
             if path.name in HISTORY:  # dated audit records describe the commands of their time
                 continue
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             names = inline.findall(text) + [n for block in re.findall(r"```(?:bash|sh|shell)\n(.*?)```", text, re.S)
                                             for n in in_code.findall(block)]
             for name in names:
@@ -79,7 +79,7 @@ class TestWorkflow(unittest.TestCase):
                 self.assertIn(f"`rosctl approve {stage}`", text, stage)
 
     def test_every_promised_file_is_one_the_stage_playbook_produces(self):
-        playbooks = {p.stem.split("_", 1)[1]: p.read_text() for p in (FW / "skills/q1-pipeline/stages").glob("*.md")}
+        playbooks = {p.stem.split("_", 1)[1]: p.read_text(encoding="utf-8") for p in (FW / "skills/q1-pipeline/stages").glob("*.md")}
         for stage, text in stage_sections().items():
             promised = PATH_RE.findall(text.split("Expected output:", 1)[1].split("You do:", 1)[0])
             self.assertTrue(promised, stage)

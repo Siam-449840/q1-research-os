@@ -13,6 +13,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -106,7 +107,25 @@ def pdf_to_text(data: bytes) -> str:
     if not shutil.which("pdftotext"):
         return ""
     r = subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=300)
-    return r.stdout.decode("utf-8", "replace")
+    text = r.stdout.decode("utf-8", "replace")
+    if r.returncode == 0 and text.strip():
+        return text
+    # Some Windows/MiKTeX pdftotext builds fail on binary PDF streams piped via "-"; fall back to a temp file.
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+        tf.write(data)
+        tmp = Path(tf.name)
+    out_txt = tmp.with_suffix(".txt")
+    try:
+        r2 = subprocess.run(["pdftotext", "-layout", str(tmp), "-"], capture_output=True, timeout=300)
+        if r2.returncode == 0 and r2.stdout:
+            return r2.stdout.decode("utf-8", "replace")
+        r3 = subprocess.run(["pdftotext", str(tmp), str(out_txt)], capture_output=True, timeout=300)
+        if r3.returncode == 0 and out_txt.is_file():
+            return out_txt.read_text(encoding="utf-8", errors="replace")
+    finally:
+        tmp.unlink(missing_ok=True)
+        out_txt.unlink(missing_ok=True)
+    return text
 
 
 def xml_to_text(xml: str) -> str:
@@ -173,11 +192,12 @@ class Ladder:
 
     def local_pdf(self, route: str, note: str) -> Optional[str]:
         text = pdf_to_text(self.pdf.read_bytes())
+        rel = self.pdf.relative_to(self.root).as_posix()
         if not text:
-            self.log(route, str(self.pdf.relative_to(self.root)), "", "no-text", "pdftotext missing or scanned PDF")
+            self.log(route, rel, "", "no-text", "pdftotext missing or scanned PDF")
             return None
-        source = f"{self.pdf.relative_to(self.root)} ({text.count(chr(12))} pages, pdftotext{note})"
-        return self.from_text(route, str(self.pdf.relative_to(self.root)), text, source)
+        source = f"{rel} ({text.count(chr(12))} pages, pdftotext{note})"
+        return self.from_text(route, rel, text, source)
 
     def try_pdf(self, route: str, url: str, version: str = "") -> Optional[str]:
         if not url or url in self.seen:

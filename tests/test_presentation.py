@@ -170,7 +170,7 @@ class TestRenderReport(PresentationCase):
 
     def test_report_has_a_compliance_matrix_and_every_page(self):
         self.report()
-        text = (self.proj / rosctl.RENDER_REPORT).read_text()
+        text = (self.proj / rosctl.RENDER_REPORT).read_text(encoding="utf-8")
         for req in ("Main text words", "Abstract (length, format)", "Section order", "Keywords and highlights", "References",
                     "Display items", "Figures (dpi, width, fonts, palette)", "Captions, tables, equations",
                     "PDF matches the manuscript"):
@@ -189,7 +189,7 @@ class TestRenderReport(PresentationCase):
         self.assertIn("changed after it was rendered", self.blockers())
         self.report()
         path = self.proj / rosctl.RENDER_REPORT
-        path.write_text(path.read_text().replace("| 2 | 3.0 | - | OK |\n", ""))
+        path.write_text(path.read_text(encoding="utf-8").replace("| 2 | 3.0 | - | OK |\n", ""), encoding="utf-8")
         self.assertIn("does not list every page 1..2", self.blockers())
 
     def test_flagged_pages_and_failed_requirements_block(self):
@@ -263,7 +263,7 @@ class TestRealRender(ProjectCase):
         self.assertIn("2 page(s) checked, 0 flagged", out)
         self.assertEqual(code, 1, out)  # the bare test project fails journal requirements; pages themselves are clean
         self.assertTrue((self.proj / "submission/out/manuscript_from_word.pdf").is_file())  # copied into the project
-        report = (self.proj / rosctl.RENDER_REPORT).read_text()
+        report = (self.proj / rosctl.RENDER_REPORT).read_text(encoding="utf-8")
         self.assertIn("- PDF: submission/out/manuscript_from_word.pdf", report)
         self.assertIn("| PDF matches the manuscript | every ## heading in the PDF | 0 missing | PASS |", report)
 

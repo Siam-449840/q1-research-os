@@ -176,12 +176,13 @@ def check_numbers(root: Path) -> Report:
     if not files:
         rep.block("no manuscript/*.md files")
     for mf in files:
+        mf_rel = mf.relative_to(root).as_posix()
         for ln, tok in manuscript_numbers(read_text(mf)):
             if not any(number_matches(tok, v) for v in values):
-                rep.block(f"{mf.relative_to(root)}:{ln} number {tok} has no row in ledgers/NUMBER_PROVENANCE.csv")
+                rep.block(f"{mf_rel}:{ln} number {tok} has no row in ledgers/NUMBER_PROVENANCE.csv")
         for ln, line in enumerate(body_without_references(read_text(mf)).splitlines(), 1):
             for m in CODE_SPAN_NUMBER_RE.finditer(line):
-                rep.block(f"{mf.relative_to(root)}:{ln} bare number {m.group(0)} in a code span escapes provenance; code spans "
+                rep.block(f"{mf_rel}:{ln} bare number {m.group(0)} in a code span escapes provenance; code spans "
                           f"are for versions/seeds/identifiers with their name inside (e.g. `numpy 2.1`) [E39]")
     return rep
 
@@ -286,9 +287,10 @@ def check_citations(root: Path) -> Report:
     used: Dict[str, str] = {}
     lines_by_key: Dict[str, List[str]] = {}
     for mf in manuscript_files(root):
+        mf_rel = mf.relative_to(root).as_posix()
         text = strip_code(body_without_references(read_text(mf)))
         for ln, line in enumerate(text.splitlines(), 1):
-            loc = f"{mf.relative_to(root)}:{ln}"
+            loc = f"{mf_rel}:{ln}"
             for m in list(AUTHOR_YEAR_RE.finditer(line)) + list(LATEX_CITE_RE.finditer(line)):
                 rep.block(f"{loc} citation {m.group(0).strip()!r} bypasses verification: cite only as [@citekey] [E1]")
             for m in NUMERIC_CITE_RE.finditer(line):
@@ -297,7 +299,7 @@ def check_citations(root: Path) -> Report:
                 else:
                     rep.block(f"{loc} numeric citation {m.group(0)} bypasses verification: cite only as [@citekey] [E1]")
             for key in CITE_RE.findall(line):
-                used.setdefault(key, f"{mf.relative_to(root)}:{ln}")
+                used.setdefault(key, f"{mf_rel}:{ln}")
                 lines_by_key.setdefault(key, []).append(line)
     for key, loc in sorted(used.items()):
         if key not in bib:
@@ -329,7 +331,7 @@ def check_stats(root: Path) -> Report:
             n += 1
             if not res.consistent:
                 kind = "DECISION ERROR (significance flips)" if res.decision_error else "inconsistent"
-                rep.block(f"{mf.relative_to(root)}:{res.line} '{res.text}' is {kind}: recomputed p in "
+                rep.block(f"{mf.relative_to(root).as_posix()}:{res.line} '{res.text}' is {kind}: recomputed p in "
                           f"[{res.computed_low:.4g}, {res.computed_high:.4g}]")
     if n == 0:
         rep.warn("no APA-style test results found (e.g. 't(23) = 2.45, p = .021'); nothing to recompute")
@@ -355,11 +357,12 @@ def check_splits(root: Path) -> Report:
 
 
 def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
+    rel = f.relative_to(root).as_posix()
     seen: Dict[Tuple[str, str], set] = {}
     with f.open(newline="", encoding="utf-8") as fh:
         reader = csv.DictReader(fh)
         if not {"fold", "split", "group"} <= set(reader.fieldnames or []):
-            rep.block(f"{f.relative_to(root)} needs columns fold,split,group")
+            rep.block(f"{rel} needs columns fold,split,group")
             return
         for row in reader:
             seen.setdefault((row["fold"], row["split"].strip().lower()), set()).add(row["group"])
@@ -367,10 +370,10 @@ def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
     for fold in sorted(folds):
         leaked = seen.get((fold, "train"), set()) & seen.get((fold, "test"), set())
         if leaked:
-            rep.block(f"LEAKAGE in {f.relative_to(root)} fold {fold}: groups in both train and test: "
+            rep.block(f"LEAKAGE in {rel} fold {fold}: groups in both train and test: "
                       f"{', '.join(sorted(leaked)[:5])}")
         if not seen.get((fold, "test")):
-            rep.block(f"{f.relative_to(root)} fold {fold} has no test rows")
+            rep.block(f"{rel} fold {fold} has no test rows")
 
 
 AI_HEADING_RE = re.compile(
@@ -585,7 +588,7 @@ def tracked_outputs(root: Path) -> Dict[str, str]:
     for d in OUTPUT_DIRS:
         for p in (root / d).rglob("*") if (root / d).is_dir() else []:
             if p.is_file() and p.name != ".gitkeep" and p.name not in OS_METADATA_FILES:
-                out[str(p.relative_to(root))] = sha256_file(p)
+                out[p.relative_to(root).as_posix()] = sha256_file(p)
     for rel in OUTPUT_FILES:  # the template ships a header-only copy; only rows need a producing run
         if len([ln for ln in read_text(root / rel).splitlines() if ln.strip()]) > 1:
             out[rel] = sha256_file(root / rel)
@@ -593,7 +596,7 @@ def tracked_outputs(root: Path) -> Dict[str, str]:
 
 
 def analysis_inputs(root: Path) -> Dict[str, str]:
-    out = {str(p.relative_to(root)): sha256_file(p) for p in (root / "analysis").rglob("*")
+    out = {p.relative_to(root).as_posix(): sha256_file(p) for p in (root / "analysis").rglob("*")
            if p.is_file() and "__pycache__" not in p.parts} if (root / "analysis").is_dir() else {}
     flow = root / "manuscript/flowchart.json"
     if flow.is_file():
@@ -716,7 +719,7 @@ def test_files(root: Path) -> Dict[str, str]:
     for d in ("analysis/tests", "analysis/eval"):
         for p in (root / d).rglob("*") if (root / d).is_dir() else []:
             if p.is_file() and "__pycache__" not in p.parts and p.name != ".gitkeep":
-                files[str(p.relative_to(root))] = sha256_file(p)
+                files[p.relative_to(root).as_posix()] = sha256_file(p)
     return files
 
 

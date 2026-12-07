@@ -38,7 +38,7 @@ class TestAllFourBrainsParity(ProjectCase):
         self.assertEqual(set(detected), {"antigravity", "claude", "codex", "opencode"})
 
         # Prepare example proposal & shim in an isolated temp cache
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as cache_tmp, \
                 mock.patch.object(rosctl.rosstudio, "cache_dir", return_value=Path(cache_tmp)):
             shim = Path(rosctl.rosstudio.shim_command())

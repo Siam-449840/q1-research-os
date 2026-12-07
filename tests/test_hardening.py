@@ -192,7 +192,7 @@ class TestDomainPacks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()):
             proj = Path(d) / "ecology-paper"
             self.assertEqual(rosctl.main(["init", str(proj), "--domain", "_template", "--track", "B"]), 0)
-            (proj / "PROPOSAL.md").write_text(EXAMPLE.read_text().replace("agriculture", "_template"))
+            (proj / "PROPOSAL.md").write_text(EXAMPLE.read_text(encoding="utf-8").replace("agriculture", "_template"), encoding="utf-8")
             os.chdir(proj)
             try:
                 self.assertEqual(rosctl.main(["gate", "intake"]), 0)

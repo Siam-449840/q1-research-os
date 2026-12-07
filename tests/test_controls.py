@@ -25,9 +25,9 @@ def blockers(rep):
 
 class TestErrorMatrixIntegrity(unittest.TestCase):
     def test_error_matrix_covers_all_136_errors_with_existing_controls_and_tests(self):
-        with (CORE / "ERROR_CONTROLS.csv").open() as fh:
+        with (CORE / "ERROR_CONTROLS.csv").open(encoding="utf-8") as fh:
             errors = list(csv.DictReader(fh))
-        with (CORE / "CONTROLS.csv").open() as fh:
+        with (CORE / "CONTROLS.csv").open(encoding="utf-8") as fh:
             controls = {r["control_id"]: r for r in csv.DictReader(fh)}
         self.assertGreaterEqual(len(errors), 136)
         self.assertEqual([int(r["error_id"]) for r in errors], list(range(1, len(errors) + 1)))
@@ -58,13 +58,13 @@ class TestStrictProposal(unittest.TestCase):
 
     def lint_without(self, *pairs):
         import tempfile
-        text = EXAMPLE.read_text()
+        text = EXAMPLE.read_text(encoding="utf-8")
         for old, new in pairs:
             self.assertIn(old, text)
             text = text.replace(old, new)
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "PROPOSAL.md"
-            p.write_text(text)
+            p.write_text(text, encoding="utf-8")
             return " ".join(rosctl.lint_proposal(p).blockers)
 
     def test_example_proposal_passes_all_strict_rules(self):
@@ -424,13 +424,13 @@ class TestReviewAndSubmissionControls(ProjectCase):
 
     def test_claude_code_settings_deny_protected_paths_and_human_commands(self):
         self.assertEqual(rosctl.check_claude_settings(self.proj).blockers, [])
-        settings = json.loads((self.proj / ".claude/settings.json").read_text())
+        settings = json.loads((self.proj / ".claude/settings.json").read_text(encoding="utf-8"))
         settings["permissions"]["deny"].remove("Bash(rosctl approve *)")
         self.write(".claude/settings.json", json.dumps(settings))
         self.assertIn("Bash(rosctl approve *)", blockers(rosctl.check_claude_settings(self.proj)))
 
     def test_approval_checklist_and_spot_check_are_recorded(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         state = rosctl.load_state(self.proj)
         rosctl.record_approval(self.proj, state, "literature", "t", checklist=["H01"])  # stale/partial checklist
         self.assertIn("predates the current human checklist", blockers(rosctl.run_stage_checks(self.proj, state, "protocol")))

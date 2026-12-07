@@ -95,7 +95,7 @@ def guide_files(root: Path) -> List[Path]:
 
 
 def readable_texts(root: Path, files: Sequence[Path]) -> Dict[str, str]:
-    return {str(p.relative_to(root)): page_text(p) for p in files if p.suffix.lower() in READABLE}
+    return {p.relative_to(root).as_posix(): page_text(p) for p in files if p.suffix.lower() in READABLE}
 
 
 def exemplar_texts(root: Path) -> Dict[str, str]:
@@ -340,7 +340,7 @@ def _keep_raw(root: Path, stamp: str, name: str, data: dict) -> str:
     raw = root / DISCOVERY_RAW / f"{stamp}_{name}.json"
     raw.parent.mkdir(parents=True, exist_ok=True)
     raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    return str(raw.relative_to(root))
+    return raw.relative_to(root).as_posix()
 
 
 def _pick_source(data: dict, journal: str) -> dict:
@@ -419,9 +419,9 @@ def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes)
     target = root / folder / f"{name}{ext}"
     sidecar = target.with_suffix(".txt") if ext == ".pdf" else None
     if target.exists():
-        raise ValueError(f"{target.relative_to(root)} exists; choose another --name (saved pages are never overwritten)")
+        raise ValueError(f"{target.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
     if sidecar is not None and sidecar.exists():
-        raise ValueError(f"{sidecar.relative_to(root)} exists; choose another --name (saved pages are never overwritten)")
+        raise ValueError(f"{sidecar.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     written = [target]

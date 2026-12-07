@@ -225,11 +225,11 @@ def convert_proposal(src: Path) -> Tuple[str, str]:
     if not shutil.which(tool):
         raise SystemExit(f"error: {tool} is needed to read {suffix} files and is not installed: {INSTALL_HINT[tool]}")
     cmd = [tool, "-t", "gfm", "--wrap=none", str(src)] if tool == "pandoc" else [tool, "-layout", "-enc", "UTF-8", str(src), "-"]
-    run = subprocess.run(cmd, capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+    run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TOOL_TIMEOUT_S)
     if run.returncode != 0 or not run.stdout.strip():
         raise SystemExit(f"error: {tool} could not read {src.name} (exit {run.returncode}): {run.stderr.strip()[:300] or 'no text'}"
                          + (". A scanned PDF has no text layer: export the original document instead." if tool == "pdftotext" else ""))
-    ver = subprocess.run([tool, "-v" if tool == "pdftotext" else "--version"], capture_output=True, text=True, timeout=30)
+    ver = subprocess.run([tool, "-v" if tool == "pdftotext" else "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     first = ((ver.stdout or ver.stderr).strip().splitlines() or [tool])[0]
     return run.stdout, first
 

@@ -384,7 +384,7 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
             with self.assertRaisesRegex(ValueError, "never overwritten"):
                 rosreq.save_page(self.proj, "https://example.org/g.pdf", "guide", "author-guide",
                                  lambda u, h: (200, b"%PDF-1.4 body"))
-        self.assertEqual((self.proj / "submission/guide/author-guide.txt").read_text(), "existing notes")
+        self.assertEqual((self.proj / "submission/guide/author-guide.txt").read_text(encoding="utf-8"), "existing notes")
         self.assertTrue(rosreq.credit_problems(""))
         self.assertTrue(rosreq.credit_problems("Alice did all the work and invented custom roles."))
         self.assertTrue(rosreq.credit_problems("Alice wrote the software and made up custom roles."))

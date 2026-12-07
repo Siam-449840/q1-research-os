@@ -67,11 +67,11 @@ class TestChecklistOverrides(ProjectCase):
         with HUMAN:
             quiet(rosctl.main, ["checklist", "remove", "H07", "--reason", REASON])
         path = self.proj / rosctl.OVERRIDES
-        good = path.read_text()
+        good = path.read_text(encoding="utf-8")
         manifest = rosctl.read_csv(path)[0]["manifest"]
         for tampered in (good.replace(REASON, REASON + " and also everything else"),  # reason no longer matches
                          good.replace(manifest, "f" * 64)):  # row no longer points at its manifest entry
-            path.write_text(tampered)
+            path.write_text(tampered, encoding="utf-8")
             self.assertIn("H07", rosctl.human_controls(self.proj, "protocol"))
             self.assertIn("H07", blockers(rosctl.check_checklist_overrides(self.proj)))
 
@@ -95,7 +95,7 @@ class TestPackets(ProjectCase):
         for stage in ("understanding", "literature", "protocol", "review", "submission"):
             code, out = quiet(rosctl.main, ["packet", stage])
             self.assertEqual(code, 1, out)  # a fresh project fails its gates; the packet says so
-            text = (self.proj / f"review/PACKET_{stage}.md").read_text()
+            text = (self.proj / f"review/PACKET_{stage}.md").read_text(encoding="utf-8")
             for heading in ("## 1. The decision", "## 2. Evidence", "## 3. Risks", "## 4. Questions",
                             "## 5. Checklist you will confirm", "## 6. Checklist overrides"):
                 self.assertIn(heading, text, stage)
@@ -120,8 +120,8 @@ class TestPackets(ProjectCase):
         self.assertIn("out of date", rosctl.packet_refusal(self.proj, "understanding"))
         rosctl.write_packet(self.proj, rosctl.load_state(self.proj), "understanding")
         controls = self.proj / ".ros/core/CONTROLS.csv"  # a framework update that adds a core item
-        controls.write_text(controls.read_text() + "H99,human,understanding,rosctl approve understanding,"
-                            "I checked a new thing myself,test_approval_needs_a_current_packet\n")
+        controls.write_text(controls.read_text(encoding="utf-8") + "H99,human,understanding,rosctl approve understanding,"
+                            "I checked a new thing myself,test_approval_needs_a_current_packet\n", encoding="utf-8")
         self.assertIn("out of date", rosctl.packet_refusal(self.proj, "understanding"))
 
     def test_approve_stops_before_the_checklist_without_a_packet(self):
@@ -160,11 +160,11 @@ class TestPackets(ProjectCase):
         with HUMAN:
             quiet(rosctl.main, ["checklist", "remove", "H07", "--reason", REASON])
         rosctl.write_packet(self.proj, rosctl.load_state(self.proj), "literature")
-        lit = (self.proj / "review/PACKET_literature.md").read_text()
+        lit = (self.proj / "review/PACKET_literature.md").read_text(encoding="utf-8")
         self.assertIn("Open gap (review/GAP_HUNT_literature.md): - Site soil type may drive both [HYPOTHESIS]", lit)
         self.assertIn("REMOVE H07 (protocol)", lit)
         rosctl.write_packet(self.proj, rosctl.load_state(self.proj), "review")
-        rev = (self.proj / "review/PACKET_review.md").read_text()
+        rev = (self.proj / "review/PACKET_review.md").read_text(encoding="utf-8")
         self.assertIn("Issue I1 (minor, open): Confidence intervals missing", rev)
         self.assertNotIn("Issue I2", rev)
 

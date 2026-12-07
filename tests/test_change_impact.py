@@ -19,7 +19,7 @@ EARLY = ["intake", "understanding", "literature", "protocol", "data", "analysis"
 class TestChangeImpact(TestEndToEnd):
     def setUp(self):
         super().setUp()
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.s_understanding(); self.approve("understanding")
         self.s1_literature(); self.approve("literature")
@@ -45,7 +45,7 @@ class TestChangeImpact(TestEndToEnd):
     def test_journal_change_resets_only_the_manuscript_onwards(self):
         """The plan's acceptance case: switching the journal must not throw away the literature, protocol or data work."""
         profile = self.proj / "submission/JOURNAL_PROFILE.md"
-        profile.write_text(profile.read_text() + "\nNote: guide re-read for the new target journal.\n")
+        profile.write_text(profile.read_text(encoding="utf-8") + "\nNote: guide re-read for the new target journal.\n", encoding="utf-8")
         code, out = self.gate("submission")
         self.assertEqual(code, 1)
         self.assertIn("review approval is stale", out)
@@ -59,7 +59,7 @@ class TestChangeImpact(TestEndToEnd):
         self.assertEqual(sorted(state["passed"], key=rosctl.STAGES.index), EARLY)
         self.assertEqual(sorted(state["approvals"]), ["literature", "protocol", "understanding"])
         self.assertIn("protocol_hash", state)
-        with (self.proj / rosctl.CHANGE_LOG).open() as fh:
+        with (self.proj / rosctl.CHANGE_LOG).open(encoding="utf-8") as fh:
             row = list(csv.DictReader(fh))[-1]
         self.assertEqual(row["changed"], "submission/JOURNAL_PROFILE.md")
         self.assertEqual(row["approvals_reset"], "review;human_review;submission")
@@ -70,7 +70,7 @@ class TestChangeImpact(TestEndToEnd):
 
     def test_data_change_is_detected_without_naming_the_file_and_keeps_the_protocol(self):
         card = self.proj / "data/DATA_CARD.md"
-        card.write_text(card.read_text() + "\nA second field season was added after review.\n")
+        card.write_text(card.read_text(encoding="utf-8") + "\nA second field season was added after review.\n", encoding="utf-8")
         code, out = self.change("--reason", "new field season added to the data")
         self.assertEqual(code, 0, out)
         self.assertIn("data/DATA_CARD.md", out)
@@ -80,7 +80,7 @@ class TestChangeImpact(TestEndToEnd):
 
     def test_proposal_change_resets_the_protocol_approval_but_not_its_freeze(self):
         frozen = self.state()["protocol_hash"]
-        self.write("PROPOSAL.md", EXAMPLE.read_text() + "\nThe owner narrowed the research question.\n")
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8") + "\nThe owner narrowed the research question.\n")
         code, out = self.change("PROPOSAL.md", "--reason", "research question narrowed by supervisor")
         self.assertEqual(code, 0, out)
         self.assertIn("stays frozen", out)
@@ -89,15 +89,15 @@ class TestChangeImpact(TestEndToEnd):
         self.assertEqual(state["approvals"], {})
         self.assertEqual(state["protocol_hash"], frozen)
         proto = self.proj / "protocol/PROTOCOL.md"
-        proto.write_text(proto.read_text().replace("p below alpha", "p below 0.10"))
+        proto.write_text(proto.read_text(encoding="utf-8").replace("p below alpha", "p below 0.10"), encoding="utf-8")
         code, out = self.gate("protocol")
         self.assertEqual(code, 1)
         self.assertIn("changed after freeze", out)  # a requirement change is not a way to rewrite the pre-registration
 
     def test_deviations_and_bytecode_do_not_make_approvals_stale(self):
         proto = self.proj / "protocol/PROTOCOL.md"
-        self.assertIn("## 11. Deviations", proto.read_text())
-        proto.write_text(proto.read_text() + "\nD1: one plot was excluded for a sensor fault.\n")
+        self.assertIn("## 11. Deviations", proto.read_text(encoding="utf-8"))
+        proto.write_text(proto.read_text(encoding="utf-8") + "\nD1: one plot was excluded for a sensor fault.\n", encoding="utf-8")
         self.write("analysis/tests/__pycache__/test_x.cpython-314.pyc", "bytecode")
         self.write("results/.DS_Store", "finder")
         self.assertEqual(quiet(rosctl.main, ["status"])[1].count("STALE"), 0)
@@ -105,18 +105,18 @@ class TestChangeImpact(TestEndToEnd):
 
     def test_any_manifest_edit_breaks_verify_and_every_gate(self):
         path = self.proj / rosctl.MANIFEST
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
         entry = json.loads(lines[1])
         entry["by"] = "someone-else"  # one field changed, hash left as it was
         lines[1] = json.dumps(entry, sort_keys=True)
-        path.write_text("\n".join(lines) + "\n")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         code, out = quiet(rosctl.main, ["verify"])
         self.assertEqual(code, 1)
         self.assertIn("line 2 breaks the hash chain", out)
         self.assertIn("breaks the hash chain", self.gate("intake")[1])
         self.assertEqual(self.change("--reason", "anything at all here")[0], 1)
         self.assertEqual(self.gate("intake")[0], 1)
-        path.write_text("\n".join(path.read_text().splitlines()[:1] + ["{not json"]) + "\n")  # a truncated write
+        path.write_text("\n".join(path.read_text(encoding="utf-8").splitlines()[:1] + ["{not json"]) + "\n", encoding="utf-8")  # a truncated write
         code, out = quiet(rosctl.main, ["verify"])
         self.assertEqual(code, 1)
         self.assertIn("line 2 is not valid JSON", out)
@@ -138,7 +138,7 @@ class TestChangeAndBlocked(TestEndToEnd):
         """Inherited e2e test; already covered by test_e2e."""
 
     def test_change_refuses_vague_reasons_and_reports_unread_paths(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.assertEqual(quiet(rosctl.main, ["change", "--reason", "fix"])[0], 2)
         code, out = quiet(rosctl.main, ["change", "--reason", "nothing really changed here"])
@@ -150,7 +150,7 @@ class TestChangeAndBlocked(TestEndToEnd):
         self.assertIn("intake", rosctl.load_state(self.proj)["passed"])
 
     def test_failed_gate_saves_blocked_state_and_resume_note(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.s_understanding()
         code, _ = self.gate("understanding")  # checks pass, owner approval pending: that is not a block

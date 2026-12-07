@@ -64,18 +64,18 @@ class TestHumanReviewStage(ProjectCase):
 
         # Round 1: human edits manuscript directly -> analyse diffs, records Hermes lesson, writes r1 suggestions
         ms = self.proj / "manuscript/manuscript.md"
-        ms.write_text(ms.read_text().replace("Mean gain was modest.", "Mean yield gain remained modest across regions."), encoding="utf-8")
+        ms.write_text(ms.read_text(encoding="utf-8").replace("Mean gain was modest.", "Mean yield gain remained modest across regions."), encoding="utf-8")
         r1 = roshuman.analyse_round(self.proj, st, lambda r, s: rosctl.Report("ok"), env=self.env)
         self.assertEqual(r1["round"], "r1")
         self.assertEqual(r1["files_changed"], ["manuscript/manuscript.md"])
         self.assertGreater(r1["lines_added"], 0)
         self.assertEqual(r1["lessons_recorded"], 1)
         self.assertTrue((self.proj / "review/HUMAN_REVIEW_SUGGESTIONS_r1.md").is_file())
-        self.assertIn("suggestions ONLY", (self.proj / "review/HUMAN_REVIEW_SUGGESTIONS_r1.md").read_text())
+        self.assertIn("suggestions ONLY", (self.proj / "review/HUMAN_REVIEW_SUGGESTIONS_r1.md").read_text(encoding="utf-8"))
         self.assertEqual(len(roshermes.load_lessons(self.env)), 1)
 
         # Round 2: second human edit produces r2 without overwriting r1
-        ms.write_text(ms.read_text().replace("Scope is limited to test sites.", "Scope is bounded to five test sites."), encoding="utf-8")
+        ms.write_text(ms.read_text(encoding="utf-8").replace("Scope is limited to test sites.", "Scope is bounded to five test sites."), encoding="utf-8")
         r2 = roshuman.analyse_round(self.proj, st, lambda r, s: rosctl.Report("ok"), env=self.env)
         self.assertEqual(r2["round"], "r2")
         self.assertTrue((self.proj / "review/HUMAN_REVIEW_SUGGESTIONS_r2.md").is_file())
@@ -90,7 +90,7 @@ class TestHumanReviewStage(ProjectCase):
 
         # 1) AI edit marker inside manuscript blocks C126
         ms = self.proj / "manuscript/manuscript.md"
-        good = ms.read_text()
+        good = ms.read_text(encoding="utf-8")
         ms.write_text(good + "\n<!-- edited-by-ai -->\n", encoding="utf-8")
         rep = roshuman.check_human_review_lock(self.proj, st)
         self.assertFalse(rep.ok)
@@ -99,7 +99,7 @@ class TestHumanReviewStage(ProjectCase):
 
         # 2) Direct AI manuscript edit logged in AI_USAGE_LOG after baseline blocks C126
         ai_log = self.proj / "ledgers/AI_USAGE_LOG.csv"
-        orig_log = ai_log.read_text()
+        orig_log = ai_log.read_text(encoding="utf-8")
         ai_log.write_text(
             orig_log + "2026-12-07T10:00:00Z,human_review,Codex,gpt,5,directly edited manuscript prose,no\n",
             encoding="utf-8",

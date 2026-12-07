@@ -21,7 +21,7 @@ LATER = ["analysis", "recompute", "figures", "manuscript", "review", "submission
 class TestAcceptance(TestEndToEnd):
     def setUp(self):
         super().setUp()
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.s_understanding(); self.approve("understanding")
         self.s1_literature(); self.approve("literature")
@@ -43,7 +43,7 @@ class TestAcceptance(TestEndToEnd):
 
     def report(self):
         code, out = quiet(rosctl.main, ["report"])
-        text = (self.proj / rosctl.FINAL_REPORT).read_text()
+        text = (self.proj / rosctl.FINAL_REPORT).read_text(encoding="utf-8")
         return code, out, {title: body for title, body in
                            (part.split("\n", 1) for part in text.split("\n## ")[1:])}
 
@@ -81,7 +81,7 @@ class TestAcceptance(TestEndToEnd):
         (self.proj / "review/REVIEW_methods_v1.md").unlink()
         (self.proj / "submission/out/manuscript.pdf").unlink()
         manifest = self.proj / "ledgers/STAGE_MANIFEST.jsonl"
-        manifest.write_text(manifest.read_text() + "not a manifest entry\n")
+        manifest.write_text(manifest.read_text(encoding="utf-8") + "not a manifest entry\n", encoding="utf-8")
         code, out, sections = self.report()
         self.assertEqual(code, 1, out)
         failed = next(v for k, v in sections.items() if k.startswith("Failed"))
@@ -114,28 +114,28 @@ class TestAcceptance(TestEndToEnd):
     def test_wrong_data_with_honest_provenance_is_caught_at_data(self):
         raw = self.proj / "data/raw/d1/plots.csv"
         ledger = self.proj / "ledgers/DATA_PROVENANCE.csv"
-        original, rows = raw.read_text(), ledger.read_text()
+        original, rows = raw.read_text(encoding="utf-8"), ledger.read_text(encoding="utf-8")
         lines = original.splitlines()
         site, x, _ = lines[5].split(",")
         lines[5] = f"{site},{x},999.000"  # a yield of 999 t/ha: outside the declared range
-        raw.write_text("\n".join(lines) + "\n")
+        raw.write_text("\n".join(lines) + "\n", encoding="utf-8")
         header, row = rows.splitlines()[:2]
         cells = row.split(",")
         cells[6], cells[7] = rosctl.sha256_file(raw), str(raw.stat().st_size)  # provenance re-recorded honestly
-        ledger.write_text(f"{header}\n{','.join(cells)}\n")
+        ledger.write_text(f"{header}\n{','.join(cells)}\n", encoding="utf-8")
         code, out = self.gate("data")
         self.assertEqual(code, 1)
         self.assertNotIn("sha256 mismatch", out)  # the hash is honest; the values are wrong
         self.assertIn("column 'y'", out)
-        raw.write_text(original)
-        ledger.write_text(rows)
+        raw.write_text(original, encoding="utf-8")
+        ledger.write_text(rows, encoding="utf-8")
         self.assert_gate("data")
 
     def test_fake_citation_is_caught_at_literature_and_manuscript(self):
         bib = self.proj / "refs/refs.bib"
-        good_bib = bib.read_text()
+        good_bib = bib.read_text(encoding="utf-8")
         bib.write_text(good_bib + "@article{ghost2025,\n title={A paper that does not exist},\n doi={10.5555/ghost2025},\n"
-                                  " year={2025}\n}\n")
+                                  " year={2025}\n}\n", encoding="utf-8")
         keys = [f"work{i:02d}" for i in range(10)]
         registry = {f"doi.org/{doi_of(k)}": (200, '{"title": "Title of %s", "issued": {"date-parts": [[2020]]}}' % k)
                     for k in keys}
@@ -145,23 +145,23 @@ class TestAcceptance(TestEndToEnd):
         code, out = self.gate("literature")
         self.assertEqual(code, 1)
         self.assertIn("'ghost2025' failed registry verification", out)
-        bib.write_text(good_bib)
+        bib.write_text(good_bib, encoding="utf-8")
         rosctl.rosrefs.write_ledger(self.proj, rosctl.rosrefs.verify_bib(rosctl.parse_bib(bib), fetch=fake_fetch(registry),
                                                                          pause_s=0))
 
         ms = self.proj / "manuscript/manuscript.md"
-        good = ms.read_text()
-        ms.write_text(good.replace("Validation design matters.", "Validation design matters [@smith2019].", 1))
+        good = ms.read_text(encoding="utf-8")
+        ms.write_text(good.replace("Validation design matters.", "Validation design matters [@smith2019].", 1), encoding="utf-8")
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1)
         self.assertIn("cites @smith2019 which is not in refs/refs.bib", out)
-        ms.write_text(good)
+        ms.write_text(good, encoding="utf-8")
         for st in ["literature", *LATER]:
             self.assert_gate(st)
 
     def test_requirement_change_resets_from_manuscript_and_the_report_asks_for_the_approvals(self):
         profile = self.proj / "submission/JOURNAL_PROFILE.md"
-        profile.write_text(profile.read_text() + "\nNote: guide re-read for the new target journal.\n")
+        profile.write_text(profile.read_text(encoding="utf-8") + "\nNote: guide re-read for the new target journal.\n", encoding="utf-8")
         code, out = self.gate("submission")
         self.assertEqual(code, 1)
         self.assertIn("review approval is stale", out)
@@ -177,7 +177,7 @@ class TestAcceptance(TestEndToEnd):
         human = next(v for k, v in sections.items() if k.startswith("Human action"))
         self.assertIn("approve `review`", human)
         self.assertIn("approve `submission`", human)
-        self.assertIn("Current stage: manuscript", (self.proj / rosctl.FINAL_REPORT).read_text())
+        self.assertIn("Current stage: manuscript", (self.proj / rosctl.FINAL_REPORT).read_text(encoding="utf-8"))
 
     def test_final_word_file_needs_the_final_audit(self):
         (self.proj / "review/REVIEW_methods_v1.md").unlink()  # the manuscript gate still passes; the reviewer audit does not
@@ -209,15 +209,15 @@ class TestAcceptance(TestEndToEnd):
                                 audit[dim].blockers)
             path.write_bytes(saved)
         ms = self.proj / "manuscript/manuscript.md"
-        saved = ms.read_text()
-        ms.write_text("These results prove that spatial validation is needed.\n\n" + saved)  # body text, not references
+        saved = ms.read_text(encoding="utf-8")
+        ms.write_text("These results prove that spatial validation is needed.\n\n" + saved, encoding="utf-8")  # body text, not references
         audit = dict(rosctl.final_audit(self.proj, rosctl.load_state(self.proj)))
         self.assertTrue(any("do not 'prove'" in b for b in audit["originality"].blockers), audit["originality"].blockers)
-        ms.write_text(saved)
+        ms.write_text(saved, encoding="utf-8")
 
     def test_ethics_audit_needs_licence_participant_ethics_and_ai_disclosure(self):
         ledger = self.proj / "ledgers/DATA_PROVENANCE.csv"
-        ledger.write_text(ledger.read_text().replace("CC-BY-4.0", ""))
+        ledger.write_text(ledger.read_text(encoding="utf-8").replace("CC-BY-4.0", ""), encoding="utf-8")
         audit = dict(rosctl.final_audit(self.proj, rosctl.load_state(self.proj)))
         self.assertFalse(audit["ethics"].ok)
         self.assertTrue(any("licen" in b.lower() for b in audit["ethics"].blockers), audit["ethics"].blockers)

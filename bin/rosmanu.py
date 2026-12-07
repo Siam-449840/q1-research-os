@@ -428,7 +428,7 @@ def check_separation(root: Path, main_rel: Optional[str], supplements: List[str]
     out = root / "submission/out"
     for p in out.rglob("*") if out.is_dir() else []:
         if p.is_file() and INTERNAL_PREVIEW.search(p.stem) and "internal" not in p.stem.lower():
-            warnings.append(f"submission/out/{p.relative_to(out)}: a combined build must be named INTERNAL_... so it "
+            warnings.append(f"submission/out/{p.relative_to(out).as_posix()}: a combined build must be named INTERNAL_... so it "
                             f"is never uploaded as the manuscript [C118]")
     return blockers, warnings
 

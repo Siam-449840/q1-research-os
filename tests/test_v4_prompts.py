@@ -64,7 +64,7 @@ class TestVersionedPromptTemplates(ProjectCase):
             self.assertIn(must, p_missing)
 
         # Populated writing_profile from EXAMPLE repeats exact profile fields
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         wp = rosctl.roslang.effective_writing_profile(self.proj)
         p_ok = rosctl.rosstudio.agent_prompt(
             self.proj, "manuscript", "Evidence-bound manuscript", {},

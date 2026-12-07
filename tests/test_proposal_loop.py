@@ -38,7 +38,7 @@ class LoopCase(test_e2e.TestEndToEnd):
 
     def setUp(self):
         super().setUp()
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.s_understanding(); self.approve("understanding")
         self.s1_literature(); self.approve("literature")
 
@@ -82,7 +82,7 @@ class TestApprovalLock(LoopCase):
     def test_one_changed_byte_voids_the_approval_reopens_the_round_and_needs_a_new_approval(self):
         self.round_b()
         self.approve_proposal()
-        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text() + " ", encoding="utf-8")
+        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text(encoding="utf-8") + " ", encoding="utf-8")
         lock = self.lock()
         self.assertIn("PROPOSAL.md changed after the owner approved round 1", lock)
         self.assertIn("round 2 is open", lock)
@@ -97,7 +97,7 @@ class TestApprovalLock(LoopCase):
     def test_edit_without_rosctl_change_is_logged_as_a_reopened_round_at_the_next_approval(self):
         self.round_b()
         self.approve_proposal()
-        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text() + "\n", encoding="utf-8")
+        (self.proj / "PROPOSAL.md").write_text(EXAMPLE.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         self.assertEqual(self.approve_proposal(minor=()), 2)
         self.assertEqual([(r["round"], r["event"]) for r in self.rounds()],
                          [("1", "approve"), ("2", "reopen"), ("2", "approve")])
@@ -106,7 +106,7 @@ class TestApprovalLock(LoopCase):
         self.round_b()
         self.approve_proposal()
         path = self.proj / rosloop.SUGGESTIONS
-        path.write_text(path.read_text().replace("modify,added as a robustness", "reject,added as a robustness"))
+        path.write_text(path.read_text(encoding="utf-8").replace("modify,added as a robustness", "reject,added as a robustness"), encoding="utf-8")
         self.assertIn("proposal/SUGGESTIONS.csv changed after the owner approved round 1", self.lock())
 
     def test_approval_typed_into_state_or_ledger_by_hand_is_rejected(self):
@@ -120,7 +120,7 @@ class TestApprovalLock(LoopCase):
         state["proposal_approval"] = good
         rosctl.save_state(self.proj, state)
         ledger = self.proj / rosloop.ROUNDS
-        ledger.write_text(ledger.read_text().splitlines()[0] + "\n")
+        ledger.write_text(ledger.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
         self.assertIn("has no approve row for round 1", self.lock())
 
     def test_owner_approval_command_needs_a_human_literature_approval_and_the_exact_sha_phrase(self):
@@ -148,7 +148,7 @@ class TestApprovalLock(LoopCase):
             self.assertEqual(code, 1)
             self.assertIn("before the literature stage is approved", out)
             state["approvals"]["literature"] = {"at": "x"}
-            self.write("PROPOSAL.md", EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A"))
+            self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8").replace("**Proposal track:** B", "**Proposal track:** A"))
             rosctl.save_state(self.proj, state)
             code, out = quiet(rosctl.main, ["approve", "proposal"])
             self.assertEqual(code, 1, out)
@@ -214,9 +214,9 @@ class TestSuggestions(LoopCase):
         self.write(rosloop.BRIEF, BRIEF_TEXT)
         self.assertIn("exists but this is a Track B project", self.gate_out("intake"))
         (self.proj / rosloop.BRIEF).unlink()
-        self.write("PROPOSAL.md", EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A"))
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8").replace("**Proposal track:** B", "**Proposal track:** A"))
         self.assertIn("says 'Proposal track: A' but this project is Track B", self.gate_out("intake"))
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         state = rosctl.load_state(self.proj)
         state["track"] = "A"  # hand edit: no STAGE_MANIFEST entry
         rosctl.save_state(self.proj, state)
@@ -228,7 +228,7 @@ class TestSuggestions(LoopCase):
         self.assertEqual(rosctl.lint_proposal(EXAMPLE).blockers, [])
 
     def _no_track(self):
-        return self.write("proposal/no_track.md", EXAMPLE.read_text().replace("- **Proposal track:** B\n", ""))
+        return self.write("proposal/no_track.md", EXAMPLE.read_text(encoding="utf-8").replace("- **Proposal track:** B\n", ""))
 
     def gate_out(self, stage):
         return quiet(rosctl.main, ["gate", stage])[1]
@@ -262,7 +262,7 @@ BRIEF_TEXT = ("# Research brief\n\n## Topic and why it matters\n\n" + "I want to
 
 def track_a_draft():
     """The example proposal as a Track A draft: its gap cites [@citekey] with verbatim quotes, not bare DOIs."""
-    text = EXAMPLE.read_text().replace("**Proposal track:** B", "**Proposal track:** A")
+    text = EXAMPLE.read_text(encoding="utf-8").replace("**Proposal track:** B", "**Proposal track:** A")
     start = text.index("Closest works known so far")
     end = text.index("Gap types:")
     lines = "".join(f"\n- Closest work {i}: [@work{i:02d}]: \"{q}\"" for i, q in enumerate(A_QUOTES))
@@ -332,7 +332,7 @@ class TestTrackA(LoopCase):
         self.assertIn("says 'Proposal track: B' but this project is Track A", quiet(rosctl.main, ["gate", "intake"])[1])
 
     def test_untouched_or_missing_brief_blocks_intake(self):
-        (self.proj / rosloop.BRIEF).write_text((rosctl.FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE).read_text())
+        (self.proj / rosloop.BRIEF).write_text((rosctl.FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE).read_text(encoding="utf-8"), encoding="utf-8")
         out = quiet(rosctl.main, ["gate", "intake"])[1]
         self.assertIn("placeholder", out)
         (self.proj / rosloop.BRIEF).unlink()

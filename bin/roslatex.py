@@ -570,8 +570,9 @@ def _safe_flat_fig_name(src: Path, used: set) -> str:
 def _resolve_project_figure(root: Path, raw_target: str) -> Path:
     """Resolve a markdown figure path strictly inside `root` with an image extension allowlist."""
     root_res = root.resolve()
-    cand_rel = Path(raw_target.strip())
-    if cand_rel.is_absolute():
+    raw_clean = raw_target.strip()
+    cand_rel = Path(raw_clean)
+    if cand_rel.is_absolute() or raw_clean.startswith(("/", "\\")):
         raise ValueError(f"refusing absolute figure path '{raw_target}' in manuscript (must be inside project)")
     src = (root / cand_rel).resolve() if (root / cand_rel).is_file() else (root / "manuscript" / cand_rel).resolve()
     if not src.is_relative_to(root_res):
@@ -912,7 +913,7 @@ def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, R
         else [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
     )
     try:
-        proc = subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, timeout=180)
+        proc = subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     except (OSError, subprocess.TimeoutExpired) as exc:
         rep = Report("LaTeX compile")
         rep.block(f"LaTeX compiler failed or timed out: {exc} [C127]")
