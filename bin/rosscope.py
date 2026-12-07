@@ -441,17 +441,22 @@ def _stdlib_names() -> Set[str]:
     names = getattr(sys, "stdlib_module_names", None)
     if names is not None:
         return set(names) | {"builtins", "__future__"}
-    # Python 3.9 fallback: enumerate built-ins + stdlib directory cleanly without external dependencies.
+    # Python 3.9 fallback: enumerate built-ins + stdlib, lib-dynload, and Windows DLLs cleanly.
     out = set(sys.builtin_module_names) | {"builtins", "__future__"}
+    search_dirs: List[Path] = []
     for key in ("stdlib", "platstdlib"):
         d = sysconfig.get_path(key)
-        if not d:
-            continue
-        p = Path(d)
+        if d:
+            p = Path(d)
+            search_dirs.extend((p, p / "lib-dynload"))
+    dlls = Path(sys.base_prefix) / "DLLs"
+    if dlls.is_dir():
+        search_dirs.append(dlls)
+    for p in search_dirs:
         if not p.is_dir():
             continue
         for child in p.iterdir():
-            if child.name in ("site-packages", "dist-packages", "__pycache__"):
+            if child.name in ("site-packages", "dist-packages", "__pycache__", "lib-dynload"):
                 continue
             if child.is_file() and child.suffix in (".py", ".so", ".pyd"):
                 out.add(child.name.split(".", 1)[0])

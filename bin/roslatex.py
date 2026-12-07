@@ -572,7 +572,7 @@ def _resolve_project_figure(root: Path, raw_target: str) -> Path:
     root_res = root.resolve()
     raw_clean = raw_target.strip()
     cand_rel = Path(raw_clean)
-    if cand_rel.is_absolute() or raw_clean.startswith(("/", "\\")):
+    if cand_rel.is_absolute() or bool(cand_rel.drive) or raw_clean.startswith(("/", "\\")):
         raise ValueError(f"refusing absolute figure path '{raw_target}' in manuscript (must be inside project)")
     src = (root / cand_rel).resolve() if (root / cand_rel).is_file() else (root / "manuscript" / cand_rel).resolve()
     if not src.is_relative_to(root_res):

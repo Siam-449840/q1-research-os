@@ -110,21 +110,17 @@ def pdf_to_text(data: bytes) -> str:
     text = r.stdout.decode("utf-8", "replace")
     if r.returncode == 0 and text.strip():
         return text
-    # Some Windows/MiKTeX pdftotext builds fail on binary PDF streams piped via "-"; fall back to a temp file.
-    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
-        tf.write(data)
-        tmp = Path(tf.name)
-    out_txt = tmp.with_suffix(".txt")
-    try:
+    # Some Windows/MiKTeX pdftotext builds fail on binary PDF streams piped via "-"; fall back to a private temp dir.
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "in.pdf"
+        out_txt = Path(td) / "out.txt"
+        tmp.write_bytes(data)
         r2 = subprocess.run(["pdftotext", "-layout", str(tmp), "-"], capture_output=True, timeout=300)
-        if r2.returncode == 0 and r2.stdout:
+        if r2.returncode == 0 and r2.stdout.strip():
             return r2.stdout.decode("utf-8", "replace")
         r3 = subprocess.run(["pdftotext", str(tmp), str(out_txt)], capture_output=True, timeout=300)
         if r3.returncode == 0 and out_txt.is_file():
             return out_txt.read_text(encoding="utf-8", errors="replace")
-    finally:
-        tmp.unlink(missing_ok=True)
-        out_txt.unlink(missing_ok=True)
     return text
 
 
