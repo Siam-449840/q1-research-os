@@ -190,7 +190,7 @@ class TestBrains(PinnedPlatform):
         self.assertEqual(rosstudio.load_checkpoint(self.proj)["status"], "paused_quota")
         prompt = rosstudio.resume_prompt(cp, cp["task"])
         for part in ("RESUME FROM CHECKPOINT", "Do not redo finished work", "edited PROPOSAL.md", "THE TASK",
-                     "rosctl gate intake"):
+                     "rosctl gate intake", "rosctl next"):
             self.assertIn(part, prompt)
         launched = []
         fake = {"codex": "/bin/codex", "claude": "/bin/claude"}
