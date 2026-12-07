@@ -117,20 +117,31 @@ class TestV4AppsHttpRoutes(ProjectCase):
             self.assertEqual(len(props["proposals"]), 1)
             rid = props["proposals"][0]["id"]
 
-            # Reject proposal via Studio HTTP
-            code, rej = _req(f"{base}/api/hermes/rules/reject", token=tok, body={"rule_id": rid, "reason": "test"})
-            self.assertEqual(code, 200)
-            self.assertEqual(rej["rule"]["status"], "rejected")
+            # Reject & pin are human-only: Studio opens secure terminal, never mutates rules over HTTP
+            code, sw_rej = _req(f"{base}/api/secure-window", token=tok, body={"action": "hermes-reject-rule", "values": {"rule_id": rid}})
+            self.assertEqual(code, 200, sw_rej)
+            code, sw_pin = _req(f"{base}/api/secure-window", token=tok, body={"action": "hermes-pin-rules", "values": {}})
+            self.assertEqual(code, 200, sw_pin)
 
-            # Pin active rules via Studio HTTP
-            code, pinned = _req(f"{base}/api/hermes/rules/pin", token=tok, body={})
-            self.assertEqual(code, 200)
-            self.assertIn("hermes_rules_pin.json", pinned["pinned"])
+            # Non-object JSON body returns 400 cleanly (never 500)
+            code_bad, _ = _req(f"{base}/api/hermes/propose", token=tok, body=["not-a-dict"])
+            self.assertEqual(code_bad, 400)
+
+            # Unmigrated v2 project returns 200 needs_migration instead of crashing the HTTP thread
+            st_path = self.proj / ".ros/state.json"
+            orig_st = st_path.read_text(encoding="utf-8")
+            st_path.write_text(json.dumps({"version": 2, "domain": "agriculture", "passed": {}}), encoding="utf-8")
+            try:
+                code_mig, mig_ov = _req(f"{base}/api/overview", token=tok)
+                self.assertEqual(code_mig, 200, mig_ov)
+                self.assertTrue(mig_ov.get("needs_migration"))
+            finally:
+                st_path.write_text(orig_st, encoding="utf-8")
 
             # Human-only sign-off opens secure terminal launcher (never approves in HTTP)
             code, sw = _req(f"{base}/api/secure-window", token=tok, body={"action": "human-review-sign-off", "values": {}})
             self.assertEqual(code, 200, sw)
-            self.assertEqual(len(launched), 1)
+            self.assertEqual(len(launched), 3)
         finally:
             srv.shutdown()
             srv.server_close()
@@ -158,9 +169,6 @@ class TestV4AppsHttpRoutes(ProjectCase):
             code, pr = _req(f"{base_h}/api/propose", token=tok, body={"min_repeats": 2})
             self.assertEqual(code, 200)
             self.assertEqual(len(pr["proposals"]), 1)
-            code, rj = _req(f"{base_h}/api/rules/reject", token=tok, body={"rule_id": pr["proposals"][0]["id"]})
-            self.assertEqual(code, 200)
-            self.assertEqual(rj["rule"]["status"], "rejected")
         finally:
             srv_h.shutdown()
             srv_h.server_close()

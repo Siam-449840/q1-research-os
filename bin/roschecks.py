@@ -535,7 +535,9 @@ def check_participant_quotes(root: Path) -> Report:
 
 AI_DENIAL_RE = re.compile(
     r"\bno\s+(?:generative\s+)?(?:ai|llm|artificial\s+intelligence)\s+(?:tools?\s+|technologies?\s+)?(?:was|were)\s+used\b"
+    r"(?!\s+(?:to|for)\s+(?:generate|create|alter|produce|edit)\s+(?:raw\s+|data[- ]bearing\s+)?(?:figures?|images?|plots?|data|results|tables?))"
     r"|\b(?:did\s+not|never)\s+use\s+(?:any\s+)?(?:generative\s+)?(?:ai|llms?|chatgpt|claude|gemini|codex)\b"
+    r"(?!\s+(?:to|for)\s+(?:generate|create|alter|produce|edit)\s+(?:raw\s+|data[- ]bearing\s+)?(?:figures?|images?|plots?|data|results|tables?))"
     r"|\bprepared\s+without\s+(?:any\s+)?(?:generative\s+)?(?:ai|llm)\s+(?:assistance|tools?)\b",
     re.I,
 )

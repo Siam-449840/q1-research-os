@@ -56,9 +56,11 @@ CLAUDE_REQUIRED_DENY = [
     "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
     "Bash(rosctl track set *)", "Bash(rosctl knowledge accept *)",
     "Bash(rosctl knowledge rollback *)",
-    "Edit(/review/HUMAN_REVIEW_SIGN_OFF*)", "Write(/review/HUMAN_REVIEW_SIGN_OFF*)",
-    "Bash(rosctl human-review sign-off *)",
-    "Bash(rosctl hermes accept-rule *)", "Bash(rosctl hermes rollback-rule *)",
+    "Edit(/review/HUMAN_REVIEW_ROUNDS.csv)", "Write(/review/HUMAN_REVIEW_ROUNDS.csv)",
+    "Bash(rosctl human-review sign-off)", "Bash(rosctl human-review sign-off *)",
+    "Bash(rosctl human-review brief *--reset-baseline*)",
+    "Bash(rosctl hermes accept-rule *)", "Bash(rosctl hermes reject-rule *)",
+    "Bash(rosctl hermes rollback-rule *)", "Bash(rosctl hermes pin-rules*)",
 ]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}

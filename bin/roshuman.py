@@ -4,13 +4,13 @@ Implements C126 & H30:
 - Auto-generates `review/HUMAN_REVIEW_BRIEF.md` (EN + BN) mapping every output folder/file, open review issues,
   what the researcher must check, and which files they edit directly.
 - Enforces human-only editing during `human_review` [C126]: blocks AI edit markers, logged direct AI manuscript
-  edits during `human_review`, unapproved script overwrites of `manuscript/*.md`, missing deny rules, and
-  post-sign-off tampering of the frozen manuscript.
-- `analyse_round()` diffs human edits across rounds (`r1, r2, ...`), records scrubbed Hermes local lessons from
-  the researcher's edits, re-runs all manuscript/integrity gates, logs `review/HUMAN_REVIEW_ROUNDS.csv`, and
-  writes an AI-suggestions-only workspace `review/HUMAN_REVIEW_SUGGESTIONS_rN.md`.
+  edits during `human_review`, unapproved script overwrites of `manuscript/*.md`, corrupt/missing baseline once
+  `review` is approved, hand-forged `HUMAN_REVIEW_ROUNDS.csv`, and post-sign-off tampering of the frozen manuscript.
+- `analyse_round()` diffs human edits across rounds (`r1, r2, ...`), records scrubbed structural Hermes local lessons
+  (excluding PII-bearing Title Page & Cover Letter), re-runs all manuscript/integrity gates, logs
+  `review/HUMAN_REVIEW_ROUNDS.csv`, and writes an AI-suggestions-only workspace `review/HUMAN_REVIEW_SUGGESTIONS_rN.md`.
 - Human sign-off (`H30`) requires typing `I ACCEPT FINAL MANUSCRIPT` in a real human terminal and freezes the
-  accepted manuscript SHA-256 as the submission candidate.
+  accepted manuscript SHA-256 as the submission candidate (cleared cleanly on `rosctl change` / `rosctl track set`).
 """
 
 from __future__ import annotations
@@ -56,6 +56,8 @@ DIRECT_AI_EDIT_RE = re.compile(
     re.I,
 )
 SUGGESTION_ONLY_RE = re.compile(r"\bsuggestions?\s*[- ]?only\b|\breview\s+suggestions\b|\bfeedback\s+only\b", re.I)
+ALLOWED_MANUSCRIPT_CMDS = re.compile(r"^(?:python3?\s+\S*rosctl\.py|rosctl)\s+(?:sync-captions|declare-ai)\b")
+PII_EXCLUDED_LEARN = {"submission/TITLE_PAGE.md", "submission/COVER_LETTER.md"}
 
 FOLDER_PURPOSE: List[Tuple[str, str, str]] = [
     ("manuscript", "Main manuscript drafts (editable by you)", "মূল পাণ্ডুলিপির খসড়া (আপনি সরাসরি সম্পাদনা করবেন)"),
@@ -82,7 +84,6 @@ def _atomic_write_json(path: Path, data: object) -> None:
 
 
 def tracked_editable_files(root: Path) -> List[Path]:
-    """Editable manuscript & submission artifacts tracked across human_review rounds."""
     out: List[Path] = list(manuscript_files(root))
     for rel in ("ledgers/FIGURE_MANIFEST.csv", "submission/TITLE_PAGE.md",
                 "submission/HIGHLIGHTS.md", "submission/COVER_LETTER.md"):
@@ -93,7 +94,6 @@ def tracked_editable_files(root: Path) -> List[Path]:
 
 
 def manuscript_snapshot(root: Path) -> Dict[str, object]:
-    """Compute SHA-256 per checked manuscript/*.md file plus combined bundle_sha256."""
     files: Dict[str, str] = {}
     for p in manuscript_files(root):
         files[p.relative_to(root).as_posix()] = sha256_file(p)
@@ -102,7 +102,6 @@ def manuscript_snapshot(root: Path) -> Dict[str, object]:
 
 
 def freeze_manuscript(root: Path, state: dict) -> Dict[str, object]:
-    """Freeze accepted manuscript hashes at human_review sign-off."""
     snap = manuscript_snapshot(root)
     rounds = read_csv(root / ROUNDS_REL)
     return {
@@ -239,6 +238,23 @@ def write_brief(root: Path, state: dict, reset_baseline: bool = False) -> Path:
     return target
 
 
+def _latest_manifest_field(root: Path, event: str, field: str) -> str:
+    mpath = root / "ledgers/STAGE_MANIFEST.jsonl"
+    if not mpath.is_file():
+        return ""
+    found = ""
+    for ln in mpath.read_text(encoding="utf-8", errors="ignore").splitlines():
+        if not ln.strip():
+            continue
+        try:
+            e = json.loads(ln)
+        except ValueError:
+            continue
+        if e.get("event") == event and e.get(field):
+            found = str(e[field])
+    return found
+
+
 def check_human_review_lock(root: Path, state: dict) -> Report:
     """Enforce human-only edits during human_review and manuscript freeze integrity after sign-off. [C126]"""
     rep = Report("human review lock")
@@ -257,9 +273,12 @@ def check_human_review_lock(root: Path, state: dict) -> Report:
                 f"only the human researcher may edit manuscript files in this stage [C126]"
             )
 
-    # 2) Check baseline activity logs for unauthorized AI manuscript edits during human_review
+    # 2) Fail-closed baseline check once `review` is approved or baseline exists
     base = load_baseline(root)
-    if base:
+    if base is None:
+        if "review" in state.get("approvals", {}) or (root / BASELINE_REL).exists():
+            rep.block(f"{BASELINE_REL} is missing or corrupt: run `rosctl human-review brief` [C126]")
+    else:
         ai_rows = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
         prev_ai = int(base.get("ai_log_rows", 0))
         for idx, row in enumerate(ai_rows[prev_ai:], prev_ai + 1):
@@ -278,26 +297,46 @@ def check_human_review_lock(root: Path, state: dict) -> Report:
                     entry = json.loads(ln)
                 except ValueError:
                     continue
-                cmd = str(entry.get("command", ""))
-                if "sync-captions" in cmd or "declare-ai" in cmd:
+                cmd = str(entry.get("command", "")).strip()
+                if ALLOWED_MANUSCRIPT_CMDS.match(cmd):
                     continue
                 outputs = entry.get("outputs", {})
                 if isinstance(outputs, dict):
-                    touched_ms = [k for k in outputs if k.startswith("manuscript/") and k.endswith(".md")]
+                    touched_ms = [
+                        k.replace("\\", "/") for k in outputs
+                        if k.replace("\\", "/").startswith("manuscript/") and k.lower().endswith(".md")
+                    ]
                     if touched_ms:
                         rep.block(
                             f"logged command '{cmd[:60]}' modified {', '.join(touched_ms)} during human_review; "
                             f"only the human researcher may edit manuscript prose in this stage [C126]"
                         )
 
-    # 3) If already frozen at sign-off, verify manuscript files still match the frozen SHA-256
+    # 3) Verify HUMAN_REVIEW_ROUNDS.csv integrity against STAGE_MANIFEST if recorded
+    rounds_path = root / ROUNDS_REL
+    logged_rounds_sha = _latest_manifest_field(root, "human-review-analyse", "rounds_sha")
+    if logged_rounds_sha and rounds_path.is_file():
+        if sha256_file(rounds_path) != logged_rounds_sha:
+            rep.block(
+                f"{ROUNDS_REL} was hand-edited outside `rosctl human-review analyse` (sha256 mismatch vs STAGE_MANIFEST) [C126]"
+            )
+
+    # 4) Enforce manuscript freeze ONLY while human_review is currently approved (avoids permanent deadlock after `rosctl change`)
     freeze = state.get("human_review_freeze")
-    if isinstance(freeze, dict) and freeze.get("bundle_sha256"):
+    approvals = state.get("approvals", {})
+    enforce_freeze = isinstance(freeze, dict) and freeze.get("bundle_sha256") and (
+        "human_review" in approvals or not approvals
+    )
+    if enforce_freeze:
         cur = manuscript_snapshot(root)
-        if cur["bundle_sha256"] != freeze["bundle_sha256"]:
+        expected = str(freeze["bundle_sha256"])
+        manifest_sha = _latest_manifest_field(root, "approve", "freeze_sha") if "human_review" in approvals else ""
+        if manifest_sha and manifest_sha != expected:
+            rep.block("state.json human_review_freeze does not match ledgers/STAGE_MANIFEST.jsonl freeze_sha [C126]")
+        if cur["bundle_sha256"] != expected:
             rep.block(
                 "manuscript/*.md changed after human_review sign-off (`I ACCEPT FINAL MANUSCRIPT`): "
-                "re-run `rosctl human-review analyse` and re-approve `human_review` before submission [C126]"
+                "run `rosctl change --reason \"...\"`, re-run `rosctl human-review analyse`, and re-approve `human_review` [C126]"
             )
     return rep
 
@@ -308,7 +347,7 @@ def analyse_round(
     run_checks: Callable[[Path, dict], Report],
     env: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, object]:
-    """Diff human edits, record scrubbed Hermes lessons, re-run gates, and write AI suggestions-only workspace."""
+    """Diff human edits, record scrubbed structural Hermes lessons, re-run gates, and write AI suggestions workspace."""
     if not (root / BRIEF_REL).is_file() or not load_baseline(root):
         write_brief(root, state, reset_baseline=not bool(load_baseline(root)))
 
@@ -345,23 +384,24 @@ def analyse_round(
             total_added += added
             total_removed += removed
             diff_blocks.append(f"### `{rel}` (+{added}/-{removed} lines)\n```diff\n" + "\n".join(udiff[:80]) + "\n```")
-            try:
-                roshermes.record_lesson(
-                    guidance=f"Human researcher revised {roshermes._file_area(rel)} during human_review (+{added}/-{removed} lines)",
-                    before=prev_text,
-                    after=cur_text,
-                    stage="human_review",
-                    file_rel=rel,
-                    discipline=discipline,
-                    journal=journal,
-                    evidence_kind="human_review_edit",
-                    env=env,
-                )
-                lessons_recorded += 1
-            except ValueError:
-                pass  # Skip silently only if raw snippet contained credentials (scrubber protected store)
+            # Never auto-learn from PII-bearing title pages or cover letters
+            if rel not in PII_EXCLUDED_LEARN:
+                try:
+                    roshermes.record_lesson(
+                        guidance=f"Human researcher revised {roshermes._file_area(rel)} during human_review (+{added}/-{removed} lines)",
+                        before=prev_text,
+                        after=cur_text,
+                        stage="human_review",
+                        file_rel=rel,
+                        discipline=discipline,
+                        journal=journal,
+                        evidence_kind="human_review_edit",
+                        env=env,
+                    )
+                    lessons_recorded += 1
+                except ValueError:
+                    pass
 
-    # Re-run manuscript/integrity gates
     gate_rep = run_checks(root, state)
 
     rounds_path = root / ROUNDS_REL
@@ -408,7 +448,6 @@ def analyse_round(
     sug_path.parent.mkdir(parents=True, exist_ok=True)
     sug_path.write_text("\n".join(sug_lines), encoding="utf-8")
 
-    # Append round row to HUMAN_REVIEW_ROUNDS.csv
     new_file = not rounds_path.exists() or rounds_path.stat().st_size == 0
     rounds_path.parent.mkdir(parents=True, exist_ok=True)
     with rounds_path.open("a", newline="", encoding="utf-8") as fh:
@@ -428,7 +467,6 @@ def analyse_round(
             "status": "clean" if gate_rep.ok else "needs_fixes",
         })
 
-    # Refresh baseline file snapshots (keep original started_utc & log row markers so C126 lock persists across rounds)
     base["files"] = new_snaps
     _atomic_write_json(root / BASELINE_REL, base)
 
@@ -442,4 +480,5 @@ def analyse_round(
         "blockers": gate_rep.blockers,
         "warnings": gate_rep.warnings,
         "suggestions_file": sug_rel,
+        "rounds_sha": sha256_file(rounds_path),
     }

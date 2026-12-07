@@ -383,10 +383,15 @@ class AppHandler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length) or b"{}")
             except ValueError:
                 return self._json(400, {"error": "bad JSON"})
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "JSON object expected"})
         try:
             code, obj = fn(query, body)
         except (PermissionError, ValueError) as exc:
             code, obj = 400, {"error": str(exc)}
+        except SystemExit as exc:
+            msg = str(exc.code or "command exited")
+            code, obj = 409, {"error": msg, "needs_migration": "rosctl migrate" in msg}
         except Exception as exc:  # report, never hide: the UI shows the error text  # ros: allow-except shown to the user as an error card
             code, obj = 500, {"error": f"{type(exc).__name__}: {scrub(str(exc))}"}
         self._json(code, obj)

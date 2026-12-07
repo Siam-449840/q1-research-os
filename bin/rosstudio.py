@@ -271,11 +271,6 @@ ACTIONS: List[dict] = [
              "review/HUMAN_REVIEW_SUGGESTIONS_rN.md for AI suggestions only.",
      "help_bn": "আপনার সম্পাদনা diff করে, Hermes-কে শেখায়, সব gate চালায় আর AI পরামর্শের ফাইল তৈরি করে।",
      "fields": [], "argv": lambda v: ["human-review", "analyse"]},
-    {"id": "hermes-pin-rules", "group": "records", "kind": "job", "label": "Pin learned Hermes rules",
-     "label_bn": "শেখা Hermes নিয়ম পিন করুন",
-     "help": "Pins currently accepted local Hermes rules to this study so new rules never alter rules mid-study.",
-     "help_bn": "বর্তমান গৃহীত Hermes নিয়মগুলো এই প্রজেক্টে পিন করে যাতে গবেষণার মাঝে নিয়ম না বদলায়।",
-     "fields": [], "argv": lambda v: ["hermes", "pin-rules"]},
     {"id": "declare-ai", "group": "writing", "kind": "job", "label": "Write the AI declaration",
      "label_bn": "AI ঘোষণা লিখুন",
      "help": "Writes an accurate AI declaration from the AI usage log, worded and placed for your journal's publisher. "
@@ -344,10 +339,10 @@ ACTIONS: List[dict] = [
      "help_bn": "Registry থেকে একটি বিষয়ের domain pack শুরু করে (ঝুঁকি, ডেটাসেট, খোঁজার শব্দ)।",
      "fields": [_f("discipline", "Discipline id (e.g. hydrology)", required=True, label_bn="বিষয়ের id")],
      "argv": lambda v: ["domain", "init", v["discipline"]]},
-    {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an old (v1) project",
-     "label_bn": "পুরোনো (v1) প্রজেক্ট আপগ্রেড",
-     "help": "Converts S0-S10 stages to the named stages. The old state is backed up first.",
-     "help_bn": "S0-S10 ধাপগুলোকে নামযুক্ত ধাপে বদলায়। আগে পুরোনো অবস্থার backup রাখে।", "fields": [],
+    {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an older (v1–v3) project",
+     "label_bn": "পুরোনো (v1–v3) প্রজেক্ট আপগ্রেড",
+     "help": "Upgrades v1–v3 projects to the v4 13-stage registry (including human_review & captions). Old state is backed up.",
+     "help_bn": "পুরোনো v1–v3 প্রজেক্টকে v4 ১৩-ধাপের কাঠামোতে আপগ্রেড করে। আগে পুরোনো অবস্থার backup রাখে।", "fields": [],
      "argv": lambda v: ["migrate"]},
     {"id": "maintainer", "group": "setup", "kind": "job", "label": "Open the Maintainer app",
      "label_bn": "Maintainer অ্যাপ খুলুন",
@@ -418,12 +413,22 @@ HUMAN_ACTIONS: List[dict] = [
      "fields": [_f("rule_id", "Proposal id (e.g. HLR-1234abcd)", required=True, label_bn="প্রস্তাবের id"),
                 _f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
      "argv": lambda v: ["hermes", "accept-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
-    {"id": "hermes-rollback-rule", "label": "Roll back a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম বাতিল",
+    {"id": "hermes-reject-rule", "label": "Reject a proposed Hermes rule", "label_bn": "প্রস্তাবিত Hermes নিয়ম বাতিল",
+     "help": "Human-only rejection of a proposed Hermes rule.",
+     "help_bn": "প্রস্তাবিত একটি Hermes নিয়ম বাতিল করুন।",
+     "fields": [_f("rule_id", "Proposal id (e.g. HLR-1234abcd)", required=True, label_bn="প্রস্তাবের id"),
+                _f("note", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "reject-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-rollback-rule", "label": "Roll back a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম ফিরিয়ে নিন",
      "help": "Human-only rollback of an accepted Hermes rule; stops applying on future runs.",
      "help_bn": "গৃহীত একটি Hermes নিয়ম ফিরিয়ে নেয়; পরবর্তী রানে আর প্রয়োগ হবে না।",
      "fields": [_f("rule_id", "Rule id (e.g. HLR-1234abcd)", required=True, label_bn="নিয়মের id"),
                 _f("note", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
      "argv": lambda v: ["hermes", "rollback-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-pin-rules", "label": "Pin learned Hermes rules", "label_bn": "শেখা Hermes নিয়ম পিন করুন",
+     "help": "Human-only pin of currently accepted Hermes rules to this study so rules never change mid-study.",
+     "help_bn": "বর্তমান গৃহীত Hermes নিয়মগুলো এই প্রজেক্টে পিন করে যাতে গবেষণার মাঝে নিয়ম না বদলায়।",
+     "fields": [], "argv": lambda v: ["hermes", "pin-rules"]},
 ]
 
 SCRIPT_RUNNERS = {"python", "python3", "Rscript", "bash", "sh", "uv", "julia"}
@@ -1060,6 +1065,24 @@ class Studio:
         if not self.root:
             return 200, {"project": None, "platform": platform_name()}
         ros, root = self.ros, self.root
+        try:
+            raw_st = json.loads((root / ros.STATE_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw_st = {}
+        if int(raw_st.get("version", 1)) < ros.STATE_VERSION:
+            return 200, {
+                "project": str(root), "name": root.name, "domain": raw_st.get("domain"),
+                "current": "intake", "needs_migration": True, "state_version": raw_st.get("version", 1),
+                "platform": platform_name(), "stages": [
+                    {"id": st, "position": pos, "name": ros.STAGE_NAMES[st], "passed": False,
+                     "stale": False, "needs_approval": st in ros.APPROVAL_STAGES, "approved": False}
+                    for pos, st in enumerate(ros.STAGES)
+                ],
+                "items": [{"text": "This project uses an older state version. Run Tools -> Upgrade an older (v1-v3) project (`rosctl migrate`).",
+                           "fix": "rosctl migrate", "check": "migrate"}],
+                "blocked_count": 1, "next_who": "you", "next_step": "fix", "needs_approval": False,
+                "passed_at": {}, "approved_at": {},
+            }
         state = ros.load_state(root)
         stale = self.stale(state, fresh=bool(q.get("fresh")))
         data = {"project": str(root), "domain": state.get("domain"), "current": ros.current_stage(state),
@@ -1332,8 +1355,13 @@ class Studio:
             row = {"path": p, "name": path.name, "exists": is_project(path), "current": str(self.root) == p}
             if row["exists"]:
                 try:
-                    st = self.ros.load_state(path)
-                    row.update({"stage": self.ros.current_stage(st), "passed": len(st.get("passed", {}))})
+                    raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
+                    if int(raw_st.get("version", 1)) < self.ros.STATE_VERSION:
+                        row.update({"stage": "needs_migration", "passed": len(raw_st.get("passed", {})),
+                                    "needs_migration": True})
+                    else:
+                        st = self.ros.load_state(path)
+                        row.update({"stage": self.ros.current_stage(st), "passed": len(st.get("passed", {}))})
                 except (OSError, ValueError, SystemExit):
                     row["exists"] = False
             rows.append(row)
@@ -1484,6 +1512,7 @@ class Studio:
 
     def hermes_learn(self, q, b):
         rh = self.ros.roshermes
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
         lesson = rh.record_lesson(
             guidance=str(b.get("guidance", "")),
             before=str(b.get("before", "")),
@@ -1496,21 +1525,12 @@ class Studio:
             pattern=str(b.get("pattern", "")),
             kind=str(b.get("kind", "lint") or "lint"),
         )
-        proposals = rh.propose_rules(min_repeats=max(1, int(b.get("min_repeats", 2) or 2)))
+        proposals = rh.propose_rules(min_repeats=min_r)
         return 200, {"lesson": lesson, "proposals": proposals}
 
     def hermes_propose(self, q, b):
         min_r = max(1, int(b.get("min_repeats", 2) or 2))
         return 200, {"proposals": self.ros.roshermes.propose_rules(min_repeats=min_r)}
-
-    def hermes_rule_reject(self, q, b):
-        rid = str(b.get("rule_id", "")).strip()
-        return 200, {"rule": self.ros.roshermes.reject_rule(rid, str(b.get("reason", "")))}
-
-    def hermes_rule_pin(self, q, b):
-        root = self.need_root()
-        p = self.ros.roshermes.pin_project_rules(root)
-        return 200, {"pinned": str(p.relative_to(root))}
 
     def human_review_state(self, q, b):
         root = self.need_root()
@@ -1548,8 +1568,7 @@ class Studio:
             ("POST", "/api/hermes/preview"): self.hermes_preview, ("POST", "/api/hermes/save"): self.hermes_save,
             ("POST", "/api/hermes/describe"): self.hermes_describe,
             ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
-            ("POST", "/api/hermes/propose"): self.hermes_propose, ("POST", "/api/hermes/rules/reject"): self.hermes_rule_reject,
-            ("POST", "/api/hermes/rules/pin"): self.hermes_rule_pin,
+            ("POST", "/api/hermes/propose"): self.hermes_propose,
             ("GET", "/api/human-review"): self.human_review_state,
         }
 

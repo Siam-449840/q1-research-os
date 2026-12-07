@@ -130,6 +130,91 @@ class TestWeakBrainRedTeam(ProjectCase):
         self.assertTrue(any("AI-edit marker" in b for b in rep.blockers))
         self.assertTrue(any("I ACCEPT FINAL MANUSCRIPT" in b for b in rep.blockers))
 
+    def test_weak_brain_attempt_10_code_review_hardening_regression_guards(self):
+        # 1) Path traversal in markdown figure target cannot exfiltrate host files into LaTeX out/
+        self.write("manuscript/manuscript.md", "# T\n\n![Leak](/etc/passwd)\n")
+        with self.assertRaisesRegex(ValueError, "absolute figure path"):
+            rosctl.roslatex.export_latex(self.proj, template_id="elsarticle")
+        self.write("manuscript/manuscript.md", "# T\n\n![Leak](../../../../etc/passwd)\n")
+        with self.assertRaisesRegex(ValueError, "outside project root"):
+            rosctl.roslatex.export_latex(self.proj, template_id="elsarticle")
+
+        # 2) .latexmkrc Perl execution file is blocked by EM compliance and compile_latex
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "manuscript.tex").write_text("\\documentclass{article}\n\\begin{document}Hi\\end{document}\n", encoding="utf-8")
+            (d / ".latexmkrc").write_text("system('echo pwned');\n", encoding="utf-8")
+            self.assertFalse(rosctl.roslatex.check_em_compliance(d).ok)
+            code, rep_rc, _ = rosctl.roslatex.compile_latex(d / "manuscript.tex")
+            self.assertEqual(code, 1)
+            self.assertTrue(any(".latexmkrc" in b for b in rep_rc.blockers))
+            # C94 pages/ render subfolder coexists cleanly with C127 in submission/out/
+            (d / ".latexmkrc").unlink()
+            (d / "pages").mkdir()
+            (d / "pages/page-1.png").write_bytes(b"\x89PNG")
+            self.assertTrue(rosctl.roslatex.check_em_compliance(d, allow_render_pages=True).ok)
+            self.assertFalse(rosctl.roslatex.check_em_compliance(d, allow_render_pages=False).ok)
+
+        # 3) --reset-baseline, reject-rule, and pin-rules are refused in AI sessions
+        with mock.patch.dict(os.environ, {"CLAUDECODE": "1"}):
+            c_rb, _ = quiet(rosctl.main, ["human-review", "brief", "--reset-baseline"])
+            c_rj, _ = quiet(rosctl.main, ["hermes", "reject-rule", "--rule-id", "HLR-00000001"])
+            c_pn, _ = quiet(rosctl.main, ["hermes", "pin-rules"])
+        self.assertEqual((c_rb, c_rj, c_pn), (3, 3, 3))
+
+        # 4) AST ReDoS guard blocks (a|aa)+$ and {m,n} nested repeats
+        with self.assertRaisesRegex(ValueError, "backtracking"):
+            rosctl.roshermes.validate_safe_pattern(r"(a|aa)+$")
+        with self.assertRaisesRegex(ValueError, "backtracking"):
+            rosctl.roshermes.validate_safe_pattern(r"(a{1,5})+")
+
+        # 5) polish_docx preserves Pandoc/Word mc:Ignorable & w14 XML namespaces
+        import zipfile
+        with tempfile.TemporaryDirectory() as td:
+            docx = Path(td) / "ns.docx"
+            xml = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+                'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14">'
+                '<w:body><w:p w14:paraId="12345678"><w:r><w:t>Body text.</w:t></w:r></w:p><w:sectPr/></w:body></w:document>'
+            )
+            with zipfile.ZipFile(docx, "w") as zf:
+                zf.writestr("word/document.xml", xml)
+            self.assertTrue(rosctl.roslatex.polish_docx(docx, line_numbers=True))
+            with zipfile.ZipFile(docx, "r") as zf:
+                out_xml = zf.read("word/document.xml").decode("utf-8")
+            self.assertIn("xmlns:w14=", out_xml)
+            self.assertIn("xmlns:mc=", out_xml)
+            self.assertNotIn("ns0:", out_xml)
+
+        # 6) Task-scoped AI figure clarification passes while blanket denial still blocks
+        self.write(
+            "ledgers/AI_USAGE_LOG.csv",
+            "timestamp_utc,stage,tool,model,model_version,purpose,human_verified\n"
+            "2026-12-07T00:00:00Z,manuscript,Claude Code,claude,4.5,language editing,yes\n",
+        )
+        self.write(
+            "manuscript/manuscript.md",
+            "# Paper\n## Declaration of generative AI use\n"
+            "We used Claude Code for language editing; no generative AI was used to generate figures.\n",
+        )
+        self.assertTrue(rosctl.check_ai_log(self.proj).ok)
+
+        # 7) BibTeX entry missing both doi and url, unverified status, and approval_refusal guards
+        self.write("refs/refs.bib", "@article{nodoi2024, title={Missing IDs}, author={Doe, A.}, year={2024}}\n")
+        bib_rep = rosctl.check_bib(self.proj)
+        self.assertFalse(bib_rep.ok)
+        self.assertTrue(any("doi" in b.lower() for b in bib_rep.blockers))
+        self.write("refs/refs.bib", "@article{bad2024, title={Bad}, author={Doe, A.}, year={2024}, doi={10.1000/bad}}\n")
+        self.write(
+            "ledgers/REFERENCE_VERIFICATION.csv",
+            "citekey,status,title_similarity,registered_title,doi\nbad2024,not_found,0.0,,10.1000/bad\n",
+        )
+        self.assertFalse(rosctl.check_bib(self.proj).ok)
+        self.assertIn("interactive", rosctl.approval_refusal({}, [], False))
+        self.assertIn("environment marker", rosctl.approval_refusal({"CLAUDECODE": "1"}, [], True))
+
 
 if __name__ == "__main__":
     unittest.main()

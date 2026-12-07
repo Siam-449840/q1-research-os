@@ -86,13 +86,10 @@ async function refresh() {
     box.replaceChildren(
       el("div", {class: "muted"}, `Lessons: ${hl.lessons.length} · Active rules: ${hl.active_rules.length} (v${hl.rule_set_version})`),
       ...(hl.proposals.length ? hl.proposals.map(p => {
-        const rej = p.status === "pending" ? el("button", {class: "btn"}, "বাতিল (reject)") : null;
-        if (rej) rej.addEventListener("click", async () => { await api("/api/rules/reject", {rule_id: p.id}); refresh(); });
         return el("div", {class: "card", style: "margin-top:8px"},
           el("div", {class: "fix"}, `${p.id} v${p.version} [${p.status}] (${p.kind}/${p.category}, ×${p.repeat_count})`),
           el("div", {}, p.guidance),
-          p.status === "pending" ? el("div", {class: "muted"}, `Accept in terminal: rosctl hermes accept-rule --rule-id ${p.id}`) : null,
-          rej);
+          p.status === "pending" ? el("div", {class: "muted"}, `Accept/Reject in terminal: rosctl hermes accept-rule --rule-id ${p.id}  |  rosctl hermes reject-rule --rule-id ${p.id}`) : null);
       }) : [el("div", {class: "muted", style: "margin-top:6px"}, "এখনও কোনো নিয়মের প্রস্তাব নেই।")])
     );
   } catch (e) { /* learning optional */ }
@@ -107,8 +104,8 @@ document.getElementById("lRecord").addEventListener("click", async () => {
   } catch (e) { msg.textContent = e.message; }
 });
 document.getElementById("lPropose").addEventListener("click", async () => {
-  await api("/api/propose", {min_repeats: 2});
-  refresh();
+  const msg = document.getElementById("lMsg");
+  try { await api("/api/propose", {min_repeats: 2}); refresh(); } catch (e) { msg.textContent = e.message; }
 });
 document.getElementById("preview").addEventListener("click", async () => {
   const body = {command: document.getElementById("command").value, message: document.getElementById("message").value};

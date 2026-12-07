@@ -75,13 +75,15 @@ async function load() {
     const stubBox = el("div");
     const stubBtn = el("button", {class: "small"}, "Draft regression test");
     stubBtn.addEventListener("click", async () => {
-      const s = await api("/api/stub?sig=" + encodeURIComponent(c.signature));
-      const copy = el("button", {class: "small"}, "Copy");
-      copy.addEventListener("click", async () => {
-        try { await navigator.clipboard.writeText(s.stub); msg.textContent = "copied"; }
-        catch (e) { msg.textContent = "select and copy from the box above"; }
-      });
-      stubBox.replaceChildren(el("pre", {}, s.stub), copy);
+      try {
+        const s = await api("/api/stub?sig=" + encodeURIComponent(c.signature));
+        const copy = el("button", {class: "small"}, "Copy");
+        copy.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(s.stub); msg.textContent = "copied"; }
+          catch (e) { msg.textContent = "select and copy from the box above"; }
+        });
+        stubBox.replaceChildren(el("pre", {}, s.stub), copy);
+      } catch (e) { msg.textContent = e.message; }
     });
     list.append(el("div", {class: "card " + (c.status === "open" ? "bad" : c.status === "fixed" ? "ok" : "warn")},
       el("div", {class: "fix"}, `${c.count}×  ${c.codes.join(", ") || "no code"}  ·  ${c.check || "?"}  ·  stage ${c.stage || "?"}`),

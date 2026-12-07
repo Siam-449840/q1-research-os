@@ -1,35 +1,35 @@
 """Q1 Research OS v4.0 — LaTeX-first submission, official templates, Aries EM 2025 compliance & pack builder.
 
 Implements C127 (stdlib only):
-- Format detection from `submission/REQUIREMENTS.csv` & `submission/JOURNAL_PROFILE.md`: if the journal accepts
-  LaTeX, LaTeX is mandatory; if Word-only, uses the upgraded DOCX path.
+- Format detection from `submission/REQUIREMENTS.csv` & `submission/JOURNAL_PROFILE.md` (scoped to manuscript/file-format
+  rows so cover-letter/supplement rows never disable LaTeX-first enforcement).
 - Official publisher template registry (`elsarticle`, `sn-jnl`, `IEEEtran`, `mdpi`, `frontiers`, `plos`, `wiley`,
-  `tandf`) with `submission/TEMPLATE_SOURCE.csv` provenance (URL, version, SHA-256). Hard-refuses invented or
-  unregistered look-alike `.cls`/`.bst` files.
-- Faithful Markdown -> LaTeX converter supporting frontmatter, authors/affiliations, abstract, keywords,
-  highlights, sections, equations, booktabs tables, single-source manifest captions, flat vector figures,
-  filtered cited-only `references.bib`, and required declarations.
-- Aries Editorial Manager (March 2025 LaTeX Guide) compliance validator: flat folder (no subfolders), reserved
-  filenames, single-dot safe filenames, no duplicate stems across extensions, no `.tif` in `\\includegraphics`,
-  no shell-escape packages (`minted`, `\\tikzexternalize`), XeLaTeX/Biber directives, exact 7-step upload order.
-- `latexmk` / `pdflatex` / `xelatex` compiler wrapper (never fakes missing TeX) + strict `.log` verifier
-  (0 errors, 0 undefined citations/refs, overfull `\\hbox` tolerance).
-- Upgraded DOCX XML polish (justified body, centred title/figures, line numbers when required) + full submission
-  pack assembler (`submission/out/pack/`, NEVER submits).
+  `tandf`) with `submission/TEMPLATE_SOURCE.csv` provenance (URL, version, SHA-256), symlink/zip-bomb guards, and
+  hard refusal of invented look-alike `.cls`/`.bst` files.
+- Faithful Markdown -> LaTeX converter (excludes supplements, enforces project-root path containment + image allowlist,
+  escapes `{`/`}`, avoids table-caption double-escaping, filters `references.bib` to cited entries only, flat figures).
+- Aries Editorial Manager (March 2025 LaTeX Guide) compliance validator: flat folder (exempts `pages/` preview folder
+  in `submission/out/` while keeping `submission/out/pack/` strictly flat), blocks `.latexmkrc`/`latexmkrc`, reserved
+  filenames, multi-dot/unsafe names, duplicate basenames, `.tif`, shell-escape/IO primitives, XeLaTeX/Biber directives.
+- Hardened compiler wrapper (`-norc -no-shell-escape`, rejects leading-dash filenames, catches timeout/OSError, never
+  fakes missing TeX) + strict `.log` verifier.
+- Namespace-preserving DOCX XML polish + flat submission pack builder (`submission/out/pack/`, NEVER submits).
 """
 
 from __future__ import annotations
 
 import csv
+import io
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import tarfile
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from rosbase import (
     CITE_RE,
@@ -120,9 +120,13 @@ TEMPLATE_CATALOG: Dict[str, Dict[str, object]] = {
     },
 }
 
+STANDARD_TEX_CLASSES = {"article", "report", "book", "letter", "memoir", "scrartcl", "revtex4-2", "revtex4-1"}
 TEMPLATE_SOURCE_REL = "submission/TEMPLATE_SOURCE.csv"
 TEMPLATE_SOURCE_HEADER = ["publisher", "template_id", "source_url", "version", "file", "sha256", "retrieved_utc"]
 TEX_ASSET_EXTS = {".cls", ".bst", ".sty", ".clo"}
+ALLOWED_FIG_EXTS = {".pdf", ".eps", ".png", ".jpg", ".jpeg", ".svg"}
+MAX_EXTRACT_FILES = 200
+MAX_EXTRACT_BYTES = 20 * 1024 * 1024  # 20 MB total cap against zip/tar bombs
 
 # --------------------------------------------------------------------------- Format detection
 
@@ -134,18 +138,21 @@ LATEX_OK_RE = re.compile(
     r"\b(?:latex|\.tex|elsarticle|sn-jnl|ieeetran|overleaf|tex\s+files?)\b",
     re.I,
 )
+NON_MANUSCRIPT_EL_RE = re.compile(r"\b(?:cover|supplement|appendix|graphical|highlight|title\s*page|checklist)\b", re.I)
 
 
 def detect_submission_format(root: Path) -> Tuple[str, str]:
     """Detect required submission format from REQUIREMENTS.csv and JOURNAL_PROFILE.md.
 
-    Returns ('latex' | 'docx' | 'unspecified', evidence_note).
-    If LaTeX is accepted by the journal, LaTeX is mandatory in Q1 Research OS v4.0.
+    Scopes format checks to manuscript/file-format rows so 'Word only' on a cover-letter or supplement row
+    never disables LaTeX-first enforcement for the main manuscript.
     """
     rows = read_csv(root / "submission/REQUIREMENTS.csv")
     fmt_blobs: List[str] = []
     for r in rows:
         el = (r.get("element") or "").lower()
+        if NON_MANUSCRIPT_EL_RE.search(el):
+            continue
         req = r.get("requirement") or ""
         quote = r.get("quote") or ""
         if any(k in el for k in ("format", "file", "latex", "manuscript", "template")) or LATEX_OK_RE.search(f"{req} {quote}"):
@@ -178,47 +185,65 @@ def _guess_template_id(root: Path) -> str:
 
 # --------------------------------------------------------------------------- Official template installation & provenance
 
+def _write_asset_checked(dst_dir: Path, name: str, data: bytes, seen: set, total_bytes: List[int]) -> Path:
+    if name in seen:
+        raise ValueError(f"duplicate template asset filename '{name}' inside archive")
+    if len(seen) >= MAX_EXTRACT_FILES:
+        raise ValueError(f"template archive exceeds {MAX_EXTRACT_FILES} asset files")
+    if total_bytes[0] + len(data) > MAX_EXTRACT_BYTES:
+        raise ValueError(f"template archive exceeds {MAX_EXTRACT_BYTES // (1024 * 1024)} MB limit")
+    out = dst_dir / name
+    if out.is_symlink():
+        raise ValueError(f"refusing to write through symlink: {out}")
+    out.write_bytes(data)
+    seen.add(name)
+    total_bytes[0] += len(data)
+    return out
+
+
 def _safe_extract_assets(src: Path, dst_dir: Path) -> List[Path]:
-    """Extract official `.cls`/`.bst`/`.sty`/`.clo` files flat into `dst_dir` (blocks ZipSlip/TarSlip)."""
+    """Extract official `.cls`/`.bst`/`.sty`/`.clo` files flat into `dst_dir` (blocks ZipSlip, TarSlip, symlinks, bombs)."""
     dst_dir.mkdir(parents=True, exist_ok=True)
     installed: List[Path] = []
+    seen: set = set()
+    total_bytes = [0]
     if src.is_dir():
         for p in sorted(src.rglob("*")):
-            if p.is_file() and p.suffix.lower() in TEX_ASSET_EXTS:
-                out = dst_dir / p.name
-                shutil.copy2(p, out)
-                installed.append(out)
+            if p.is_symlink() or not p.is_file() or p.suffix.lower() not in TEX_ASSET_EXTS:
+                continue
+            installed.append(_write_asset_checked(dst_dir, p.name, p.read_bytes(), seen, total_bytes))
         return installed
     if zipfile.is_zipfile(src):
         with zipfile.ZipFile(src) as zf:
             for info in zf.infolist():
                 if info.is_dir():
                     continue
+                # Reject symlinks inside zip (Unix mode 0o120000)
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    continue
                 name = Path(info.filename).name
                 if ".." in Path(info.filename).parts or not name or Path(name).suffix.lower() not in TEX_ASSET_EXTS:
                     continue
-                out = dst_dir / name
-                out.write_bytes(zf.read(info))
-                installed.append(out)
+                if info.file_size > MAX_EXTRACT_BYTES:
+                    raise ValueError(f"zip entry '{name}' exceeds size cap")
+                installed.append(_write_asset_checked(dst_dir, name, zf.read(info), seen, total_bytes))
         return installed
     if tarfile.is_tarfile(src):
         with tarfile.open(src) as tf:
             for m in tf.getmembers():
-                if not m.isfile():
+                if not m.isfile() or m.issym() or m.islnk():
                     continue
                 name = Path(m.name).name
                 if ".." in Path(m.name).parts or not name or Path(name).suffix.lower() not in TEX_ASSET_EXTS:
                     continue
+                if m.size > MAX_EXTRACT_BYTES:
+                    raise ValueError(f"tar entry '{name}' exceeds size cap")
                 fh = tf.extractfile(m)
                 if fh is not None:
-                    out = dst_dir / name
-                    out.write_bytes(fh.read())
-                    installed.append(out)
+                    installed.append(_write_asset_checked(dst_dir, name, fh.read(MAX_EXTRACT_BYTES + 1), seen, total_bytes))
         return installed
-    if src.is_file() and src.suffix.lower() in TEX_ASSET_EXTS:
-        out = dst_dir / src.name
-        shutil.copy2(src, out)
-        installed.append(out)
+    if src.is_file() and not src.is_symlink() and src.suffix.lower() in TEX_ASSET_EXTS:
+        installed.append(_write_asset_checked(dst_dir, src.name, src.read_bytes(), seen, total_bytes))
         return installed
     raise ValueError(f"unsupported template source: {src} (provide an official .zip, .tar.gz, folder, or .cls/.bst)")
 
@@ -231,15 +256,16 @@ def install_template(
     version: str = "",
 ) -> List[Dict[str, str]]:
     """Install official template assets into `submission/template/` and log SHA-256 in `TEMPLATE_SOURCE.csv`."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", template_id or ""):
+        raise ValueError(f"invalid template_id {template_id!r}: use letters, digits, _ or - only")
     meta = TEMPLATE_CATALOG.get(template_id)
     if not meta and not source_url:
         raise ValueError(f"unknown template '{template_id}'; choose one of {sorted(TEMPLATE_CATALOG)} or pass --url")
     publisher = str(meta["publisher"]) if meta else template_id
     url = source_url or (str(meta["source_url"]) if meta else "")
-    if not re.match(r"^https?://", url, re.I):
+    if not re.match(r"^https://", url, re.I):
         raise ValueError("official template requires a verifiable https:// source_url")
 
-    # Prefer explicit --from, then local pre-installed cache (`Q1_TEMPLATE_CACHE` or ~/.local/share/q1-research-os/templates/<id>)
     chosen = from_path
     if chosen is None:
         for cand in (
@@ -275,10 +301,16 @@ def install_template(
         }
     target = root / TEMPLATE_SOURCE_REL
     target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=TEMPLATE_SOURCE_HEADER, lineterminator="\n")
-        w.writeheader()
-        w.writerows(sorted(existing.values(), key=lambda r: r["file"]))
+    tmp = target.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=TEMPLATE_SOURCE_HEADER, lineterminator="\n")
+            w.writeheader()
+            w.writerows(sorted(existing.values(), key=lambda r: r["file"]))
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return list(existing.values())
 
 
@@ -298,6 +330,18 @@ def verify_template_source(root: Path) -> Report:
     by_name = {Path(r.get("file", "")).name: r for r in rows if r.get("file")}
 
     if not found_assets:
+        # Also validate \documentclass in submission/out/manuscript.tex if present
+        tex = out_dir / "manuscript.tex"
+        if tex.is_file():
+            dm = re.search(r"\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}", read_text(tex))
+            if dm:
+                cls_name = dm.group(1).strip()
+                known_cls = STANDARD_TEX_CLASSES | {str(m["doc_class"]) for m in TEMPLATE_CATALOG.values()}
+                if cls_name not in known_cls:
+                    rep.block(
+                        f"submission/out/manuscript.tex uses unregistered class '{cls_name}'; "
+                        f"install an official publisher template via `rosctl template fetch` [C127]"
+                    )
         return rep
     if not rows:
         rep.block(
@@ -342,20 +386,30 @@ FORBIDDEN_TEX_PKGS: List[Tuple[str, re.Pattern]] = [
     ("minted (requires -shell-escape)", re.compile(r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\bminted\b[^}]*\}")),
     ("\\tikzexternalize (requires -shell-escape)", re.compile(r"\\tikzexternalize\b")),
     ("\\write18 (shell execution)", re.compile(r"\\write18\b")),
+    ("\\ShellEscape (shell execution)", re.compile(r"\\ShellEscape\b")),
+    ("\\input| piped shell command", re.compile(r"\\input\s*[\"']?\|")),
+    ("\\openin/\\openout host file I/O", re.compile(r"\\(?:immediate\s*)?(?:openin|openout)\b")),
 ]
 EM_SKIP_NAMES = {"UPLOAD_ORDER.txt", "HUMAN_SUBMISSION_PLAYBOOK.md", "_export.md"}
+LATEXMKRC_NAMES = {".latexmkrc", "latexmkrc"}
 
 
-def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False) -> Report:
+def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_render_pages: bool = True) -> Report:
     """Validate Aries Editorial Manager (March 2025 LaTeX Guide) compliance for a LaTeX submission directory. [C127]"""
     rep = Report("Aries Editorial Manager LaTeX compliance")
     if not folder.is_dir():
         rep.block(f"{folder} does not exist [C127]")
         return rep
 
-    # 1) Flat directory: no subfolders with submission assets
+    # 0) Block .latexmkrc / latexmkrc Perl execution configs in submission directory
+    for rc in LATEXMKRC_NAMES:
+        if (folder / rc).exists():
+            rep.block(f"'{rc}' found in LaTeX directory: arbitrary Perl execution via latexmkrc is forbidden [C127]")
+
+    # 1) Flat directory: no subfolders with submission assets (allow `pages/` render previews in submission/out/, never in pack/)
+    exempt_dirs = {"pack", "__pycache__"} | ({"pages"} if allow_render_pages else set())
     for sub in sorted(folder.iterdir()):
-        if sub.is_dir() and sub.name not in {"pack", "__pycache__"}:
+        if sub.is_dir() and sub.name not in exempt_dirs:
             assets = [p for p in sub.rglob("*") if p.is_file()]
             if assets:
                 rep.block(
@@ -368,22 +422,18 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False) -> Report
     for p in files:
         name = p.name
         stem = p.stem.lower()
-        # 2) Reserved Windows/EM names (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
         if stem in EM_RESERVED_STEMS:
             rep.block(f"'{name}': reserved filename rejected by Aries Editorial Manager [C127]")
-        # 3) Single dot & no spaces/special characters
         if name.count(".") > 1 or not EM_SAFE_NAME_RE.match(name):
             rep.block(
                 f"'{name}': violates Aries EM filename rule (use letters/digits/_/- and at most one dot; "
                 f"no spaces or multiple dots like fig.1.eps) [C127]"
             )
-        # Skip LaTeX auxiliary build outputs when checking basename collisions
         if p.suffix.lower() not in {".aux", ".log", ".out", ".bbl", ".blg", ".fls", ".fdb_latexmk", ".toc", ".synctex"}:
             if not strict_no_pdf_dup and p.suffix.lower() == ".pdf" and (folder / f"{p.stem}.tex").is_file():
                 continue
             stems.setdefault(stem, []).append(name)
 
-    # 4) No two submission files sharing the same basename with different extensions
     for stem, names in sorted(stems.items()):
         if len(names) > 1:
             rep.block(
@@ -391,9 +441,14 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False) -> Report
                 f"a basename with differing extensions [C127]"
             )
 
-    # 5) Inspect every .tex file for subfolder paths, .tif graphics, shell-escape, and XeLaTeX/Biber directives
-    for tex in [p for p in files if p.suffix.lower() == ".tex"]:
+    # Scan .tex, .cls, .sty for dangerous shell-escape/IO primitives and EM graphic/directive rules
+    for tex in [p for p in files if p.suffix.lower() in {".tex", ".cls", ".sty"}]:
         txt = read_text(tex)
+        for label, rx in FORBIDDEN_TEX_PKGS:
+            if rx.search(txt):
+                rep.block(f"{tex.name}: uses {label}, which is blocked on Aries Editorial Manager [C127]")
+        if tex.suffix.lower() != ".tex":
+            continue
         first_lines = "\n".join(txt.splitlines()[:3])
         for m in INCLUDEGRAPHICS_RE.finditer(txt):
             gpath = m.group(1).strip()
@@ -406,9 +461,6 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False) -> Report
                     f"{tex.name}: \\includegraphics{{{gpath}}} references a .tif/.tiff file; Aries EM cannot include "
                     f".tif in \\includegraphics (convert to PDF/EPS/PNG) [C127]"
                 )
-        for label, rx in FORBIDDEN_TEX_PKGS:
-            if rx.search(txt):
-                rep.block(f"{tex.name}: uses {label}, which is blocked on Aries Editorial Manager [C127]")
         if re.search(r"\\usepackage(?:\[[^\]]*\])?\{[^}]*\b(?:fontspec|xeCJK)\b", txt):
             if not re.search(r"^\s*%\s*!TEX\s+TS-program\s*=\s*xelatex\b", first_lines, re.I | re.M):
                 rep.block(
@@ -432,7 +484,7 @@ def write_em_upload_order(folder: Path) -> Path:
         ("4. Bibliography (.bib / .bbl)", [f for f in files if Path(f).suffix.lower() in {".bib", ".bbl"}]),
         ("5. Official Style / Class Files (.cls / .bst / .sty / .clo)", [f for f in files if Path(f).suffix.lower() in TEX_ASSET_EXTS]),
         ("6. Nomenclature Files (.ilg / .nls / .nlo)", [f for f in files if Path(f).suffix.lower() in {".ilg", ".nls", ".nlo"}]),
-        ("7. Figures (flat filenames, PDF/EPS/PNG)", [f for f in files if Path(f).suffix.lower() in {".pdf", ".eps", ".png", ".jpg", ".jpeg", ".svg"} and not f.startswith("manuscript")]),
+        ("7. Figures (flat filenames, PDF/EPS/PNG)", [f for f in files if Path(f).suffix.lower() in ALLOWED_FIG_EXTS and not f.startswith("manuscript")]),
     ]
     lines = [
         "Aries Editorial Manager / Production Manager Upload Order (March 2025 Guide)",
@@ -452,7 +504,7 @@ def write_em_upload_order(folder: Path) -> Path:
 # --------------------------------------------------------------------------- Markdown -> LaTeX converter
 
 def _tex_escape(text: str) -> str:
-    """Escape LaTeX special chars outside inline math `$...$`."""
+    """Escape LaTeX special chars (including braces `{`/`}`) outside inline math `$...$`."""
     parts = re.split(r"(\$[^$\n]+\$)", text)
     out: List[str] = []
     for idx, part in enumerate(parts):
@@ -460,21 +512,22 @@ def _tex_escape(text: str) -> str:
             out.append(part)
             continue
         s = part.replace("\\", r"\textbackslash{}")
-        for ch, rep in (("&", r"\&"), ("%", r"\%"), ("#", r"\#"), ("_", r"\_"), ("^", r"\^{}"), ("~", r"\textasciitilde{}")):
+        for ch, rep in (
+            ("{", r"\{"), ("}", r"\}"), ("&", r"\&"), ("%", r"\%"),
+            ("#", r"\#"), ("_", r"\_"), ("^", r"\^{}"), ("~", r"\textasciitilde{}"),
+        ):
             s = s.replace(ch, rep)
         out.append(s)
     return "".join(out)
 
 
 def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
-    # Convert pandoc citations [@k1; @k2] or @k1 -> \cite{k1,k2}
     def repl_bracket(m: re.Match) -> str:
         keys = CITE_RE.findall(m.group(1))
         return f"\\{cite_cmd}{{{','.join(keys)}}}" if keys else m.group(0)
 
     s = re.sub(r"\[([^\]]*@[A-Za-z][^\]]*)\]", repl_bracket, text)
     s = re.sub(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)", rf"\\{cite_cmd}{{\1}}", s)
-    # Bold / italic before escaping (protecting LaTeX commands via tokens)
     tokens: List[str] = []
 
     def stash(cmd: str) -> str:
@@ -492,10 +545,7 @@ def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
 
 
 def _safe_flat_fig_name(src: Path, used: set) -> str:
-    """Create a flat, single-dot Aries-EM-safe filename without basename collisions."""
     ext = src.suffix.lower()
-    if ext in {".tif", ".tiff"}:
-        ext = ".png"
     stem = re.sub(r"[^A-Za-z0-9_-]+", "_", src.stem).strip("_") or "figure"
     cand = stem
     n = 2
@@ -506,8 +556,26 @@ def _safe_flat_fig_name(src: Path, used: set) -> str:
     return f"{cand}{ext}"
 
 
+def _resolve_project_figure(root: Path, raw_target: str) -> Path:
+    """Resolve a markdown figure path strictly inside `root` with an image extension allowlist."""
+    root_res = root.resolve()
+    cand_rel = Path(raw_target.strip())
+    if cand_rel.is_absolute():
+        raise ValueError(f"refusing absolute figure path '{raw_target}' in manuscript (must be inside project)")
+    src = (root / cand_rel).resolve() if (root / cand_rel).is_file() else (root / "manuscript" / cand_rel).resolve()
+    if not src.is_relative_to(root_res):
+        raise ValueError(f"refusing figure path outside project root: '{raw_target}'")
+    if src.suffix.lower() in {".tif", ".tiff"}:
+        raise ValueError(
+            f"figure '{raw_target}' is .tif/.tiff; Aries Editorial Manager forbids .tif in \\includegraphics "
+            "(convert to PDF, EPS, or PNG first)"
+        )
+    if src.suffix.lower() not in ALLOWED_FIG_EXTS:
+        raise ValueError(f"unsupported figure file type '{src.suffix}' for '{raw_target}' (allowed: {sorted(ALLOWED_FIG_EXTS)})")
+    return src
+
+
 def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
-    """Write a clean `references.bib` containing ONLY entries cited in the manuscript."""
     bib_path = root / "refs/refs.bib"
     raw = read_text(bib_path)
     entries = parse_bib(bib_path)
@@ -520,7 +588,7 @@ def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
     return len(kept)
 
 
-def _render_md_table(block: List[str], caption: str, cite_cmd: str) -> List[str]:
+def _render_md_table(block: List[str], raw_caption: str, cite_cmd: str) -> List[str]:
     rows = [[c.strip() for c in ln.strip().strip("|").split("|")] for ln in block if ln.strip().startswith("|")]
     data_rows = [r for r in rows if not all(re.fullmatch(r"[:\- ]+", c or "-") for c in r)]
     if not data_rows:
@@ -528,8 +596,9 @@ def _render_md_table(block: List[str], caption: str, cite_cmd: str) -> List[str]
     ncols = max(len(r) for r in data_rows)
     col_spec = "l" + "r" * (ncols - 1) if ncols > 1 else "l"
     out = [r"\begin{table}[htbp]", r"\centering"]
-    if caption:
-        out.append(r"\caption{" + _convert_inline(caption, cite_cmd) + "}")
+    if raw_caption:
+        cleaned_cap = re.sub(r"^\s*(?:\*{0,2})?(?:Table\s+\d+[a-z]?|Table)\s*[.:—–-]\s*(?:\*{0,2})?\s*", "", raw_caption, flags=re.I)
+        out.append(r"\caption{" + _convert_inline(cleaned_cap or raw_caption, cite_cmd) + "}")
     out.append(rf"\begin{{tabular}}{{{col_spec}}}")
     out.append(r"\toprule")
     hdr = data_rows[0] + [""] * (ncols - len(data_rows[0]))
@@ -542,43 +611,45 @@ def _render_md_table(block: List[str], caption: str, cite_cmd: str) -> List[str]
     return out
 
 
+TABLE_CAP_RAW_RE = re.compile(r"^\s*(?:\*{0,2})(?:Table\s+\d+[a-z]?|Table)(?:\*{0,2})\s*[.:—–-]", re.I)
+
+
 def export_latex(
     root: Path,
     template_id: str = "",
     out_dir: Optional[Path] = None,
+    exclude_files: Optional[Iterable[Path]] = None,
+    draft: bool = False,
 ) -> Dict[str, object]:
-    """Faithfully convert checked Markdown manuscript + ledgers into Aries-EM-compliant official-template LaTeX."""
+    """Faithfully convert checked main Markdown manuscript + ledgers into Aries-EM-compliant official-template LaTeX."""
     tid = template_id or _guess_template_id(root)
     meta = TEMPLATE_CATALOG.get(tid, TEMPLATE_CATALOG["elsarticle"])
     out = out_dir or (root / "submission/out")
     out.mkdir(parents=True, exist_ok=True)
 
-    # Copy any registered official template assets flat into out_dir
     tpl_dir = root / "submission/template"
     copied_tpl: List[str] = []
     if tpl_dir.is_dir():
         for p in sorted(tpl_dir.iterdir()):
-            if p.is_file() and p.suffix.lower() in TEX_ASSET_EXTS:
+            if p.is_file() and not p.is_symlink() and p.suffix.lower() in TEX_ASSET_EXTS:
                 shutil.copy2(p, out / p.name)
                 copied_tpl.append(p.name)
 
-    files = manuscript_files(root)
+    excl = {p.resolve() for p in (exclude_files or ())}
+    files = [p for p in manuscript_files(root) if p.resolve() not in excl] or manuscript_files(root)
     if not files:
         raise ValueError("no manuscript/*.md files found to export")
     raw_md = "\n\n".join(read_text(p) for p in files)
     clean_md = rosjournal.export_markdown(raw_md, keep_sources=False)
     cited_keys = set(CITE_RE.findall(strip_code(body_without_references(clean_md))))
 
-    # Filter refs.bib to cited entries only
     bib_count = _filter_cited_bib(root, cited_keys, out / "references.bib")
 
-    # Manifest single-source captions map
     manifest_caps = {
         Path(r.get("figure_file", "")).name: (r.get("caption") or "").strip()
         for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")
     }
 
-    # Parse title, authors, abstract, highlights
     title_page = read_text(root / "submission/TITLE_PAGE.md")
     tm = re.search(r"^#\s+(.+)$", title_page or clean_md, re.M)
     title = tm.group(1).strip() if tm else "Untitled Manuscript"
@@ -594,7 +665,6 @@ def export_latex(
     cite_cmd = "citep" if tid == "elsarticle" and "harv" in bib_style else "cite"
     use_frontmatter = bool(meta.get("frontmatter"))
 
-    # Use journal class if installed in submission/template/ or TeX Live; keep official class name in \documentclass
     opts_str = f"[{class_opts}]" if class_opts else ""
     lines: List[str] = [
         f"\\documentclass{opts_str}{{{doc_class}}}",
@@ -606,6 +676,8 @@ def export_latex(
         "",
         r"\begin{document}",
     ]
+    if draft:
+        lines.append(r"% DRAFT EXPORT - NOT FOR JOURNAL SUBMISSION")
     if use_frontmatter:
         lines += [
             r"\begin{frontmatter}",
@@ -621,13 +693,13 @@ def export_latex(
             r"\maketitle",
         ]
 
-    # Parse Markdown body sections, abstract, figures, tables, equations, lists
     md_lines = clean_md.splitlines()
-    used_stems = {"manuscript", "references"}
+    used_stems = {"manuscript", "manuscript_draft", "references"}
     copied_figs: List[str] = []
     in_abstract = False
     abstract_buf: List[str] = []
     body_lines: List[str] = []
+    pending_tbl_cap: Optional[str] = None
     in_math = False
     in_list = False
     i = 0
@@ -647,6 +719,11 @@ def export_latex(
             i += 1
             continue
 
+        # Flush pending raw table caption if next non-blank line is not a markdown table
+        if pending_tbl_cap is not None and stripped and not stripped.startswith("|"):
+            body_lines.append(_convert_inline(pending_tbl_cap, cite_cmd))
+            pending_tbl_cap = None
+
         hm = re.match(r"^(#{2,4})\s+(.+)$", stripped)
         if hm:
             if in_list:
@@ -654,7 +731,7 @@ def export_latex(
                 in_list = False
             lvl, heading = len(hm.group(1)), hm.group(2).strip()
             if re.match(r"^(?:\d+\.?\s*)?references?\b", heading, re.I):
-                break  # Bibliography rendered via \bibliography{references}
+                break
             if lvl == 2 and re.match(r"^abstract\b", heading, re.I):
                 in_abstract = True
                 i += 1
@@ -671,23 +748,21 @@ def export_latex(
             i += 1
             continue
 
-        # Markdown figure embed ![caption](path)
         fm = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$", stripped)
         if fm:
             if in_list:
                 body_lines.append(r"\end{itemize}")
                 in_list = False
             alt_cap, raw_target = fm.group(1).strip(), fm.group(2).strip()
-            src = (root / "manuscript" / raw_target).resolve() if not (root / raw_target).is_file() else (root / raw_target).resolve()
-            # Prefer vector sibling PDF/EPS over PNG if present
+            src = _resolve_project_figure(root, raw_target)
             if src.suffix.lower() in {".png", ".svg"}:
                 for pref in (".pdf", ".eps"):
                     cand = src.with_suffix(pref)
-                    if cand.is_file():
+                    if cand.is_file() and cand.is_relative_to(root.resolve()):
                         src = cand
                         break
             flat_name = _safe_flat_fig_name(src, used_stems)
-            if src.is_file() and src.suffix.lower() not in {".tif", ".tiff"}:
+            if src.is_file():
                 shutil.copy2(src, out / flat_name)
                 copied_figs.append(flat_name)
             cap = manifest_caps.get(Path(raw_target).name) or manifest_caps.get(src.name) or alt_cap
@@ -704,7 +779,12 @@ def export_latex(
             i += 1
             continue
 
-        # Markdown table block
+        # Capture raw table caption (before optional blank line + markdown table) without double-escaping
+        if TABLE_CAP_RAW_RE.match(stripped):
+            pending_tbl_cap = stripped
+            i += 1
+            continue
+
         if stripped.startswith("|") and i + 1 < len(md_lines) and re.match(r"^\s*\|[\s:|-]+\|\s*$", md_lines[i + 1]):
             if in_list:
                 body_lines.append(r"\end{itemize}")
@@ -713,13 +793,10 @@ def export_latex(
             while i < len(md_lines) and md_lines[i].strip().startswith("|"):
                 tbl_block.append(md_lines[i])
                 i += 1
-            tbl_cap = ""
-            if body_lines and re.match(r"^\s*(?:\\textbf\{)?Table\s+\d+", body_lines[-1], re.I):
-                tbl_cap = body_lines.pop()
-            body_lines.extend(_render_md_table(tbl_block, tbl_cap, cite_cmd))
+            body_lines.extend(_render_md_table(tbl_block, pending_tbl_cap or "", cite_cmd))
+            pending_tbl_cap = None
             continue
 
-        # Bullet list
         bm = re.match(r"^[-*]\s+(.+)$", stripped)
         if bm:
             if not in_list:
@@ -735,6 +812,8 @@ def export_latex(
         body_lines.append(_convert_inline(ln, cite_cmd) if stripped else "")
         i += 1
 
+    if pending_tbl_cap is not None:
+        body_lines.append(_convert_inline(pending_tbl_cap, cite_cmd))
     if in_list:
         body_lines.append(r"\end{itemize}")
 
@@ -750,16 +829,17 @@ def export_latex(
         lines += [rf"\bibliographystyle{{{bib_style}}}", r"\bibliography{references}", ""]
     lines.append(r"\end{document}")
 
-    tex_path = out / "manuscript.tex"
+    tex_name = "manuscript_DRAFT.tex" if draft else "manuscript.tex"
+    tex_path = out / tex_name
     tex_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     order_path = write_em_upload_order(out)
     return {
-        "tex": str(tex_path.relative_to(root)),
+        "tex": tex_path.relative_to(root).as_posix(),
         "template_id": tid,
         "bib_entries": bib_count,
         "figures": copied_figs,
         "template_files": copied_tpl,
-        "upload_order": str(order_path.relative_to(root)),
+        "upload_order": order_path.relative_to(root).as_posix(),
     }
 
 
@@ -792,11 +872,16 @@ def parse_latex_log(log_text: str, overfull_tol_pt: float = 10.0) -> Report:
 
 
 def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, Report, str]:
-    """Compile `manuscript.tex` with `latexmk` or `pdflatex`/`xelatex` (never -shell-escape; never fakes TeX)."""
-    if not tex_path.is_file():
+    """Compile `manuscript.tex` safely (`-norc -no-shell-escape`, never fakes missing TeX)."""
+    if not tex_path.is_file() or tex_path.name.startswith("-"):
         rep = Report("LaTeX compile")
-        rep.block(f"{tex_path} does not exist [C127]")
-        return 1, rep, "missing tex file"
+        rep.block(f"invalid or missing TeX file: {tex_path} [C127]")
+        return 1, rep, "invalid tex file"
+    for rc in LATEXMKRC_NAMES:
+        if (tex_path.parent / rc).exists():
+            rep = Report("LaTeX compile")
+            rep.block(f"refusing to compile: '{rc}' present in {tex_path.parent} [C127]")
+            return 1, rep, "latexmkrc refused"
     first = "\n".join(read_text(tex_path).splitlines()[:2])
     want_xe = bool(re.search(r"TS-program\s*=\s*xelatex", first, re.I))
     latexmk = shutil.which("latexmk")
@@ -810,11 +895,18 @@ def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, R
         return 2, rep, "TeX toolchain not installed"
 
     cmd = (
-        [latexmk, "-xelatex" if want_xe else "-pdf", "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
+        [latexmk, "-norc", "-no-shell-escape", "-xelatex" if want_xe else "-pdf",
+         "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
         if latexmk
-        else [engine, "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
+        else [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
     )
-    proc = subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, timeout=180)
+    try:
+        proc = subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, timeout=180)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        rep = Report("LaTeX compile")
+        rep.block(f"LaTeX compiler failed or timed out: {exc} [C127]")
+        return 1, rep, str(exc)
+
     log_path = tex_path.with_suffix(".log")
     log_text = read_text(log_path) if log_path.is_file() else (proc.stdout + "\n" + proc.stderr)
     rep = parse_latex_log(log_text, overfull_tol_pt=overfull_tol_pt)
@@ -828,49 +920,63 @@ def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, R
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
+def _register_xml_namespaces(xml_bytes: bytes) -> None:
+    """Register every xmlns:* prefix declared in the XML so ET.tostring preserves Pandoc/Word namespaces."""
+    ET.register_namespace("w", W_NS)
+    try:
+        for _ev, (prefix, uri) in ET.iterparse(io.BytesIO(xml_bytes), events=("start-ns",)):
+            if prefix:
+                ET.register_namespace(prefix, uri)
+    except ET.ParseError:
+        pass
+
+
 def polish_docx(docx_path: Path, line_numbers: bool = False) -> bool:
-    """Apply publication polish to Pandoc DOCX (justified body, centred title/figures, optional line numbers)."""
+    """Apply namespace-preserving publication polish to Pandoc DOCX (justified body, centred title/figures, line numbers)."""
     if not docx_path.is_file() or not zipfile.is_zipfile(docx_path):
         return False
-    ET.register_namespace("w", W_NS)
     w = f"{{{W_NS}}}"
-    tmp = docx_path.with_suffix(".polished.docx")
-    with zipfile.ZipFile(docx_path, "r") as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
-        for item in zin.infolist():
-            data = zin.read(item.filename)
-            if item.filename == "word/document.xml":
-                try:
-                    root_xml = ET.fromstring(data)
-                    body = root_xml.find(f"{w}body")
-                    if body is not None:
-                        for p in body.findall(f"{w}p"):
-                            ppr = p.find(f"{w}pPr")
-                            if ppr is None:
-                                ppr = ET.Element(f"{w}pPr")
-                                p.insert(0, ppr)
-                            style_el = ppr.find(f"{w}pStyle")
-                            style_val = (style_el.get(f"{w}val") or "") if style_el is not None else ""
-                            has_drawing = p.find(f".//{w}drawing") is not None
-                            jc = ppr.find(f"{w}jc")
-                            if jc is None:
-                                jc = ET.SubElement(ppr, f"{w}jc")
-                            if has_drawing or style_val.lower() in {"title", "subtitle"}:
-                                jc.set(f"{w}val", "center")
-                            elif not style_val.lower().startswith("heading"):
-                                jc.set(f"{w}val", "both")
-                        if line_numbers:
-                            sect = body.find(f"{w}sectPr")
-                            if sect is None:
-                                sect = ET.SubElement(body, f"{w}sectPr")
-                            if sect.find(f"{w}lnNumType") is None:
-                                ln_el = ET.SubElement(sect, f"{w}lnNumType")
-                                ln_el.set(f"{w}countBy", "1")
-                                ln_el.set(f"{w}restart", "continuous")
-                    data = ET.tostring(root_xml, encoding="utf-8", xml_declaration=True)
-                except ET.ParseError:
-                    pass
-            zout.writestr(item, data)
-    os.replace(tmp, docx_path)
+    tmp = docx_path.with_name(f".{docx_path.stem}.{secrets.token_hex(4)}.tmp")
+    try:
+        with zipfile.ZipFile(docx_path, "r") as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == "word/document.xml":
+                    _register_xml_namespaces(data)
+                    try:
+                        root_xml = ET.fromstring(data)
+                        body = root_xml.find(f"{w}body")
+                        if body is not None:
+                            for p in body.findall(f"{w}p"):
+                                ppr = p.find(f"{w}pPr")
+                                if ppr is None:
+                                    ppr = ET.Element(f"{w}pPr")
+                                    p.insert(0, ppr)
+                                style_el = ppr.find(f"{w}pStyle")
+                                style_val = (style_el.get(f"{w}val") or "") if style_el is not None else ""
+                                has_drawing = p.find(f".//{w}drawing") is not None
+                                jc = ppr.find(f"{w}jc")
+                                if jc is None:
+                                    jc = ET.SubElement(ppr, f"{w}jc")
+                                if has_drawing or style_val.lower() in {"title", "subtitle"}:
+                                    jc.set(f"{w}val", "center")
+                                elif not style_val.lower().startswith("heading"):
+                                    jc.set(f"{w}val", "both")
+                            if line_numbers:
+                                sect = body.find(f"{w}sectPr")
+                                if sect is None:
+                                    sect = ET.SubElement(body, f"{w}sectPr")
+                                if sect.find(f"{w}lnNumType") is None:
+                                    ln_el = ET.SubElement(sect, f"{w}lnNumType")
+                                    ln_el.set(f"{w}countBy", "1")
+                                    ln_el.set(f"{w}restart", "continuous")
+                        data = ET.tostring(root_xml, encoding="utf-8", xml_declaration=True)
+                    except ET.ParseError:
+                        pass
+                zout.writestr(item, data)
+        os.replace(tmp, docx_path)
+    finally:
+        tmp.unlink(missing_ok=True)
     return True
 
 
@@ -881,8 +987,11 @@ def journal_wants_line_numbers(root: Path) -> bool:
 
 # --------------------------------------------------------------------------- Full submission pack & gate C127
 
+PACK_SKIP_EXTS = {".aux", ".log", ".fls", ".fdb_latexmk", ".out", ".blg", ".toc", ".synctex", ".gz", ".tmp"}
+
+
 def build_submission_pack(root: Path) -> Dict[str, object]:
-    """Assemble flat submission pack under `submission/out/pack/` (NEVER submits)."""
+    """Assemble strictly flat submission pack under `submission/out/pack/` (NEVER submits)."""
     fmt, note = detect_submission_format(root)
     out = root / "submission/out"
     pack = out / "pack"
@@ -893,7 +1002,8 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
     included: List[str] = []
     if fmt == "latex" and (out / "manuscript.tex").is_file():
         for p in sorted(out.iterdir()):
-            if p.is_file() and p.name not in EM_SKIP_NAMES and p.suffix.lower() not in {".aux", ".log", ".fls", ".fdb_latexmk", ".out"}:
+            if (p.is_file() and not p.name.startswith(".") and p.name not in EM_SKIP_NAMES
+                    and p.suffix.lower() not in PACK_SKIP_EXTS and "_DRAFT" not in p.name):
                 shutil.copy2(p, pack / p.name)
                 included.append(p.name)
     elif (out / "manuscript.docx").is_file():
@@ -928,7 +1038,7 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
         encoding="utf-8",
     )
     included += ["UPLOAD_ORDER.txt", "HUMAN_SUBMISSION_PLAYBOOK.md"]
-    return {"format": fmt, "note": note, "pack_dir": str(pack.relative_to(root)), "files": included}
+    return {"format": fmt, "note": note, "pack_dir": pack.relative_to(root).as_posix(), "files": included}
 
 
 def check_latex_submission(root: Path) -> Report:
@@ -948,8 +1058,12 @@ def check_latex_submission(root: Path) -> Report:
         )
         return rep
 
-    rep.extend(check_em_compliance(out))
+    rep.extend(check_em_compliance(out, allow_render_pages=True))
     log = out / "manuscript.log"
     if log.is_file():
+        if log.stat().st_mtime < tex.stat().st_mtime:
+            rep.warn("submission/out/manuscript.log is older than manuscript.tex: re-run `rosctl export-latex --compile`")
         rep.extend(parse_latex_log(read_text(log)))
+    else:
+        rep.warn("submission/out/manuscript.log not found: compile with `rosctl export-latex --compile` before submitting")
     return rep

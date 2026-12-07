@@ -3,19 +3,17 @@
 Separates two distinct capabilities cleanly:
 1. Friction outbox (`rosapps.py`): remains strictly opt-in and off by default for sharing bug reports.
 2. Local learning (`roshermes.py`): always-on, stored ONLY on the researcher's own machine under
-   `~/.local/share/q1-research-os/lessons/` (or `$XDG_DATA_HOME/q1-research-os/lessons/`).
+   `~/.local/share/q1-research-os/lessons/` (or `$XDG_DATA_HOME/q1-research-os/lessons/`, mode `0o700`/`0o600`).
    Never sends anything over the network.
 
-Core invariants:
-- Every captured lesson is scrubbed via `rosapps.scrub()` + `rosapps.residual_risks()`, plus path/email/key
-  stripping. If any sensitive pattern remains, saving is HARD-REFUSED.
-- Repeated lessons (`>= min_repeats`, default 2) cluster into versioned rule proposals
-  (`lint` | `gate` | `playbook` | `template`) scoped by context (`stage`, `discipline`, `journal`).
-- Accepting or rolling back a rule is human-only; accepted rules are versioned with a full changelog.
-- Mid-study stability: projects pin their active rule set in `.ros/hermes_rules_pin.json` so accepting a
-  global rule later never mutates an in-progress study unless the researcher explicitly updates the pin.
-- Accepted rules are injected into Studio brain prompts (`applicable_lessons_prompt`) and enforced by
-  `check_hermes_rules` [C125].
+Hardened invariants:
+- Never persists raw unquoted manuscript/title-page prose into global lessons: diffs store structural stats only.
+- Scans all text inputs (`guidance`, `pattern`, `before`, `after`, `journal`) for credentials, secret assignments,
+  and high-entropy tokens; hard-refuses if any remain.
+- AST-based ReDoS guard via stdlib `re._parser` rejects nested repeats, overlapping quantified alternations, and
+  multi-wildcard backtracking patterns; re-validated before compiling even from project pins.
+- Pinned project rules are scanned for prompt injection (`rosqa.scan_injection`) before Studio prompt injection.
+- Corrupt `rules.json` or `.ros/hermes_rules_pin.json` fails CLOSED (never silently passes).
 """
 
 from __future__ import annotations
@@ -27,9 +25,15 @@ import os
 import re
 import secrets
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Dict, List, Mapping, Optional, Tuple
+
+try:
+    import re._parser as _re_parser  # Python 3.11+
+except ImportError:  # pragma: no cover
+    import sre_parse as _re_parser  # type: ignore
 
 import rosapps
+import rosqa
 from rosbase import Report, load_state, read_text, strip_code
 from roschecks import manuscript_files
 
@@ -54,14 +58,26 @@ UNIX_ABS_RE = re.compile(r"/(?:Users|home|var|tmp|opt|etc|Volumes)/[^\s'\"]+")
 NUM_SEQ_RE = re.compile(r"\b\d+(?:\.\d+)?\b")
 SAFE_REGEX_MAX_LEN = 240
 NESTED_QUANT_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*?]")
+CREDENTIAL_RISK_KINDS = {"PRIVATE_KEY", "API_KEY", "URL_CREDENTIALS", "BEARER", "SECRET_ASSIGNMENT"}
 
 
-def _atomic_write_json(path: Path, data: object) -> None:
+def _chmod_safe(path: Path, mode: int) -> None:
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+
+
+def _atomic_write_json(path: Path, data: object, private: bool = True) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    if private:
+        _chmod_safe(path.parent, 0o700)
     text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
+        if private:
+            _chmod_safe(tmp, 0o600)
         os.replace(tmp, path)
     except Exception:
         tmp.unlink(missing_ok=True)
@@ -70,8 +86,10 @@ def _atomic_write_json(path: Path, data: object) -> None:
 
 def _append_jsonl(path: Path, entry: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
+    _chmod_safe(path.parent, 0o700)
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(dict(entry), ensure_ascii=False, sort_keys=True) + "\n")
+    _chmod_safe(path, 0o600)
 
 
 def lessons_dir(env: Optional[Mapping[str, str]] = None) -> Path:
@@ -87,7 +105,6 @@ def scrub_lesson_text(text: str, keep_regex: bool = False) -> str:
     if not raw:
         return ""
     if keep_regex:
-        # Preserve regex syntax while scrubbing obvious PII/secret patterns
         out = raw
         for name, rx in rosapps.SCRUB_RULES:
             if name == "QUOTED_TEXT":
@@ -100,8 +117,37 @@ def scrub_lesson_text(text: str, keep_regex: bool = False) -> str:
     return rosapps.scrub(cleaned)[:1200]
 
 
+def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
+    """Inspect parsed regex AST for nested repeats or quantified alternations (ReDoS risk)."""
+    wildcard_repeats = 0
+    for op, av in nodes:
+        op_name = str(op)
+        if op_name in {"MAX_REPEAT", "MIN_REPEAT"}:
+            min_r, max_r, sub = av
+            is_unbounded = (max_r == _re_parser.MAXREPEAT) or (max_r > 1 and max_r - min_r > 0)
+            if inside_repeat and is_unbounded:
+                return True
+            # Detect `.*` / `.+` repeated multiple times in one sequence
+            if is_unbounded and len(sub) == 1 and str(sub[0][0]) == "ANY":
+                wildcard_repeats += 1
+                if wildcard_repeats >= 2:
+                    return True
+            if _ast_has_redos(sub, inside_repeat=inside_repeat or is_unbounded):
+                return True
+        elif op_name == "SUBPATTERN":
+            if _ast_has_redos(av[3], inside_repeat=inside_repeat):
+                return True
+        elif op_name == "BRANCH":
+            branches = av[1]
+            if inside_repeat and len(branches) >= 2:
+                return True
+            if any(_ast_has_redos(b, inside_repeat=inside_repeat) for b in branches):
+                return True
+    return False
+
+
 def validate_safe_pattern(pattern: str) -> str:
-    """Validate an optional lint/gate regex: rejects invalid regex, oversized patterns, and nested quantifiers."""
+    """Validate an optional lint/gate regex: rejects invalid regex, ReDoS AST shapes, and secrets."""
     pat = str(pattern or "").strip()
     if not pat:
         return ""
@@ -112,7 +158,14 @@ def validate_safe_pattern(pattern: str) -> str:
     risks = rosapps.residual_risks(pat)
     if risks:
         raise ValueError(f"pattern still contains sensitive tokens ({', '.join(risks)})")
+    for m in rosapps.ENTROPY_TOKEN.finditer(pat):
+        tok = m.group(0)
+        if not rosapps.HEX_DIGEST.match(tok) and rosapps._entropy(tok) >= 4.0:
+            raise ValueError("pattern rejected: contains high-entropy secret-like token")
     try:
+        parsed = _re_parser.parse(pat)
+        if _ast_has_redos(parsed):
+            raise ValueError("pattern rejected: nested/ambiguous repeat risks catastrophic backtracking")
         re.compile(pat)
     except re.error as exc:
         raise ValueError(f"invalid regex pattern: {exc}") from exc
@@ -128,7 +181,6 @@ def infer_category(text: str, file_rel: str = "") -> str:
 
 
 def _file_area(file_rel: str) -> str:
-    """Map a concrete file path to a generic area so filenames never leak project details."""
     low = (file_rel or "").replace("\\", "/").lower()
     for area in ("manuscript", "figures", "analysis", "submission", "ledgers", "review", "protocol", "refs"):
         if area in low:
@@ -137,23 +189,27 @@ def _file_area(file_rel: str) -> str:
 
 
 def _compact_diff_shape(before: str, after: str) -> Tuple[str, str]:
-    """Return (scrubbed_summary, normalized_signature_hint) from a human edit without leaking raw text."""
+    """Structural diff statistics ONLY — never copies raw unpublished manuscript prose into global lessons."""
     b_lines = [ln.strip() for ln in (before or "").splitlines() if ln.strip()]
     a_lines = [ln.strip() for ln in (after or "").splitlines() if ln.strip()]
-    removed = [ln for ln in difflib.ndiff(b_lines, a_lines) if ln.startswith("- ")]
-    added = [ln for ln in difflib.ndiff(b_lines, a_lines) if ln.startswith("+ ")]
-    summary = f"edit: -{len(removed)}/+{len(added)} lines"
-    if removed:
-        summary += f" | removed: {scrub_lesson_text(removed[0][2:])[:180]}"
-    if added:
-        summary += f" | added: {scrub_lesson_text(added[0][2:])[:180]}"
-    sig_hint = NUM_SEQ_RE.sub("N", summary.lower())
-    return summary, sig_hint[:200]
+    diff = list(difflib.ndiff(b_lines, a_lines))
+    removed = sum(1 for ln in diff if ln.startswith("- "))
+    added = sum(1 for ln in diff if ln.startswith("+ "))
+    summary = f"structural edit: -{removed}/+{added} lines"
+    return summary, summary
 
 
-def lesson_signature(category: str, stage: str, guidance: str, pattern: str = "") -> str:
+def lesson_signature(
+    category: str,
+    stage: str,
+    guidance: str,
+    pattern: str = "",
+    discipline: str = "*",
+    journal: str = "*",
+    kind: str = "lint",
+) -> str:
     norm = re.sub(r"\s+", " ", NUM_SEQ_RE.sub("N", (pattern or guidance).lower())).strip()
-    key = f"{category}|{stage or '*'}|{norm[:140]}"
+    key = f"{category}|{kind}|{stage or '*'}|{discipline or '*'}|{journal or '*'}|{norm[:140]}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
 
 
@@ -175,22 +231,24 @@ def record_lesson(
     """Record a scrubbed local lesson from a researcher edit/correction. Refuses if secrets/PII remain."""
     if kind not in RULE_KINDS:
         raise ValueError(f"rule kind must be one of {RULE_KINDS}")
-    # Fail closed on raw secret/PII inputs in guidance/pattern BEFORE scrubbing if explicit secret keys detected
-    raw_inputs = f"{guidance}\n{pattern}"
-    raw_risks = [r for r in rosapps.residual_risks(raw_inputs) if r in {"PRIVATE_KEY", "API_KEY", "URL_CREDENTIALS", "BEARER"}]
+    raw_inputs = "\n".join(str(x or "") for x in (guidance, pattern, before, after, journal))
+    raw_risks = [r for r in rosapps.residual_risks(raw_inputs) if r in CREDENTIAL_RISK_KINDS]
     if raw_risks:
-        raise ValueError(f"refused to store lesson containing credentials ({', '.join(raw_risks)})")
+        raise ValueError(f"refused to store lesson containing credentials ({', '.join(sorted(set(raw_risks)))})")
 
     diff_summary, diff_sig = _compact_diff_shape(before, after) if (before or after) else ("", "")
     clean_guidance = scrub_lesson_text(guidance or diff_summary)
     if not clean_guidance:
         raise ValueError("lesson requires guidance text or a non-empty before/after edit")
     clean_pattern = validate_safe_pattern(scrub_lesson_text(pattern, keep_regex=True)) if pattern else ""
-    cat = category if category in CATEGORIES else infer_category(f"{guidance} {before} {after}", file_rel)
+    cat = category if category in CATEGORIES else infer_category(f"{guidance} {file_rel}", file_rel)
     clean_stage = re.sub(r"[^a-z0-9_* -]", "", (stage or "*").strip().lower()) or "*"
     clean_disc = re.sub(r"[^a-z0-9_* -]", "", (discipline or "*").strip().lower()) or "*"
     clean_journal = scrub_lesson_text(journal or "*")[:80] or "*"
-    sig = lesson_signature(cat, clean_stage, clean_guidance if guidance else diff_sig, clean_pattern)
+    sig = lesson_signature(
+        cat, clean_stage, clean_guidance if guidance else diff_sig, clean_pattern,
+        discipline=clean_disc, journal=clean_journal, kind=kind,
+    )
 
     lesson: Dict[str, object] = {
         "schema": LESSON_SCHEMA,
@@ -206,7 +264,7 @@ def record_lesson(
         "evidence_kind": evidence_kind,
         "guidance": clean_guidance,
         "anti_pattern": clean_pattern,
-        "diff_summary": scrub_lesson_text(diff_summary),
+        "diff_summary": diff_summary,
     }
     serialized = json.dumps(lesson, ensure_ascii=False, sort_keys=True)
     risks = rosapps.residual_risks(serialized)
@@ -216,7 +274,7 @@ def record_lesson(
     items_dir = lessons_dir(env) / "items"
     stamp = str(lesson["created_utc"]).replace(":", "")
     path = items_dir / f"{stamp}_{lesson['id']}.json"
-    _atomic_write_json(path, lesson)
+    _atomic_write_json(path, lesson, private=True)
     return lesson
 
 
@@ -235,13 +293,17 @@ def load_lessons(env: Optional[Mapping[str, str]] = None) -> List[Dict[str, obje
     return out
 
 
-def _read_store(path: Path, default: dict) -> dict:
+def _read_store(path: Path, default: dict, strict: bool = False) -> dict:
     if not path.is_file():
         return dict(default)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else dict(default)
-    except (OSError, ValueError):
+        if not isinstance(data, dict):
+            raise ValueError(f"{path.name} root must be a JSON object")
+        return data
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise ValueError(f"corrupt Hermes store {path}: {exc}") from exc
         return dict(default)
 
 
@@ -252,12 +314,14 @@ def load_proposals(env: Optional[Mapping[str, str]] = None) -> Dict[str, Dict[st
 
 
 def _save_proposals(proposals: Dict[str, Dict[str, object]], env: Optional[Mapping[str, str]] = None) -> None:
-    _atomic_write_json(lessons_dir(env) / "proposals.json", {"schema": LESSON_SCHEMA, "proposals": proposals})
+    _atomic_write_json(lessons_dir(env) / "proposals.json", {"schema": LESSON_SCHEMA, "proposals": proposals}, private=True)
 
 
-def load_rules_store(env: Optional[Mapping[str, str]] = None) -> Dict[str, object]:
-    data = _read_store(lessons_dir(env) / "rules.json", {"schema": LESSON_SCHEMA, "version": 0, "rules": {}})
+def load_rules_store(env: Optional[Mapping[str, str]] = None, strict: bool = False) -> Dict[str, object]:
+    data = _read_store(lessons_dir(env) / "rules.json", {"schema": LESSON_SCHEMA, "version": 0, "rules": {}}, strict=strict)
     if not isinstance(data.get("rules"), dict):
+        if strict:
+            raise ValueError("corrupt Hermes rules.json: 'rules' must be a dict")
         data["rules"] = {}
     if not isinstance(data.get("version"), int):
         data["version"] = 0
@@ -265,15 +329,17 @@ def load_rules_store(env: Optional[Mapping[str, str]] = None) -> Dict[str, objec
 
 
 def _save_rules_store(store: Dict[str, object], env: Optional[Mapping[str, str]] = None) -> None:
-    _atomic_write_json(lessons_dir(env) / "rules.json", store)
+    _atomic_write_json(lessons_dir(env) / "rules.json", store, private=True)
 
 
 def cluster_lessons(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None) -> List[Dict[str, object]]:
-    """Cluster repeated local lessons with count >= min_repeats."""
+    """Cluster repeated local lessons with count >= min_repeats (skips boilerplate human_review_edit counts)."""
     if min_repeats < 1:
         raise ValueError("min_repeats must be >= 1")
     groups: Dict[str, List[Dict[str, object]]] = {}
     for item in load_lessons(env):
+        if item.get("evidence_kind") == "human_review_edit" and not item.get("anti_pattern"):
+            continue  # structural edit telemetry never auto-generates noisy boilerplate rule proposals
         groups.setdefault(str(item["signature"]), []).append(item)
     clusters: List[Dict[str, object]] = []
     for sig, items in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
@@ -298,13 +364,11 @@ def cluster_lessons(min_repeats: int = 2, env: Optional[Mapping[str, str]] = Non
 def propose_rules(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None) -> List[Dict[str, object]]:
     """Generate or refresh versioned rule proposals from repeated lessons (`>= min_repeats`)."""
     proposals = load_proposals(env)
-    created_or_updated: List[Dict[str, object]] = []
     now = rosapps.now_utc()
     for cl in cluster_lessons(min_repeats=min_repeats, env=env):
         rid = f"HLR-{cl['signature'][:8]}"
         existing = proposals.get(rid)
         if existing:
-            # Do not silently resurrect a rejected/rolled_back proposal unless enough new lessons arrived
             if existing.get("status") in {"rejected", "rolled_back"}:
                 prev_count = int(existing.get("repeat_count", 0))
                 if cl["count"] < prev_count + min_repeats:
@@ -323,9 +387,8 @@ def propose_rules(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None)
                 "anti_pattern": cl["anti_pattern"],
                 "updated_utc": now,
             })
-            created_or_updated.append(existing)
         else:
-            prop: Dict[str, object] = {
+            proposals[rid] = {
                 "id": rid,
                 "version": 1,
                 "status": "pending",
@@ -342,8 +405,6 @@ def propose_rules(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None)
                 "created_utc": now,
                 "updated_utc": now,
             }
-            proposals[rid] = prop
-            created_or_updated.append(prop)
     _save_proposals(proposals, env)
     return list(proposals.values())
 
@@ -380,7 +441,7 @@ def accept_rule(rule_id: str, note: str = "", env: Optional[Mapping[str, str]] =
 
 
 def reject_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str]] = None) -> Dict[str, object]:
-    """Reject a proposed rule without adding it to active rules."""
+    """Human rejection of a proposed rule without adding it to active rules."""
     proposals = load_proposals(env)
     prop = proposals.get(rule_id)
     if not prop:
@@ -398,7 +459,7 @@ def reject_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str]]
 
 
 def rollback_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str]] = None) -> Dict[str, object]:
-    """Roll back an accepted rule: removes it from active rules and records the rollback in changelog."""
+    """Human rollback of an accepted rule: removes it from active rules and logs in changelog."""
     store = load_rules_store(env)
     proposals = load_proposals(env)
     if rule_id not in store["rules"] and rule_id not in proposals:
@@ -422,7 +483,6 @@ def rollback_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str
 
 
 def _project_context(root: Optional[Path]) -> Tuple[str, str]:
-    """Return (discipline, journal) for a project."""
     if not root:
         return "*", "*"
     discipline = "*"
@@ -441,7 +501,7 @@ def _project_context(root: Optional[Path]) -> Tuple[str, str]:
 
 def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Path:
     """Pin currently accepted Hermes rules into `.ros/hermes_rules_pin.json` so core logic never mutates mid-study."""
-    store = load_rules_store(env)
+    store = load_rules_store(env, strict=True)
     pin = {
         "schema": LESSON_SCHEMA,
         "pinned_utc": rosapps.now_utc(),
@@ -449,11 +509,11 @@ def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Pa
         "rules": list(store.get("rules", {}).values()),
     }
     target = root / PIN_REL
-    _atomic_write_json(target, pin)
+    _atomic_write_json(target, pin, private=False)
     return target
 
 
-def read_project_pin(root: Optional[Path]) -> Optional[Dict[str, object]]:
+def read_project_pin(root: Optional[Path], strict: bool = False) -> Optional[Dict[str, object]]:
     if not root:
         return None
     p = root / PIN_REL
@@ -461,8 +521,12 @@ def read_project_pin(root: Optional[Path]) -> Optional[Dict[str, object]]:
         return None
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else None
-    except (OSError, ValueError):
+        if not isinstance(data, dict) or not isinstance(data.get("rules", []), list):
+            raise ValueError("malformed hermes_rules_pin.json")
+        return data
+    except (OSError, ValueError) as exc:
+        if strict:
+            raise ValueError(f"corrupt {PIN_REL}: {exc}") from exc
         return None
 
 
@@ -483,16 +547,17 @@ def active_rules(
     discipline: str = "",
     journal: str = "",
     env: Optional[Mapping[str, str]] = None,
+    strict: bool = False,
 ) -> List[Dict[str, object]]:
     """Return active rules for this project & context. Uses pinned rules if `.ros/hermes_rules_pin.json` exists."""
     proj_disc, proj_journal = _project_context(root)
     disc = discipline or proj_disc
     jour = journal or proj_journal
-    pin = read_project_pin(root)
+    pin = read_project_pin(root, strict=strict)
     if pin is not None:
         pool = [r for r in pin.get("rules", []) if isinstance(r, dict)]
     else:
-        pool = list(load_rules_store(env).get("rules", {}).values())
+        pool = list(load_rules_store(env, strict=strict).get("rules", {}).values())
     matched: List[Dict[str, object]] = []
     for r in pool:
         if not _matches_scope(str(r.get("stage", "*")), stage):
@@ -513,10 +578,17 @@ def applicable_lessons_prompt(
     journal: str = "",
     env: Optional[Mapping[str, str]] = None,
 ) -> List[str]:
-    """Format accepted, context-matching Hermes lessons for injection into Studio brain prompts."""
+    """Format accepted, context-matching Hermes lessons for Studio brain prompts (rejects prompt injection)."""
     rules = active_rules(root, stage=stage, discipline=discipline, journal=journal, env=env)
-    return [f"[{r['id']} / {r.get('category', 'general')} / {r.get('kind', 'lint')}] {r.get('guidance', '')}"
-            for r in rules if r.get("guidance")]
+    out: List[str] = []
+    for r in rules:
+        g = str(r.get("guidance", "")).strip()
+        if not g:
+            continue
+        if rosqa.scan_injection(g):
+            continue  # refuse injecting untrusted prompt-injection text from a tampered pin file
+        out.append(f"[{r['id']} / {r.get('category', 'general')} / {r.get('kind', 'lint')}] {g}")
+    return out
 
 
 def check_hermes_rules(
@@ -524,28 +596,46 @@ def check_hermes_rules(
     stage: str = "manuscript",
     env: Optional[Mapping[str, str]] = None,
 ) -> Report:
-    """Enforce accepted local Hermes lint/gate rules on the project's matching context. [C125]"""
+    """Enforce accepted local Hermes lint/gate rules on the project's matching context (fail-closed). [C125]"""
     rep = Report("hermes learned rules")
-    rules = active_rules(root, stage=stage, env=env)
+    try:
+        rules = active_rules(root, stage=stage, env=env, strict=True)
+    except ValueError as exc:
+        rep.block(f"{exc} [C125]")
+        return rep
+
     enforceable = [r for r in rules if r.get("kind") in {"lint", "gate"} and r.get("anti_pattern")]
     if not enforceable:
         return rep
 
     ms_files = manuscript_files(root)
-    code_files = sorted((root / "analysis").glob("*.py")) if (root / "analysis").is_dir() else []
+    code_files = (
+        sorted(p for p in (root / "analysis").rglob("*")
+               if p.is_file() and p.suffix.lower() in {".py", ".r", ".jl"} and "tests" not in p.parts)
+        if (root / "analysis").is_dir() else []
+    )
     for rule in enforceable:
         rid = str(rule.get("id", "HLR"))
         cat = str(rule.get("category", "general"))
         kind = str(rule.get("kind", "lint"))
         guidance = str(rule.get("guidance", ""))
+        if rosqa.scan_injection(guidance):
+            rep.block(f"Hermes rule {rid} contains prompt-injection text and is rejected [C125]")
+            continue
         try:
-            rx = re.compile(str(rule["anti_pattern"]), re.I)
-        except re.error:
+            safe_pat = validate_safe_pattern(str(rule["anti_pattern"]))
+            rx = re.compile(safe_pat, re.I)
+        except (ValueError, re.error) as exc:
+            rep.block(f"Hermes rule {rid} has invalid/unsafe anti_pattern ({exc}) [C125]")
             continue
         targets = code_files if cat in {"stats", "cleaning"} and code_files else ms_files
         for p in targets:
             text = strip_code(read_text(p)) if p.suffix == ".md" else read_text(p)
-            m = rx.search(text)
+            m = None
+            for line in text.splitlines():
+                m = rx.search(line[:4000])
+                if m:
+                    break
             if m:
                 msg = (
                     f"{p.relative_to(root).as_posix()}: matches learned Hermes rule {rid} "

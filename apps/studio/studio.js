@@ -550,7 +550,7 @@ const VIEWS = {
     const nextIdx = ov.stages.findIndex(s => s.id === ov.current) + 1;
     const after = nextIdx < ov.stages.length ? ov.stages[nextIdx] : null;
     v.append(el("div", {class: "grid2"}, last, after ? el("div", {class: "card"}, el("h2", {}, t("after_this")),
-      el("div", {class: "row"}, el("span", {class: "chip"}, t("stage_of", {n: after.position})), after.needs_approval ? el("span", {class: "chip you"}, "🔒 " + t("p_approvals")) : null),
+      el("div", {class: "row"}, el("span", {class: "chip"}, t("stage_of", {n: after.position + 1, total: ov.stages.length})), after.needs_approval ? el("span", {class: "chip you"}, "🔒 " + t("p_approvals")) : null),
       el("h3", {style: "margin-top:10px"}, stageTitle(after.id)), el("p", {class: "muted"}, G(after.id).plain || "")) : null));
   },
 
@@ -565,7 +565,7 @@ const VIEWS = {
     const g = G(sel);
     const detail = el("div", {});
     detail.append(el("div", {class: "card"},
-      el("div", {class: "row"}, el("span", {class: "chip accent"}, t("stage_of", {n: ov.stages.find(s => s.id === sel).position})),
+      el("div", {class: "row"}, el("span", {class: "chip accent"}, t("stage_of", {n: ov.stages.find(s => s.id === sel).position + 1, total: ov.stages.length})),
         d.passed ? el("span", {class: "chip ok"}, "✓ PASS") : null, d.needs_approval ? el("span", {class: "chip " + (d.approved ? "ok" : "you")}, "🔒 " + (d.approved ? t("approved") : t("needs_you"))) : null),
       el("h2", {style: "font-size:22px;margin:10px 0 4px"}, g.title || d.name), el("p", {class: "lead", style: "margin:0 0 14px;color:var(--ink-2)"}, g.plain || ""),
       whoCols(g),
@@ -719,7 +719,7 @@ const VIEWS = {
     v.append(el("div", {class: "card"}, el("h2", {}, t("recent")), d.projects.length ? el("div", {class: "projects"}, d.projects.map(p => el("div", {class: "card proj" + (p.current ? " cur" : ""),
       on: async () => { if (!p.exists) return; await api("/api/projects/open", {path: p.path}); S.stageSel = null; await refreshOverview(true); go("home"); }},
       el("div", {class: "row"}, el("b", {style: "flex:1"}, p.name), p.current ? el("span", {class: "chip accent"}, t("current")) : null, !p.exists ? el("span", {class: "chip bad"}, t("missing")) : null),
-      el("div", {class: "p"}, p.path), p.exists ? el("div", {class: "small muted"}, t("stage_now", {s: p.stage === "DONE" ? "✓" : stageTitle(p.stage)}), ` · ${p.passed}/12`) : null,
+      el("div", {class: "p"}, p.path), p.exists ? el("div", {class: "small muted"}, t("stage_now", {s: p.stage === "DONE" ? "✓" : stageTitle(p.stage)}), ` · ${p.passed}/${(S.catalog && S.catalog.stages.length) || 13}`) : null,
       el("div", {}, el("button", {class: "btn small ghost", on: async (e) => { e.stopPropagation(); await api("/api/projects/forget", {path: p.path}); show(); }}, t("forget")))))) : el("p", {class: "muted"}, t("no_recent"))));
     // open existing
     const openPath = el("input", {type: "text", placeholder: d.home + "/research/my-project"});
@@ -820,14 +820,14 @@ const VIEWS = {
             try { await api("/api/hermes/learn", {guidance: gIn.value, pattern: pIn.value, stage: (S.overview && S.overview.current) || "*"}); toast(t("saved"), "ok"); show(); }
             catch (e) { toast(e.message, "bad"); }
           }}, t("hl_record")),
-          el("button", {class: "btn small", on: async () => { await api("/api/hermes/propose", {min_repeats: 2}); show(); }}, t("hl_propose")),
-          S.overview && S.overview.project ? el("button", {class: "btn small", on: async () => { await api("/api/hermes/rules/pin", {}); toast(t("hl_pinned"), "ok"); show(); }}, t("hl_pin")) : null),
+          el("button", {class: "btn small", on: async () => { try { await api("/api/hermes/propose", {min_repeats: 2}); show(); } catch (e) { toast(e.message, "bad"); } }}, t("hl_propose")),
+          S.overview && S.overview.project ? el("button", {class: "btn you small", on: () => secureWindow("hermes-pin-rules", {})}, icon("lock"), t("hl_pin")) : null),
         el("h3", {style: "margin-top:16px"}, t("hl_proposals")),
         hl.proposals.length ? el("div", {}, hl.proposals.map(p => el("div", {class: "callout " + (p.status === "accepted" ? "ok" : "info"), style: "margin-top:8px"},
           el("div", {}, el("b", {}, `${p.id} v${p.version} [${p.status}] `), `(${p.kind}/${p.category}, ×${p.repeat_count}) — ${p.guidance}`),
           el("div", {class: "row", style: "margin-top:6px"},
             p.status === "pending" ? el("button", {class: "btn you small", on: () => secureWindow("hermes-accept-rule", {rule_id: p.id})}, icon("lock"), t("hl_accept")) : null,
-            p.status === "pending" ? el("button", {class: "btn ghost small", on: async () => { await api("/api/hermes/rules/reject", {rule_id: p.id}); show(); }}, t("hl_reject")) : null,
+            p.status === "pending" ? el("button", {class: "btn ghost small", on: () => secureWindow("hermes-reject-rule", {rule_id: p.id})}, icon("lock"), t("hl_reject")) : null,
             p.status === "accepted" ? el("button", {class: "btn you small", on: () => secureWindow("hermes-rollback-rule", {rule_id: p.id})}, icon("lock"), t("hl_rollback")) : null))))
           : el("p", {class: "muted small"}, t("hl_none")));
       v.append(learnCard);

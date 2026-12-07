@@ -16,7 +16,7 @@ function startStudio(projectDir) {
     const timer = setTimeout(() => reject(new Error(`Studio start timeout: ${out}`)), 15000);
     proc.stdout.on('data', (chunk) => {
       out += chunk.toString();
-      const m = out.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[a-f0-9]+/);
+      const m = out.match(/http:\/\/127\.0\.0\.1:\d+\/\?token=[A-Za-z0-9_-]+/);
       if (m) {
         clearTimeout(timer);
         resolve({ proc, url: m[0] });

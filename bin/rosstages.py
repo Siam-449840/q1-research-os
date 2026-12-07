@@ -563,6 +563,7 @@ def stage_data(root: Path, state: dict) -> Report:
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
     rep.extend(check_cleaning_truth(root))
+    rep.extend(check_hermes_rules(root, stage="data"))
     if "primary-data" in project_modes(state):
         rep.extend(check_participant_ethics(root, rows))
     return rep
@@ -604,6 +605,7 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
     rep.extend(check_stats_rigor(root))
+    rep.extend(check_hermes_rules(root, stage="analysis"))
     return rep
 
 
@@ -637,6 +639,7 @@ def stage_figures(root: Path, state: dict) -> Report:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
     rep.extend(check_figure_text(root))
     rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_hermes_rules(root, stage="figures"))
     return rep
 
 
@@ -999,10 +1002,11 @@ def stage_submission(root: Path, state: dict) -> Report:
     if re.search(r"^\s*[-*]\s*\[ \]", checklist, re.M):
         rep.block("SUBMISSION_CHECKLIST.md has unchecked '- [ ]' items")
     journals = read_csv(root / "submission/JOURNAL_CHECK.csv")
-    if not any(r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date") for r in journals):
+    verified_rows = [r for r in journals if r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date")]
+    if not verified_rows:
         rep.block("JOURNAL_CHECK.csv needs a row with quartile_source, checked_date and owner_verified=yes")
-    elif not any(re.match(r"^https?://", (r.get("ai_policy_url") or "").strip(), re.I) for r in journals):
-        rep.block("JOURNAL_CHECK.csv needs a verifiable https:// ai_policy_url (with checked_date) for the journal's AI policy [E75, C117]")
+    elif not any(re.match(r"^https://", (r.get("ai_policy_url") or "").strip(), re.I) for r in verified_rows):
+        rep.block("JOURNAL_CHECK.csv needs a verifiable https:// ai_policy_url on the owner_verified=yes row (with checked_date) [E75, C117]")
     if not rosreq.guide_files(root):
         rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) or "
                   "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
@@ -1012,6 +1016,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_latex_submission(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
+    rep.extend(check_hermes_rules(root, stage="submission"))
     for rel in SUBMISSION_TEXTS:
         text = read_text(root / rel)
         if text:

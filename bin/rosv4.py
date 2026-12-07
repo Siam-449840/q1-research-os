@@ -25,6 +25,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from rosbase import (
     CITE_RE,
     Report,
+    protocol_core,
     read_csv,
     read_text,
     strip_code,
@@ -90,12 +91,33 @@ def _manifest_has_caption_col(root: Path) -> bool:
     return "caption" in cols
 
 
+def _safe_project_path(root: Path, rel: str) -> Optional[Path]:
+    """Resolve `rel` strictly inside `root`; returns None on absolute or escaping paths."""
+    if not rel or Path(rel).is_absolute():
+        return None
+    try:
+        full = (root / rel).resolve()
+        return full if full.is_relative_to(root.resolve()) else None
+    except OSError:
+        return None
+
+
 def _figure_embedded_text(root: Path, rel: str) -> str:
-    p = root / rel
-    if not p.is_file():
+    p = _safe_project_path(root, rel)
+    if not p or not p.is_file():
         return ""
     if p.suffix.lower() == ".svg":
         return rosmanu.svg_text(p) or ""
+    if p.suffix.lower() == ".pdf":
+        import shutil, subprocess
+        pdftotext = shutil.which("pdftotext")
+        if pdftotext:
+            try:
+                r = subprocess.run([pdftotext, str(p), "-"], capture_output=True, text=True, timeout=15)
+                if r.returncode == 0:
+                    return r.stdout
+            except (OSError, subprocess.TimeoutExpired):
+                pass
     return ""
 
 
@@ -172,15 +194,19 @@ def check_captions(root: Path) -> Report:
                 embed_lines[idx] = (cap, name)
         # 1) Block duplicate prose caption directly above or below an embedded figure (within 2 non-blank lines)
         for idx, (_cap, name) in embed_lines.items():
-            for off in (-2, -1, 1, 2):
-                j = idx + off
-                if 1 <= j <= len(lines):
+            for direction in (-1, 1):
+                seen_nb = 0
+                j = idx + direction
+                while 1 <= j <= len(lines) and seen_nb < 2:
                     neighbor = lines[j - 1].strip()
+                    if neighbor:
+                        seen_nb += 1
                     if neighbor and not neighbor.startswith("![") and PROSE_FIG_CAP_RE.match(neighbor):
                         rep.block(
                             f"{rel}:{j} duplicates a figure caption in prose next to embedded {name}; "
                             f"keep the caption in one place (FIGURE_MANIFEST.csv -> ![caption](...)) [C120]"
                         )
+                    j += direction
         # 2) Block panel caption clauses repeated verbatim in main prose outside the embed line
         prose_lines = [ln for idx, ln in enumerate(lines, 1) if idx not in embed_lines]
         prose_norm = _norm_low(" ".join(prose_lines))
@@ -240,7 +266,7 @@ AXIS_UNIT_HINT_RE = re.compile(
     re.I,
 )
 SVG_TEXT_BOX_RE = re.compile(
-    r"<text\b([^>]*)>([^<]+)</text>", re.I
+    r"<text\b([^>]*)>(.*?)</text>", re.I | re.S
 )
 SNAKE_VAR_RE = re.compile(r"\b[a-z]{2,}_[a-z0-9_]{2,}\b")
 
@@ -254,7 +280,7 @@ def _svg_text_overlaps(svg_text: str) -> List[str]:
     """Heuristic bounding-box collision check for SVG <text> labels (catches overlapping ticks/annotations)."""
     boxes: List[Tuple[float, float, float, float, str]] = []
     for attrs, raw in SVG_TEXT_BOX_RE.findall(svg_text):
-        label = _norm_space(raw)
+        label = _norm_space(re.sub(r"<[^>]+>", " ", raw))
         if not label:
             continue
         x = _attr_float(attrs, "x")
@@ -321,15 +347,15 @@ def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> R
             continue
         # 0) Numbers in manifest caption must appear in NUMBER_PROVENANCE.csv (decimals / percentages)
         cap_txt = (row.get("caption") or "").strip()
-        if cap_txt and prov_vals:
+        if cap_txt:
             for num in re.findall(r"(?<![A-Za-z0-9_.])(?:-?\d+\.\d+%?)(?![A-Za-z0-9_])", cap_txt):
                 if num not in prov_vals and num.rstrip("%") not in prov_vals:
                     rep.block(
                         f"{fig_rel}: manifest caption reports number '{num}' not found in ledgers/NUMBER_PROVENANCE.csv [C121]"
                     )
-        fig_path = root / fig_rel
+        fig_path = _safe_project_path(root, fig_rel)
         # 1) SVG text overlap + raw snake_case variable names inside drawn figure text
-        if fig_path.is_file() and fig_path.suffix.lower() == ".svg":
+        if fig_path and fig_path.is_file() and fig_path.suffix.lower() == ".svg":
             svg_raw = read_text(fig_path)
             for ov in _svg_text_overlaps(svg_raw):
                 rep.block(f"{fig_rel}: overlapping SVG text labels detected ({ov}) [C121]")
@@ -341,7 +367,7 @@ def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> R
                     f"use plain human-readable labels matching the manuscript text [C121]"
                 )
         # 2) Script axis units & legend-series parity (only for code scripts, not flowchart JSON)
-        script_path = root / script_rel if script_rel else None
+        script_path = _safe_project_path(root, script_rel) if script_rel else None
         if script_path and script_path.is_file() and script_path.suffix.lower() in {".py", ".r"}:
             src = read_text(script_path)
             for _kind, lbl in AXIS_CALL_RE.findall(src):
@@ -369,11 +395,13 @@ BOOT_NAIVE_P_RE = re.compile(
     re.I,
 )
 HOLM_P_CLAIM_RE = re.compile(
-    r"holm[^\n.]{0,80}(?:below|<|less than)\s*1\s*/\s*(\d[\d,]*)",
+    r"holm[^\n]{0,80}(?:below|<|less than)\s*1\s*/\s*(\d[\d,]*)",
     re.I,
 )
 PVAL_TEXT_RE = re.compile(r"\bp\s*[=<>]\s*\.?\d", re.I)
-CI_EFFECT_RE = re.compile(r"\b(?:CI|confidence\s+interval|credible\s+interval|95%|±|SD|SE|IQR|effect\s+size|Cohen|hedge|gap|RMSE|MAE|R2|R²|OR|HR|RR)\b", re.I)
+CI_EFFECT_RE = re.compile(
+    r"(?i:\b(?:CI|confidence\s+interval|credible\s+interval|95%|±|SD|SE|IQR|effect\s+size|Cohen|hedge|gap|RMSE|MAE|R2|R²)\b)|\b(?:OR|HR|RR)\b"
+)
 OUTLIER_WORD_RE = re.compile(r"\b(?:outlier|extreme|skew(?:ed|ness)?|kurtosis|heavy[- ]tail|influential|winsor|trim|robust)\b", re.I)
 
 
@@ -424,7 +452,8 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
     for jf in sorted(results_dir.rglob("*.json")) if results_dir.is_dir() else []:
         try:
             data = json.loads(read_text(jf))
-        except ValueError:
+        except ValueError as exc:
+            rep.block(f"{jf.relative_to(root).as_posix()}: malformed JSON in results/ ({exc}) [C122]")
             continue
         rel = jf.relative_to(root).as_posix()
         flat = dict(_walk_numbers(data))
@@ -481,7 +510,8 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
                     proc_years.add(int(yr))
         if proc_years:
             max_yr = max(proc_years)
-            dev_text = read_text(root / "protocol/PROTOCOL.md")
+            full_proto = read_text(root / "protocol/PROTOCOL.md")
+            dev_text = full_proto[len(protocol_core(root)):]
             for sf in sorted(splits_dir.glob("*.csv")):
                 if not re.search(r"forward|temporal|time", sf.stem, re.I):
                     continue
@@ -524,7 +554,14 @@ def check_cleaning_truth(root: Path) -> Report:
             continue
         text = read_text(f)
         rel = f.relative_to(root).as_posix()
-        if DICT_COMP_JOIN_RE.search(text) and not KEY_GUARD_RE.search(text):
+        # Scope KEY_GUARD_RE near dict comprehensions so unrelated asserts elsewhere in the file cannot mask collisions
+        m_dc = DICT_COMP_JOIN_RE.search(text)
+        window = ""
+        if m_dc:
+            src_lines = text.splitlines()
+            dc_ln = text[:m_dc.start()].count("\n")
+            window = "\n".join(src_lines[max(0, dc_ln - 10):min(len(src_lines), dc_ln + 11)])
+        if DICT_COMP_JOIN_RE.search(text) and not KEY_GUARD_RE.search(window or text):
             rep.block(
                 f"{rel}: builds a dict keyed by CSV columns without checking for duplicate or empty keys "
                 f"(silent key-collision risk; assert key uniqueness and reject blank keys before joining) [C123]"
@@ -616,26 +653,37 @@ def check_ledger_integrity(root: Path) -> Report:
         m = LOC_LINE_RE.match(loc)
         if m and key:
             rel_f, line_no = m.group(1), int(m.group(2))
-            cand = root / rel_f
-            if not cand.is_file():
-                cand = root / "manuscript" / rel_f
-            if cand.is_file():
+            cand = _safe_project_path(root, rel_f)
+            if not cand or not cand.is_file():
+                cand = _safe_project_path(root, f"manuscript/{rel_f}")
+            if not cand or not cand.is_file():
+                rep.block(f"ledgers/CLAIM_SUPPORT.csv:{ln} points to missing manuscript file '{rel_f}' [C124]")
+            else:
                 mlines = read_text(cand).splitlines()
+                exact_key = (
+                    1 <= line_no <= len(mlines)
+                    and bool(re.search(rf"@{re.escape(key)}(?![A-Za-z0-9_.:-])", mlines[line_no - 1]))
+                )
                 if line_no < 1 or line_no > len(mlines) or f"@{key}" not in mlines[line_no - 1]:
                     rep.block(
                         f"ledgers/CLAIM_SUPPORT.csv:{ln} points '{key}' at {loc}, "
                         f"but @{key} does not occur on line {line_no} (off-by-one or stale line) [C124]"
                     )
+                elif not exact_key:
+                    rep.block(
+                        f"ledgers/CLAIM_SUPPORT.csv:{ln} points '{key}' at {loc}, "
+                        f"but only a longer citekey prefix matches on line {line_no} [C124]"
+                    )
     return rep
 
 
-def _docx_text(path: Path) -> str:
+def _docx_text(path: Path) -> Optional[str]:
     try:
         with zipfile.ZipFile(path) as zf:
             xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
         return re.sub(r"<[^>]+>", " ", xml)
     except (OSError, zipfile.BadZipFile, KeyError):
-        return ""
+        return None
 
 
 def check_reference_completeness(root: Path, strict_unused_bib: bool = False) -> Report:
@@ -673,6 +721,9 @@ def check_reference_completeness(root: Path, strict_unused_bib: bool = False) ->
                     )
             elif p.suffix.lower() == ".docx":
                 txt = _docx_text(p)
+                if txt is None:
+                    rep.block(f"{p.relative_to(root).as_posix()}: unreadable or corrupt Word document [C124]")
+                    continue
                 if SOURCE_TAG_RE.search(txt):
                     rep.block(
                         f"{p.relative_to(root).as_posix()}: dangling [Source: ...] tag in exported Word document [C124]"
@@ -680,6 +731,10 @@ def check_reference_completeness(root: Path, strict_unused_bib: bool = False) ->
                 if cited_ms and re.search(r"\bReferences\b\s*$", txt.strip(), re.I):
                     rep.block(
                         f"{p.relative_to(root).as_posix()}: References section is empty in exported Word document [C124]"
+                    )
+                elif cited_ms and re.search(r"\bReferences\b\s+(?:Appendix|Supplementary|Tables?)\b", txt, re.I):
+                    rep.block(
+                        f"{p.relative_to(root).as_posix()}: References section appears empty before Appendix/Supplementary [C124]"
                     )
         # Check LaTeX submission main file for rendered bibliography
         for tex in sorted((sub_dir / "out").glob("*.tex")) if (sub_dir / "out").is_dir() else []:
