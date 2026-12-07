@@ -30,10 +30,18 @@ import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
 import roshermes  # noqa: E402  (v4.0 local learning agent)
 import roshuman  # noqa: E402  (v4.0 human_review stage & deep revision loop)
 import roslatex  # noqa: E402  (v4.0 LaTeX-first submission & Aries EM 2025 compliance)
+import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verbatim summary gate)
+import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roslatex import check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roscontext import check_context_summary  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosscope import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
+    check_analysis_hygiene,
+    check_output_hygiene,
+    check_scope_creep,
+)
 from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_captions,
     check_cleaning_truth,
@@ -605,6 +613,9 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
     rep.extend(check_stats_rigor(root))
+    rep.extend(check_analysis_hygiene(root))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "analysis"))
     rep.extend(check_hermes_rules(root, stage="analysis"))
     return rep
 
@@ -754,6 +765,8 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_figure_consistency(root, supplement_key(root)))
     rep.extend(check_stats_rigor(root, strict_ci=True))
     rep.extend(check_ledger_integrity(root))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "manuscript"))
     rep.extend(check_hermes_rules(root, stage="manuscript"))
     return rep
 
@@ -1016,6 +1029,8 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_latex_submission(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "submission"))
     rep.extend(check_hermes_rules(root, stage="submission"))
     for rel in SUBMISSION_TEXTS:
         text = read_text(root / rel)
@@ -1307,6 +1322,7 @@ def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
                             f"`rosctl approve {st}`")
     total.extend(check_approval_integrity(root, state, upto, entries, {}))
     total.extend(check_checklist_overrides(root))
+    total.extend(check_context_summary(root, upto))
     return total
 
 

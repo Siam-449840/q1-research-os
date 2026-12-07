@@ -53,7 +53,8 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "code", "schema", "outputs", "environment", "ai-log", "cleaning", "quotes", "metric-split",
                "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text",
                "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
-               "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission"]
+               "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
+               "context", "scope-creep", "analysis-hygiene", "output-hygiene"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -63,6 +64,15 @@ ACTIONS: List[dict] = [
      "fields": [_f("stage", "Stage", "stage", help_en="Empty = the current stage", help_bn="ফাঁকা = বর্তমান ধাপ",
                    label_bn="ধাপ")],
      "argv": lambda v: ["gate"] + ([v["stage"]] if v.get("stage") else [])},
+    {"id": "context", "group": "everyday", "kind": "job", "label": "Build stage reading manifest",
+     "label_bn": "ধাপের পড়ার তালিকা তৈরি",
+     "help": "Lists every file the AI must read and quote verbatim before editing in this stage (C128).",
+     "help_bn": "এই ধাপে কাজ শুরুর আগে AI-কে যে ফাইলগুলো পড়তে ও উদ্ধৃত করতে হবে তার তালিকা বানায় (C128)।",
+     "fields": [_f("stage", "Stage", "stage", help_en="Empty = the current stage", help_bn="ফাঁকা = বর্তমান ধাপ",
+                   label_bn="ধাপ"),
+                _f("check", "Verify existing summary", "check", label_bn="বিদ্যমান সারাংশ যাচাই")],
+     "argv": lambda v: ["context", *([v["stage"]] if v.get("stage") else []),
+                        *(["--check"] if v.get("check") else [])]},
     {"id": "check", "group": "everyday", "kind": "job", "label": "Run one verifier", "label_bn": "একটি verifier চালান",
      "help": "Runs a single check (numbers, citations, readability, ...) without changing any stage.",
      "help_bn": "কোনো ধাপ না বদলে একটি check চালায় (সংখ্যা, citation, পড়ার সহজতা ...)।",
@@ -1280,8 +1290,13 @@ class Studio:
         stage = str(b.get("stage") or self.ros.current_stage(state))
         if stage not in self.ros.STAGES:
             raise ValueError("unknown stage")
+        mpath, manifest = self.ros.roscontext.write_manifest(root, stage, state)
         extra = str(b.get("extra", ""))[:MAX_FIELD]
-        return 200, {"prompt": self._prompt(stage, state, extra)}
+        return 200, {
+            "prompt": self._prompt(stage, state, extra),
+            "context_manifest": mpath.relative_to(root).as_posix(),
+            "manifest_files": [item["path"] for item in manifest.get("files", [])],
+        }
 
     def _agent(self, aid: str) -> dict:
         for a in detect_agents(self.root, self.which):

@@ -39,6 +39,8 @@ import rosapps  # noqa: E402
 import roshermes  # noqa: E402
 import roshuman  # noqa: E402
 import roslatex  # noqa: E402
+import roscontext  # noqa: E402
+import rosscope  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
@@ -1711,6 +1713,10 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "hermes-rules": check_hermes_rules,
     "human-review-lock": lambda root: check_human_review_lock(root, load_state(root)),
     "latex-submission": check_latex_submission,
+    "context": lambda root: check_context_summary(root, current_stage(load_state(root)) if current_stage(load_state(root)) in STAGES else STAGES[-1], require_if_no_manifest=True),
+    "scope-creep": check_scope_creep,
+    "analysis-hygiene": check_analysis_hygiene,
+    "output-hygiene": check_output_hygiene,
 }
 
 
@@ -2274,6 +2280,53 @@ def cmd_hermes(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_context(args: argparse.Namespace) -> int:
+    """Produce a stage reading manifest, save a context summary, or check C128 verbatim coverage. [C128, E137]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    cur = current_stage(state)
+    stage = stage_id(args.stage or (cur if cur in STAGES else STAGES[-1]))
+    if args.save_from:
+        if args.save_from == "-":
+            content = sys.stdin.read()
+        else:
+            src = Path(args.save_from).expanduser()
+            if not src.is_file():
+                print(f"error: summary file not found: {src}")
+                return 2
+            content = src.read_text(encoding="utf-8")
+        try:
+            saved = roscontext.save_context_summary(root, stage, content, run_id=args.run or "")
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        if not roscontext.manifest_path(root, stage).is_file():
+            roscontext.write_manifest(root, stage, state)
+        rep = check_context_summary(root, stage, require_if_no_manifest=True)
+        if getattr(args, "json", False):
+            emit_json({"command": "context", "stage": stage, "saved": saved.relative_to(root).as_posix(),
+                       "report": report_dict(rep)})
+        else:
+            print(f"Saved context summary: {saved.relative_to(root).as_posix()}")
+            rep.print()
+        return 0 if rep.ok else 1
+    if args.check:
+        rep = check_context_summary(root, stage, require_if_no_manifest=True)
+        if getattr(args, "json", False):
+            emit_json({"command": "context", "stage": stage, "report": report_dict(rep)})
+        else:
+            rep.print()
+        return 0 if rep.ok else 1
+    mpath, manifest = roscontext.write_manifest(root, stage, state)
+    if getattr(args, "json", False):
+        emit_json({"command": "context", "stage": stage, "manifest_path": mpath.relative_to(root).as_posix(),
+                   "manifest": manifest})
+    else:
+        print(f"Wrote {mpath.relative_to(root).as_posix()}")
+        print(roscontext.format_manifest_text(manifest))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="rosctl", description="Q1 Research OS gatekeeper")
     p.add_argument("--version", action="version", version=VERSION)
@@ -2530,6 +2583,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_export_latex)
     sub.add_parser("build-pack", help="assemble flat submission/out/pack/ with upload order & human playbook (never submits) [C127]").set_defaults(
         fn=cmd_build_pack)
+    s = sub.add_parser("context", help="produce a stage reading manifest, save summary, or verify verbatim reading [C128]")
+    s.add_argument("stage", nargs="?", help="stage id (default: current stage)")
+    s.add_argument("--check", action="store_true", help="verify .ros/context/<stage>_<run>.md covers the manifest verbatim")
+    s.add_argument("--save-from", default="", help="save a markdown summary file (or '-' for stdin) to .ros/context/<stage>_<run>.md")
+    s.add_argument("--run", default="", help="optional run id for --save-from")
+    s.set_defaults(fn=cmd_context)
     return p
 
 

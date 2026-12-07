@@ -36,7 +36,7 @@ SAMPLE = {"stage": "intake", "what": "numbers", "reason": "the requirement chang
           "track": "A", "files": "data/a.csv", "value": "0.42", "results_file": "results/t.csv",
           "locator": "row=A1:col=estimate", "at": "manuscript/manuscript.md:12", "discipline": "hydrology",
           "rule_id": "HLR-1234abcd", "template_id": "elsarticle", "from_path": "", "template": "elsarticle",
-          "compile": False}
+          "compile": False, "check": False}
 
 
 def sample(action):
