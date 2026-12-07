@@ -27,7 +27,9 @@ from rosknow import *  # noqa: F401,F403
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
+import roshermes  # noqa: E402  (v4.0 local learning agent)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_captions,
     check_cleaning_truth,
@@ -745,6 +747,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_figure_consistency(root, supplement_key(root)))
     rep.extend(check_stats_rigor(root))
     rep.extend(check_ledger_integrity(root))
+    rep.extend(check_hermes_rules(root, stage="manuscript"))
     return rep
 
 

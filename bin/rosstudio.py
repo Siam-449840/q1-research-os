@@ -51,7 +51,9 @@ def _opt(flag: str, value: str) -> List[str]:
 
 CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "stats", "splits", "refs", "language",
                "code", "schema", "outputs", "environment", "ai-log", "cleaning", "quotes", "metric-split",
-               "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text"]
+               "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text",
+               "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
+               "ref-completeness", "hermes-rules"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -227,6 +229,17 @@ ACTIONS: List[dict] = [
      "help_bn": "manuscript/flowchart.json থেকে কম লেখার একটি পরিষ্কার flowchart আঁকে (input, design ও control, "
                 "বিশ্লেষণ, যাচাই, output)। প্রথমবার চালালে ফাইলটি তৈরি হয়, আপনি পূরণ করবেন। এটি Methods-এর ঠিক আগে বসে।",
      "fields": [], "argv": lambda v: ["flowchart"]},
+    {"id": "sync-captions", "group": "writing", "kind": "job", "label": "Sync figure captions",
+     "label_bn": "ছবির caption সিঙ্ক করুন",
+     "help": "Renders every figure caption from ledgers/FIGURE_MANIFEST.csv into the manuscript embeds so each caption "
+             "exists in one place only.",
+     "help_bn": "ledgers/FIGURE_MANIFEST.csv থেকে পাণ্ডুলিপির ছবির caption এক জায়গায় সিঙ্ক করে।",
+     "fields": [], "argv": lambda v: ["sync-captions"]},
+    {"id": "hermes-pin-rules", "group": "records", "kind": "job", "label": "Pin learned Hermes rules",
+     "label_bn": "শেখা Hermes নিয়ম পিন করুন",
+     "help": "Pins currently accepted local Hermes rules to this study so new rules never alter rules mid-study.",
+     "help_bn": "বর্তমান গৃহীত Hermes নিয়মগুলো এই প্রজেক্টে পিন করে যাতে গবেষণার মাঝে নিয়ম না বদলায়।",
+     "fields": [], "argv": lambda v: ["hermes", "pin-rules"]},
     {"id": "declare-ai", "group": "writing", "kind": "job", "label": "Write the AI declaration",
      "label_bn": "AI ঘোষণা লিখুন",
      "help": "Writes an accurate AI declaration from the AI usage log, worded and placed for your journal's publisher. "
@@ -356,6 +369,18 @@ HUMAN_ACTIONS: List[dict] = [
      "fields": [_f("target", "Item id", required=True, label_bn="বিষয়ের id"),
                 _f("reason", "Why this project may skip it (8+ words)", "longtext", True, label_bn="কারণ (৮+ শব্দ)")],
      "argv": lambda v: ["checklist", "remove", v["target"], "--reason", v["reason"]]},
+    {"id": "hermes-accept-rule", "label": "Accept a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম গ্রহণ",
+     "help": "Human-only acceptance of a proposed Hermes rule into your local active rule set.",
+     "help_bn": "প্রস্তাবিত একটি Hermes নিয়ম আপনার স্থানীয় সক্রিয় নিয়মে যোগ করুন।",
+     "fields": [_f("rule_id", "Proposal id (e.g. HLR-1234abcd)", required=True, label_bn="প্রস্তাবের id"),
+                _f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "accept-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-rollback-rule", "label": "Roll back a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম বাতিল",
+     "help": "Human-only rollback of an accepted Hermes rule; stops applying on future runs.",
+     "help_bn": "গৃহীত একটি Hermes নিয়ম ফিরিয়ে নেয়; পরবর্তী রানে আর প্রয়োগ হবে না।",
+     "fields": [_f("rule_id", "Rule id (e.g. HLR-1234abcd)", required=True, label_bn="নিয়মের id"),
+                _f("note", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "rollback-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
 ]
 
 SCRIPT_RUNNERS = {"python", "python3", "Rscript", "bash", "sh", "uv", "julia"}
@@ -818,7 +843,7 @@ def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[
 
 
 def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook: str, blockers: List[str],
-                 extra: str = "") -> str:
+                 extra: str = "", learned_lessons: Optional[List[str]] = None) -> str:
     lines = [
         f"You are the AI assistant on the Q1 Research OS project at {root}.",
         f"Current stage: {stage} ({stage_name}).",
@@ -830,6 +855,9 @@ def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook:
         lines += ["", f"Goal of this stage: {guide.get('plain', '')}", f"Done when: {guide.get('done', '')}",
                   "Your part:", *[f"- {x}" for x in guide.get("ai", [])],
                   "The researcher's part (do NOT do it for them, ask them):", *[f"- {x}" for x in guide.get("you", [])]]
+    if learned_lessons:
+        lines += ["", "Accepted researcher preferences & learned Hermes rules (apply these too):",
+                  *[f"- {x}" for x in learned_lessons[:20]]]
     if blockers:
         lines += ["", f"The last check of this stage found {len(blockers)} blocker(s). Fix them first:",
                   *[f"- {b}" for b in blockers[:25]]]
@@ -1172,11 +1200,13 @@ class Studio:
 
     def _prompt(self, stage: str, state: dict, extra: str) -> str:
         ros = self.ros
+        root = self.need_root()
         row = next(r for r in ros.read_csv(ros.FRAMEWORK_ROOT / "core" / "STAGES.csv") if r["id"] == stage)
-        return agent_prompt(self.need_root(), stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
+        learned = ros.roshermes.applicable_lessons_prompt(root, stage=stage) if hasattr(ros, "roshermes") else []
+        return agent_prompt(root, stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
                             f"q1-pipeline/stages/{row['playbook']} in the project's skills folder "
                             "(.claude/skills, .agent/skills or .agents/skills)",
-                            self.saved_blockers(state, stage), extra)
+                            self.saved_blockers(state, stage), extra, learned_lessons=learned)
 
     def agent_task(self, q, b):
         root = self.need_root()
@@ -1395,6 +1425,50 @@ class Studio:
             return 200, {"saved": str(rosapps.save_bundle(bundle))}
         return 200, {"bundle": bundle, "bytes": rosapps.bundle_bytes(bundle)}
 
+    def hermes_learning(self, q, b):
+        rh = self.ros.roshermes
+        store = rh.load_rules_store()
+        pin = rh.read_project_pin(self.root)
+        return 200, {
+            "lessons_dir": str(rh.lessons_dir()),
+            "lessons": rh.load_lessons()[-100:][::-1],
+            "proposals": list(rh.load_proposals().values()),
+            "active_rules": list(store.get("rules", {}).values()),
+            "rule_set_version": store.get("version", 0),
+            "pinned": pin is not None,
+            "pinned_version": (pin or {}).get("rule_set_version") if pin else None,
+        }
+
+    def hermes_learn(self, q, b):
+        rh = self.ros.roshermes
+        lesson = rh.record_lesson(
+            guidance=str(b.get("guidance", "")),
+            before=str(b.get("before", "")),
+            after=str(b.get("after", "")),
+            stage=str(b.get("stage", "*")),
+            file_rel=str(b.get("file", "")),
+            category=str(b.get("category", "")),
+            discipline=str(b.get("discipline", "*")),
+            journal=str(b.get("journal", "*")),
+            pattern=str(b.get("pattern", "")),
+            kind=str(b.get("kind", "lint") or "lint"),
+        )
+        proposals = rh.propose_rules(min_repeats=max(1, int(b.get("min_repeats", 2) or 2)))
+        return 200, {"lesson": lesson, "proposals": proposals}
+
+    def hermes_propose(self, q, b):
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        return 200, {"proposals": self.ros.roshermes.propose_rules(min_repeats=min_r)}
+
+    def hermes_rule_reject(self, q, b):
+        rid = str(b.get("rule_id", "")).strip()
+        return 200, {"rule": self.ros.roshermes.reject_rule(rid, str(b.get("reason", "")))}
+
+    def hermes_rule_pin(self, q, b):
+        root = self.need_root()
+        p = self.ros.roshermes.pin_project_rules(root)
+        return 200, {"pinned": str(p.relative_to(root))}
+
     def routes(self) -> Dict[Tuple[str, str], Callable]:
         # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
         return {
@@ -1417,6 +1491,9 @@ class Studio:
             ("POST", "/api/hermes/switch"): self.hermes_switch, ("GET", "/api/tools"): self.tools,
             ("POST", "/api/hermes/preview"): self.hermes_preview, ("POST", "/api/hermes/save"): self.hermes_save,
             ("POST", "/api/hermes/describe"): self.hermes_describe,
+            ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
+            ("POST", "/api/hermes/propose"): self.hermes_propose, ("POST", "/api/hermes/rules/reject"): self.hermes_rule_reject,
+            ("POST", "/api/hermes/rules/pin"): self.hermes_rule_pin,
         }
 
     def status_compat(self, q, b):

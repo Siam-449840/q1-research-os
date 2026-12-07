@@ -131,7 +131,7 @@ error_id,category,error,controls,enforcement,residual_risk
 130,Publication,Leaking confidential material to AI,H25,mandatory human gate,high
 131,Publication,Copyright infringement,C45;H24,fail-closed gate + human gate,medium
 132,Human,Fluency mistaken for quality,H21;H10;C74;H28;C81,fail-closed gate + human gate,high
-133,Human,Automation bias,C56;H10;C95;C97;C101;C104,fail-closed gate + human gate,medium
-134,Human,Blind trust in checking tools,H26;C97,mandatory human gate,high
+133,Human,Automation bias,C56;H10;C95;C97;C101;C104;C125,fail-closed gate + human gate,medium
+134,Human,Blind trust in checking tools,H26;C97;C125,mandatory human gate,high
 135,Human,Circular verification (AI checks AI),C47;H20,fail-closed gate + human gate,medium
 136,Human,Loss of own expertise,H21;H28;C81;H29,fail-closed gate + human gate,high

@@ -34,7 +34,8 @@ SAMPLE = {"stage": "intake", "what": "numbers", "reason": "the requirement chang
           "draft": False, "with_sources": True, "pdf": "", "tool": "Claude Code", "model": "claude", "text": "a lesson",
           "evidence": "manuscript/manuscript.md", "target": "protocol", "folder": "results/run1", "dataset_id": "D1",
           "track": "A", "files": "data/a.csv", "value": "0.42", "results_file": "results/t.csv",
-          "locator": "row=A1:col=estimate", "at": "manuscript/manuscript.md:12", "discipline": "hydrology"}
+          "locator": "row=A1:col=estimate", "at": "manuscript/manuscript.md:12", "discipline": "hydrology",
+          "rule_id": "HLR-1234abcd"}
 
 
 def sample(action):

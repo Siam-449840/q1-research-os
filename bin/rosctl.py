@@ -36,6 +36,7 @@ from rosstages import _check_search_log  # noqa: E402,F401  (used by tests throu
 from rospacket import *  # noqa: E402,F401,F403
 import rossetup  # noqa: E402
 import rosapps  # noqa: E402
+import roshermes  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
@@ -1573,6 +1574,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "stats-rigor": lambda root: check_stats_rigor(root, strict_ci=True),
     "cleaning-truth": check_cleaning_truth, "ledger-integrity": check_ledger_integrity,
     "ref-completeness": lambda root: check_reference_completeness(root, strict_unused_bib=True),
+    "hermes-rules": check_hermes_rules,
 }
 
 
@@ -1911,11 +1913,49 @@ def hermes_routes() -> Dict[Tuple[str, str], Callable]:
             raise ValueError("the text changed after the preview; preview again")
         return 200, {"saved": str(rosapps.save_bundle(bundle))}
 
-    return {("GET", "/api/state"): state, ("POST", "/api/preview"): preview, ("POST", "/api/save"): save}
+    def learning_state(q, b):
+        store = roshermes.load_rules_store()
+        return 200, {
+            "lessons_dir": str(roshermes.lessons_dir()),
+            "lessons": roshermes.load_lessons()[-100:][::-1],
+            "proposals": list(roshermes.load_proposals().values()),
+            "active_rules": list(store.get("rules", {}).values()),
+            "rule_set_version": store.get("version", 0),
+        }
+
+    def learn(q, b):
+        lesson = roshermes.record_lesson(
+            guidance=str(b.get("guidance", "")),
+            before=str(b.get("before", "")),
+            after=str(b.get("after", "")),
+            stage=str(b.get("stage", "*")),
+            file_rel=str(b.get("file", "")),
+            category=str(b.get("category", "")),
+            discipline=str(b.get("discipline", "*")),
+            journal=str(b.get("journal", "*")),
+            pattern=str(b.get("pattern", "")),
+            kind=str(b.get("kind", "lint") or "lint"),
+        )
+        proposals = roshermes.propose_rules(min_repeats=int(b.get("min_repeats", 2) or 2))
+        return 200, {"lesson": lesson, "proposals": proposals}
+
+    def propose(q, b):
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        return 200, {"proposals": roshermes.propose_rules(min_repeats=min_r)}
+
+    def reject(q, b):
+        rid = str(b.get("rule_id", "")).strip()
+        return 200, {"rule": roshermes.reject_rule(rid, str(b.get("reason", "")))}
+
+    return {
+        ("GET", "/api/state"): state, ("POST", "/api/preview"): preview, ("POST", "/api/save"): save,
+        ("GET", "/api/learning"): learning_state, ("POST", "/api/learn"): learn,
+        ("POST", "/api/propose"): propose, ("POST", "/api/rules/reject"): reject,
+    }
 
 
 def cmd_hermes(args: argparse.Namespace) -> int:
-    """Opt-in friction capture. Off by default; nothing leaves this computer."""
+    """Opt-in friction outbox + always-on local learning store. Nothing leaves this computer."""
     if args.action == "enable":
         print(f"Hermes is on ({rosapps.set_hermes(True)}). Bundles are scrubbed, previewed and kept in the local outbox; "
               f"nothing is sent anywhere.")
@@ -1925,14 +1965,88 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         print("Hermes is off.")
         return 0
     if args.action == "status":
+        rules_n = len(roshermes.load_rules_store().get("rules", {}))
+        lessons_n = len(roshermes.load_lessons())
         print(f"Hermes: {'on' if rosapps.hermes_enabled() else 'off'}; outbox {rosapps.hermes_dir() / 'outbox'} "
-              f"({len(rosapps.outbox())} bundles)")
+              f"({len(rosapps.outbox())} bundles); local learning: {lessons_n} lessons, {rules_n} active rules "
+              f"({roshermes.lessons_dir()})")
         return 0
     if args.action == "ui":
         return rosapps.serve(rosapps.AppServer(args.port, "hermes", hermes_routes()), not args.no_browser)
     if args.action == "list":
         for p in rosapps.outbox():
             print(p)
+        return 0
+    if args.action == "lessons":
+        items = roshermes.load_lessons()
+        for it in items:
+            print(f"{it['id']} [{it['category']}/{it['stage']}] {it['guidance']}")
+        print(f"{len(items)} local lesson(s) in {roshermes.lessons_dir()}")
+        return 0
+    if args.action == "learn":
+        try:
+            lesson = roshermes.record_lesson(
+                guidance=args.guidance or args.message or "",
+                before=args.before or "",
+                after=args.after or "",
+                stage=args.stage or "*",
+                file_rel=args.file or "",
+                category=args.category or "",
+                discipline=args.discipline or "*",
+                journal=args.journal or "*",
+                pattern=args.pattern or "",
+                kind=args.kind or "lint",
+            )
+            props = roshermes.propose_rules(min_repeats=args.min_repeats)
+        except ValueError as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        pending = [p for p in props if p.get("status") == "pending"]
+        print(f"recorded local lesson {lesson['id']} (category={lesson['category']}, sig={lesson['signature']}); "
+              f"{len(pending)} pending proposal(s)")
+        return 0
+    if args.action == "proposals":
+        props = roshermes.propose_rules(min_repeats=args.min_repeats)
+        for p in props:
+            print(f"{p['id']} v{p['version']} [{p['status']}] ({p['kind']}/{p['category']}, repeats={p['repeat_count']}) "
+                  f"{p['guidance']}")
+        print(f"{len(props)} proposal(s) total")
+        return 0
+    if args.action in {"accept-rule", "rollback-rule"}:
+        refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+        if refusal:
+            print(f"REFUSED: {refusal}")
+            print(f"AI agents: STOP here; only the human researcher may run `rosctl hermes {args.action}`.")
+            return 3
+        rid = (args.rule_id or args.id or "").strip()
+        if not rid:
+            print(f"error: `rosctl hermes {args.action}` requires --rule-id <HLR-...>")
+            return 2
+        try:
+            res = (roshermes.accept_rule(rid, note=args.note or "")
+                   if args.action == "accept-rule"
+                   else roshermes.rollback_rule(rid, reason=args.note or ""))
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        print(f"{args.action}: {res['id']} -> {res['status']}")
+        return 0
+    if args.action == "reject-rule":
+        rid = (args.rule_id or args.id or "").strip()
+        if not rid:
+            print("error: `rosctl hermes reject-rule` requires --rule-id <HLR-...>")
+            return 2
+        try:
+            res = roshermes.reject_rule(rid, reason=args.note or "")
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        print(f"reject-rule: {res['id']} -> {res['status']}")
+        return 0
+    if args.action == "pin-rules":
+        root = find_root(Path.cwd())
+        p = roshermes.pin_project_rules(root)
+        print(f"pinned active Hermes rules to {p.relative_to(root)}")
         return 0
     if args.message:
         bundles = [rosapps.make_bundle(version=VERSION, command=args.command or "", message=args.message)]
@@ -2138,14 +2252,29 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     s.set_defaults(fn=cmd_studio)
-    s = sub.add_parser("hermes", help="app 2: opt-in friction capture: status|enable|disable|preview|save|list|ui "
-                                      "(scrubbed, previewed, local outbox only)")
-    s.add_argument("action", choices=["status", "enable", "disable", "preview", "save", "list", "ui"])
+    s = sub.add_parser("hermes", help="app 2: friction outbox + always-on local learning: status|enable|disable|preview|"
+                                      "save|list|ui|learn|lessons|proposals|accept-rule|reject-rule|rollback-rule|pin-rules")
+    s.add_argument("action", choices=["status", "enable", "disable", "preview", "save", "list", "ui",
+                                      "learn", "lessons", "proposals", "accept-rule", "reject-rule",
+                                      "rollback-rule", "pin-rules"])
     s.add_argument("--id", default="")
+    s.add_argument("--rule-id", default="", help="Hermes rule proposal id (HLR-...) for accept/reject/rollback")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     s.add_argument("--message", default="", help="describe a problem instead of using the saved BLOCKED state")
     s.add_argument("--command", default="", help="the command that failed (with --message)")
+    s.add_argument("--guidance", default="", help="imperative lesson text for `hermes learn`")
+    s.add_argument("--before", default="", help="snippet before human edit (`hermes learn`)")
+    s.add_argument("--after", default="", help="snippet after human edit (`hermes learn`)")
+    s.add_argument("--stage", default="*", help="stage scope (default *)")
+    s.add_argument("--file", default="", help="edited file relative path (area only stored)")
+    s.add_argument("--category", default="", help="lesson category (caption, figure, stats, cleaning, latex, prose, ...)")
+    s.add_argument("--discipline", default="*", help="discipline scope (default *)")
+    s.add_argument("--journal", default="*", help="journal scope (default *)")
+    s.add_argument("--pattern", default="", help="optional safe regex anti-pattern for lint/gate rules")
+    s.add_argument("--kind", default="lint", choices=list(roshermes.RULE_KINDS), help="rule type: lint|gate|playbook|template")
+    s.add_argument("--min-repeats", type=int, default=2, help="repeat count needed to propose a rule (default 2)")
+    s.add_argument("--note", default="", help="note/reason for accept-rule, reject-rule or rollback-rule")
     s.set_defaults(fn=cmd_hermes)
     s = sub.add_parser("maintainer", help="app 3: cluster Hermes bundles, draft regression-test stubs, track triage")
     s.add_argument("--inbox", default="", help="folder of bundles (default: your Hermes outbox)")
