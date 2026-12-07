@@ -1,68 +1,67 @@
-# data: Data acquisition and provenance
+# Stage 4 (`data`): Data Acquisition, Hashing, Schema & Cleaning Truth
 
-**Goal:** every byte of input data is legally obtained, documented, hashed and read-only, so anyone can
-reproduce the study and nobody (including you) can silently change the inputs.
+## Goal
+Acquire all datasets into read-only `data/raw/<dataset_id>/`, record cryptographic SHA-256 provenance, validate units/types/ranges/dates, check PII/ethics compliance, and verify every processed dataset's row counts and cleaning script against raw inputs (`C25`–`C28`, `C58`, `C77`, `C78`, `C80`, `C123`).
 
-## Steps
+## Step-by-Step Procedure (One Action Per Step)
 
-0. **Discovery (only if the protocol's datasets are insufficient or unavailable).** Search, in order:
-   `.ros/domain/DATASETS.md`; official portals named there; research-data repositories with open
-   APIs (Zenodo `https://zenodo.org/api/records?q=...`, Harvard Dataverse
-   `https://dataverse.harvard.edu/api/search?q=...`, Figshare, Dryad, PANGAEA); and "data papers" in
-   journals such as Scientific Data or Earth System Science Data (via `q1-literature`). For each
-   candidate record: coverage, unit, license, size, version, and whether independent validation data
-   exist. Write candidates to `ledgers/DECISION_LOG.csv`; adding or replacing a dataset needs the
-   owner's approval (PROPOSAL §12) and a `## Deviations` entry.
-1. For each dataset in the protocol, write a download script in `analysis/` (e.g.
-   `analysis/00_get_<dataset>.py`). Prefer official APIs and documented bulk endpoints. Respect rate
-   limits and terms of use. Never scrape publisher or login-protected sites.
-2. Run each with `rosctl run -- python analysis/00_get_<dataset>.py`. Save into `data/raw/<dataset_id>/`.
-   If a download fails, STOP and report: do not substitute another dataset without owner approval.
-3. Check the size limit in `PROPOSAL.md` §11 before large downloads; ask if it would be exceeded.
-4. Hash: `rosctl hash data/raw/<dataset_id>` (prints one folder-level hash row covering every file inside
-   the folder, C78; or pass an individual file path) and copy the row into `ledgers/DATA_PROVENANCE.csv`, with
-   source URL, version/access date and license.
-5. Make raw data read-only on disk (`chmod -R a-w data/raw/<dataset_id>`).
-6. Write `data/DATA_CARD.md`: coverage, units, variables, known issues, license, leakage risks.
-7. **Data sanity report** (exploratory, not confirmatory): `analysis/01_data_audit.py` writes
-   `results/data_audit/` (row counts, missingness, ranges, duplicates, outliers, unit checks,
-   spatial/temporal coverage maps). Look for impossible values (negative yields, rainfall > records,
-   dates out of season). Record issues in DATA_CARD.
-8. `rosctl gate data`.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context data
+   # Read every manifest file, write notes/ctx_data.md with L<n> + verbatim quotes
+   rosctl context data --save-from notes/ctx_data.md
+   rosctl context data --check
+   ```
+   - **If `rosctl context data --check` fails:** stop and fix the summary first.
+2. Acquire datasets without ever modifying raw files afterward (`C25`, `C26`, `C77`, `C78`):
+   - **Public URL dataset:**
+     ```bash
+     rosctl fetch <URL> --id D1 --license "<license from source page>" --name "<short name>"
+     ```
+   - **Owner-collected or restricted dataset:**
+     ```bash
+     rosctl add-data <local_path> --id D2 --origin owner-collected --license "<terms>" --source "<campaign/instrument>" --ethics "approval <committee ref>"
+     ```
+     (For `owner-collected`, also write `data/COLLECTION_PROTOCOL.md` >= 150 words; for `primary-data` mode or PII columns, write `data/ETHICS.md` documenting approval/exemption and consent, `C28`, `C80`.)
+   - **If download fails or a URL requires authentication:** stop and report the exact failure; ask the researcher to download the file and supply its local path for `rosctl add-data`.
+   - Exact `ledgers/DATA_PROVENANCE.csv` header: `dataset_id,name,source_url,version_or_access_date,license,path,sha256,size_bytes,notes,origin,ethics`.
+3. Write `data/DATA_CARD.md` (>= 100 words: source, units, spatial/temporal coverage, missingness, known caveats) and `data/SCHEMA.csv` with exact header:
+   `file,column,type,unit,min,max,date_format,coded_numeric,notes`
+   Run `rosctl check schema` (`C27`).
+4. Run a logged audit/cleaning script ONLY via `rosctl run` writing audit summaries to `results/data_audit/` and cleaned outputs to `data/processed/` (NEVER edit `data/raw/`):
+   ```bash
+   rosctl run -- python3 analysis/01_clean.py
+   ```
+   - When joining/indexing CSV rows in Python, NEVER use an unguarded dict comprehension over potentially duplicate or empty keys — assert key uniqueness and explicitly filter empty/aggregate rows first (`C123`).
+5. Record every sequential cleaning transformation in `ledgers/DATA_CLEANING_LOG.csv` with exact header:
+   `step,input_file,output_file,rule,rows_in,rows_out,script,notes`
+   - Initial `rows_in` MUST equal the exact raw CSV row count, sequential steps MUST chain (`rows_out == next rows_in`), final `rows_out` MUST equal the processed CSV row count, and every row drop MUST state a non-empty rule (`C58`, `C123`).
+6. Run the data verifiers and stage gate:
+   ```bash
+   rosctl check schema
+   rosctl check cleaning
+   rosctl check cleaning-truth
+   rosctl gate data
+   ```
+   - **If any check fails:** fix the cleaning script or schema mismatch and re-run via `rosctl run`; never edit `data/raw/` or fake row counts.
 
-## Failure modes
+## Worked Example
 
-- Manually downloaded files with no script and no access date.
-- Editing a raw CSV "to fix a typo" (do it in processing code instead).
-- Ignoring licenses that forbid redistribution (then share code + access steps, not the data).
+```bash
+rosctl fetch https://example.org/plots.csv --id D1 --license "CC-BY-4.0" --name "yield plots"
+rosctl check schema
+rosctl run -- python3 analysis/01_clean.py
+rosctl check cleaning-truth
+rosctl gate data
+```
 
-## v1.2 requirements (enforced)
+## Common Mistakes (From Real Evidence)
 
-- `data/SCHEMA.csv` (`file,column,type,unit,min,max,date_format,coded_numeric,notes`) for every analysed
-  column: units mandatory for continuous/count, date formats mandatory, plausible min/max. `rosctl` scans the
-  files for out-of-range values (e.g. kg/ha vs t/ha), decimal commas, Bengali digits, wrong date formats and
-  spreadsheet-mangled IDs [E33,E110-E112].
-- Personal data (names, phones, e-mails, NIDs) in raw files requires `data/ETHICS.md` (>= 80 words) [E37,E124].
-- Anything in `data/processed/` requires `ledgers/DATA_CLEANING_LOG.csv` (`rows_in`, `rows_out`, `rule`,
-  `script`): no silent cleaning [E34].
+- **Unguarded dict-key collision during cleaning (pilot `RC-09`, `C123`):** Building `{(r["Code"], int(r["Year"])): r}` silently collapsed ~1,962 empty-`Code` aggregate rows before the filter step; guard empty/duplicate keys explicitly and log exact `rows_in`/`rows_out`.
+- **Silent Excel dates, decimal commas, or Bengali numerals (`C27`, `E111`, `E112`):** Always declare `date_format` and `unit` in `data/SCHEMA.csv` and run `rosctl check schema`.
+- **Modifying a file inside `data/raw/` (`C25`, `C78`, `E104`):** Instantly breaks raw SHA-256 verification; write all cleaned files to `data/processed/`.
 
-## Fast path (v1.3)
+## Done When
 
-`rosctl fetch <URL> --id <D#> --license "<license text from the source page>" [--max-mb N]` downloads into
-`data/raw/<D#>/`, hashes the file, adds the DATA_PROVENANCE row, logs the run and makes the file read-only.
-Use download scripts (via `rosctl run`) only for multi-file or API-paginated sources.
-
-## Your own or restricted data (v2 P0, enforced)
-
-Data that has no public URL (your field trial, survey, lab measurements, or a collaborator's data under an
-agreement) is added with:
-
-`rosctl add-data <file-or-folder> --id <D#> --origin owner-collected|restricted --license "<terms>" --source "<campaign, instrument or agreement reference>" --ethics "approval <committee ref>" | "exempt: <reason>" | "not applicable: <reason>"`
-
-It copies the data into `data/raw/<D#>/` (the original is not touched), hashes it, writes the provenance row
-with `origin` and `ethics`, logs the run and makes the files read-only. Own data also needs
-`data/COLLECTION_PROTOCOL.md` (>= 150 words: who, when, where, instrument, sampling, consent, quality control)
-(C77). Never invent a URL for data that has none.
-
-A dataset folder is hashed over every file it contains, so a changed, added or removed file fails data (C78).
-`rosctl hash <folder>` prints the folder hash.
+- `rosctl check schema`, `rosctl check cleaning`, and `rosctl check cleaning-truth` exit `0`.
+- `rosctl gate data` prints `data PASSED`.

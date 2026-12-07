@@ -1,61 +1,70 @@
-# intake: Proposal intake and lint
+# Stage 0 (`intake`): Proposal Intake, Writing Profile & Lint
 
-**Goal:** make sure the brief is specific enough that 90 % autonomous work will go in the right direction.
-Garbage in, garbage out: a vague proposal is the single biggest threat to a Q1 outcome.
+## Goal
+Validate that the researcher's proposal (`PROPOSAL.md` on Track B, or `proposal/BRIEF.md` on Track A) is specific, falsifiable, feasible, and has a researcher-fixed Stage 0 `writing_profile` before any literature search or coding begins.
 
-## Track first
+## Step-by-Step Procedure (One Action Per Step)
 
-`rosctl track show` says which track this project is on. The owner chose it at `rosctl init --track A|B`; only the
-owner can switch it (`rosctl track set`, in a real terminal), and a switch resets every pass and approval.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context intake
+   # Read every manifest file, write notes/ctx_intake.md with L<n> + verbatim quotes (>= 12 chars)
+   rosctl context intake --save-from notes/ctx_intake.md
+   rosctl context intake --check
+   ```
+   - **If `rosctl context intake --check` fails:** stop, re-read the missing/misquoted file, fix the summary, and re-run before editing anything.
+2. Check the project's proposal track (`C104`):
+   ```bash
+   rosctl track show
+   ```
+   - Never run `rosctl track set` yourself (owner-only).
+3. If the researcher provided an external proposal file (`.md`, `.txt`, `.docx`, `.pdf`), import it without overwriting existing owner text (`C86`):
+   ```bash
+   rosctl import-proposal <path_to_file>
+   ```
+   This writes `proposal/IMPORT_REPORT.md` and preserves the original read-only under `proposal/source/`.
+   - **If `import-proposal` fails (missing `pandoc`/`pdftotext` or scanned PDF):** stop and report the exact error to the researcher.
+4. Check which track applies:
+   - **Track A:** Fill `proposal/BRIEF.md` with the researcher (do NOT draft `PROPOSAL.md` until after `literature` approval).
+   - **Track B:** Complete every required section in `PROPOSAL.md` (`C21`, `C22`, `C67`, `C84`, `C85`), including the mandatory **`### Writing Profile`** block inside `## 0. Metadata` (`C130`):
+     - `Author count:` `single (1)` | `multiple (N)`
+     - `Manuscript language:` default `English`; `Bangla` or other only if target journal requires it
+     - `English variant:` `US` | `UK` | `not applicable`
+     - `Discipline style:` `STEM` | `Social science` | `Humanities` | `journal-defined`
+     - `Voice preference:` `journal default` | `active "we" allowed` | `mostly passive`
+     - `Journal language guide URL:` official `https://` URL + 6 `Guide — ...` lines (`language`, `US/UK English`, `voice and person`, `tense`, `abbreviations`, `units`) quoted from the guide or `not specified in guide`.
+   - **If `Method source: own` (`C84`):** ensure the researcher wrote `protocol/OWNER_METHOD.md` (>= 150 words; agents never edit it).
+   - **If any researcher input is missing:** write `UNKNOWN — needs researcher` and ask the researcher; never invent values (`E144`).
+5. Log any intake design decision in `ledgers/DECISION_LOG.csv` with exact header:
+   `timestamp_utc,stage,decision,options_considered,rationale,decided_by`
+6. Run the intake verifiers:
+   ```bash
+   rosctl lint-proposal
+   rosctl writing-profile check
+   rosctl check permissions
+   rosctl gate intake
+   ```
+   - **If `rosctl gate intake` fails:** list every blocker with its exact section/line and resolve with the researcher (max 3 retries before stopping).
 
-- **Track A (no proposal yet):** intake checks only `proposal/BRIEF.md`. Interview the owner in short rounds (the
-  `q1-proposal` skill, Mode A) and help them fill the brief in their own words: topic, question idea, data idea,
-  setting, journal idea. Write no gap claims, references or DOIs now: they come from the literature stage, and you
-  draft PROPOSAL.md only after the literature approval. Then `rosctl gate intake`. Editing the brief later makes the
-  later stages stale (`rosctl change proposal/BRIEF.md --reason "..."`).
-- **Track B (the owner's proposal):** follow the steps below. A `proposal/BRIEF.md` in a Track B project blocks
-  intake, and so does a PROPOSAL.md Metadata line that names the other track.
+## Worked Example
 
-## Steps (Track B)
+```bash
+rosctl track show
+rosctl lint-proposal
+rosctl writing-profile check
+rosctl gate intake
+```
+Expected final output: `intake PASSED. Next stage: understanding`
 
-1. Read `PROPOSAL.md` completely, then `.ros/domain/DOMAIN.md`.
-2. If the owner gave a Word, PDF or text proposal, run `rosctl import-proposal <file>` first and read
-   `proposal/IMPORT_REPORT.md`. Restructure the imported text into the template using only the owner's words; list
-   every missing section as a question for the owner. Then run `rosctl lint-proposal`. Record the score.
-   If Method source is own, read `protocol/OWNER_METHOD.md` and implement it as written later; never edit it.
-3. Beyond the linter, judge the proposal as a demanding PI would. For each item, write a finding:
-   - Is the contribution one clear sentence a Q1 editor would care about? Is it more than "apply method
-     M to region R"? If it is only that, propose 2–3 sharper framings (new question, transfer test,
-     mechanism, decision-relevant metric).
-   - Are hypotheses falsifiable, with rival explanations and decision rules?
-   - Is the validation strategy matched to the data's dependence structure (see
-     `.ros/domain/PITFALLS.md`)?
-   - Are the baselines the strongest current ones (not straw men)?
-   - Is every dataset realistically accessible under the stated constraints?
-   - Do the target journals actually publish this type of paper?
-4. Do **not** rewrite the owner's intent. Use the `q1-proposal` skill to propose concrete edits as a
-   diff or a list, and ask the owner to accept/reject each. The owner edits `PROPOSAL.md` (or tells you
-   to apply the accepted edits).
-5. Re-run `rosctl lint-proposal` until it has no blockers, then `rosctl gate intake`.
+## Common Mistakes (From Real Evidence)
 
-## Output
+- **Blank or guessed `writing_profile` (`E146`, `E147`):** Leaving `<placeholder>` or guessing `author_count`/`english_variant` blocks `lint-proposal` and `approve proposal`.
+- **Leading research questions (`E83`, `E84`, `C22`):** "Why does model A beat model B?" is blocked; use neutral phrasing ("How does model A compare with model B?").
+- **Fewer than 5 prior works cited by DOI in `## 3. State of Knowledge and Gap` (`C67`):** Blocks `intake` immediately.
+- **Unresolved `UNKNOWN — needs researcher` markers left in `PROPOSAL.md` (`C132`, `E144`):** Resolve every marker with the researcher before passing the gate.
 
-- A short "Proposal review" checkpoint (what is strong, what is risky, accepted edits).
-- `ledgers/DECISION_LOG.csv` rows for any framing decision.
+## Done When
 
-## Failure modes
-
-- Accepting a "new region, same method" contribution without challenge.
-- Silently changing the research question.
-- Starting literature with datasets that have never been opened.
-
-## v1.5 proposal requirements (enforced by `rosctl lint-proposal`, C67)
-
-The intake gate now blocks a proposal unless it has: >= 5 prior works cited by DOI or `[@citekey]` in
-"State of Knowledge and Gap"; a gap type (evidence, method, data/coverage, contradiction, transferability);
-for every hypothesis a rival explanation, discriminating prediction, decision rule and smallest effect size
-of interest; access status for every dataset; an uncertainty method (bootstrap, CI, posterior...); a
-multiplicity method (Holm, FDR...) or "single confirmatory test"; a sample-size, power or precision
-justification; a null-result plan ("If hypotheses fail"); >= 3 threats each with a mitigation; >= 3 planned
-figures. Labels alone do not count: write the method. Never invent references to reach five: if the owner
-has fewer, search first (`rosctl search`) and add only works you can verify.
+- `rosctl context intake --check` exits `0`.
+- `rosctl lint-proposal` and `rosctl writing-profile check` exit `0` (Track B).
+- `rosctl gate intake` prints `intake PASSED`.

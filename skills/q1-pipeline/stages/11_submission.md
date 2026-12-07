@@ -1,63 +1,79 @@
-# submission: Submission package (prepared by the agent, submitted by the owner)
+# Stage 11 (`submission`): LaTeX-First / Word Submission Pack, Render Audit & Human Handoff
 
-## Steps
+## Goal
+Assemble a verified, journal-compliant submission package — **LaTeX-first** whenever the target journal accepts LaTeX (using an official SHA-256-verified publisher template and Aries Editorial Manager 2025 compliance, `C127`), or polished **Word-only** (`submission/out/manuscript.docx`, `C76`, `C94`) — verify every page and final audit dimension (`C99`, `C115`, `C118`, `C124`, `C130`, `C132`), and hand off to the researcher to submit personally (the OS NEVER submits).
 
-1. **Journal verification.** For the chosen journal, fill `submission/JOURNAL_CHECK.csv`: publisher,
-   ISSN, quartile, `quartile_source` (e.g. SJR <year>, JCR <year>), `checked_date`, scope fit,
-   APC / subscription route, AI-policy URL. Quartiles change yearly and differ by category: the owner
-   must verify on scimagojr.com / JCR and set `owner_verified=yes`. Check "Think. Check. Submit." to
-   avoid predatory journals.
-2. **Format** to the journal profile fixed in protocol (re-check the guide for changes since then): the manuscript gate
-   already enforced structure and limits. Build the Word file with `rosctl export-docx` (journal CSL style;
-   the journal's Word template as `submission/reference.docx` if it offers one). Graphical abstract and
-   LaTeX templates: K-Dense `venue-templates` if installed.
-   **Render and look at every page (C94).** `rosctl render` turns `submission/out/manuscript.docx` into a PDF
-   with LibreOffice. If LibreOffice is not installed it stops with BLOCKED: ask the owner to install it
-   (`brew install --cask libreoffice`, about 700 MB) or to open the DOCX in Word, save it as PDF and run
-   `rosctl render --pdf <file>`. It writes `submission/RENDER_REPORT.md` (a compliance matrix, one row per
-   journal requirement, plus one row per page) and page previews in `submission/out/pages/`. Blank pages, ink at
-   the page edge, `??`, broken Word references, raw `@citekeys`, `[Source:` tags, the DRAFT banner and
-   placeholders flag a page. Fix the cause, re-export, re-render. The submission gate needs a report for the
-   current manuscript and PDF that lists every page, with nothing flagged or failing. Look at the previews
-   yourself too: the automatic checks cannot judge layout quality.
-3. **Cover letter** (`submission/COVER_LETTER.md`): the problem, the contribution in 2–3 sentences, why
-   this journal (cite 1–2 recent papers from it), confirmation of originality and no concurrent
-   submission, data/code availability, AI-use declaration, suggested reviewers (only cited authors,
-   no conflicts, the owner decides).
-4. **Reproducibility archive:** code, lock file, processed data (if license allows), `README`,
-   `CITATION.cff`, license; zipped and ready for Zenodo (the owner uploads and inserts the DOI).
-5. **Preprint** (optional, owner decides; check journal policy first).
-6. Tick `submission/SUBMISSION_CHECKLIST.md` only with evidence. Owner runs the institutional similarity
-   check (Turnitin/iThenticate).
-7. `rosctl gate submission`.
-8. **Final report (C99).** Run `rosctl report`. It writes `submission/FINAL_REPORT.md`: what passed, what
-   failed, what is unverified (gate warnings, open HYPOTHESIS/UNKNOWN gap-hunt items) and what only the owner
-   can do (pending or outdated approvals, every checklist override, submitting). It also runs the final audit
-   (methodology, statistics, ethics, originality, reviewer) that `rosctl export-docx` needs for the final Word
-   file. Show the owner the Failed and Unverified lists; never shorten them.
+## Step-by-Step Procedure (One Action Per Step)
 
-## Separated package (C118)
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context submission
+   # Read every manifest file, write notes/ctx_submission.md with L<n> + verbatim quotes
+   rosctl context submission --save-from notes/ctx_submission.md
+   rosctl context submission --check
+   ```
+   - **If `rosctl context submission --check` fails:** stop and fix the summary first.
+2. Confirm the manuscript frozen at `human_review` has not been altered (`C126`):
+   ```bash
+   rosctl check human-review-lock
+   ```
+3. Complete the journal verification and administrative files (`C50`, `C51`, `C115`, `C118`):
+   - `submission/JOURNAL_CHECK.csv` with exact header:
+     `journal,publisher,issn,quartile,quartile_source,checked_date,scope_fit,apc_or_route,ai_policy_url,owner_verified`
+     (Requires `owner_verified=yes`, real `quartile_source`, `checked_date`, and verifiable `https://` `ai_policy_url`.)
+   - `submission/COVER_LETTER.md` (>= 150 words; scope qualifiers must match Abstract/Highlights, `C115`).
+   - `submission/SUBMISSION_CHECKLIST.md` (>= 20 words, zero unchecked `- [ ]` boxes).
+   - Confirm no leading-underscore draft `manuscript/_*.md` remains (`C66`) and no `[Source: ...]` tag leaks into submission files (`C124`).
+4. Build the submission manuscript in the journal's required format (`C127`, `C76`):
+   - **If the journal accepts LaTeX (default when accepted — check `submission/REQUIREMENTS.csv`):**
+     ```bash
+     rosctl template list
+     rosctl template fetch <template_id> --from <official_archive_path>
+     rosctl template verify
+     rosctl export-latex --compile
+     rosctl build-pack
+     ```
+     - **If `latexmk`/`pdflatex` is not installed or compile reports errors/undefined refs:** STOP and report exact log errors; never invent a `.cls` file or hide compile errors (`C127`).
+   - **For Word-only journals (or supplemental DOCX render audit):**
+     - Place any journal Word template at `submission/reference.docx`.
+     - Run `rosctl export-docx` (builds `submission/out/manuscript.docx`) and `rosctl render` (or `rosctl render --pdf <word_saved.pdf>` if LibreOffice is absent), which writes `submission/RENDER_REPORT.md` and page previews in `submission/out/pages/` (`C76`, `C94`).
+     - **If LibreOffice or `poppler` (`pdftoppm`/`pdftotext`) is missing:** stop and report the exact install hint; never fake `submission/RENDER_REPORT.md`.
+5. Run the complete submission audit and generate `submission/FINAL_REPORT.md` (`C99`):
+   ```bash
+   rosctl check latex-submission
+   rosctl check ref-completeness
+   rosctl check academic-language
+   rosctl check output-hygiene
+   rosctl check scope-creep
+   rosctl report
+   rosctl gate submission
+   rosctl packet submission
+   ```
+   - **If `rosctl report` or `rosctl gate submission` fails:** fix every reported blocker and re-run.
+6. STOP and hand `review/PACKET_submission.md`, `submission/FINAL_REPORT.md`, and `submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md` to the researcher for `rosctl approve submission` (`H22`–`H26`, `H28`). **The researcher uploads and submits the manuscript personally in their own browser.**
 
-The journal receives separate files, never one combined document: `manuscript/manuscript.md` (main manuscript only),
-`manuscript/supplementary_material.md` (compact supplementary tables and figures; tables over 60 rows and per-run
-data go to the replication archive), `manuscript/figures/` (one vector PDF/SVG and one high-resolution PNG/TIFF per
-figure), and the pack: `submission/TITLE_PAGE.md`, `HIGHLIGHTS.md`, graphical abstract, `COVER_LETTER.md`,
-`REPORTING_CHECKLIST.md` and `HUMAN_SUBMISSION_PLAYBOOK.md`. A combined preview is named `INTERNAL_...` and is never
-uploaded. Fill in `submission/HUMAN_SUBMISSION_PLAYBOOK.md` with anything specific to this journal: it is the A-to-Z
-list the owner follows after this stage.
+## Worked Example
 
-## Human gate
+```bash
+rosctl template fetch elsarticle --from ~/Downloads/elsarticle.zip
+rosctl export-latex --compile
+rosctl build-pack
+rosctl export-docx
+rosctl render
+rosctl report
+rosctl gate submission
+rosctl packet submission
+```
 
-**HARD STOP.** The Stage 10 output is a verified candidate, not the final paper. The owner works through `HUMAN_SUBMISSION_PLAYBOOK.md` (rewrite in their own voice, similarity check, Zenodo DOI, portal metadata), runs `rosctl approve submission`, and **submits personally**. The agent never
-submits, never creates journal accounts, never emails editors.
+## Common Mistakes (From Real Evidence)
 
-## v1.2 requirements (enforced)
+- **Shipping DOCX to a LaTeX-accepting journal or fabricating a look-alike `.cls` (`C127`):** Always verify official template SHA-256 in `submission/TEMPLATE_SOURCE.csv` via `rosctl template fetch`.
+- **Subdirectory paths or `\write18` in Aries EM 2025 LaTeX uploads (`C127`):** `rosctl build-pack` enforces flat filenames, single `.bib`, `booktabs`, and zero shell-escape.
+- **Dangling `[Source: ...]` tags or empty rendered `## References` (pilot `RC-11`, `C124`):** Blocked by `check_reference_completeness`.
+- **Scope drift between Abstract, Highlights, and Cover Letter (`C115`):** Keep qualifiers (`irrigated`/`rainfed`, `in-sample`/`out-of-sample`, etc.) identical across all submission texts.
 
-Save the current guide for authors of the target journal as `submission/GUIDE_FOR_AUTHORS.(pdf|html|txt)` or
-as pages under `submission/guide/` [E72]. At `rosctl approve submission` the owner confirms H22-H26 (administrative statements true, journal facts
-verified, similarity check, no confidential material sent to forbidden AI services, checker outputs reviewed).
+## Done When
 
-## v1.6 (human gate)
-
-At `rosctl approve submission` the owner also confirms H28: they revised every section in their own words, can
-explain every sentence and number without the AI, and the generative-AI declaration is accurate.
+- `rosctl check latex-submission`, `rosctl check academic-language`, `rosctl check output-hygiene`, and `rosctl report` exit `0`.
+- `rosctl packet submission` reports `gate PASS (0 blockers)`.
+- Researcher runs `rosctl approve submission` and `rosctl gate submission` prints `submission PASSED`.

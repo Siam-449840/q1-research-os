@@ -37,19 +37,19 @@ MAX_LIT_TEXTS = 12
 MIN_QUOTE_CHARS = 12
 
 STAGE_SKILLS: Dict[str, List[str]] = {
-    "intake": ["q1-pipeline"],
-    "understanding": ["q1-pipeline", "literature-review"],
-    "literature": ["q1-pipeline", "literature-review", "citation-verifier"],
-    "protocol": ["q1-pipeline", "journal-format"],
-    "data": ["q1-pipeline"],
-    "analysis": ["q1-pipeline", "stats-recompute"],
-    "recompute": ["q1-pipeline", "stats-recompute"],
-    "figures": ["q1-pipeline", "journal-format"],
-    "manuscript": ["q1-pipeline", "manuscript-writer", "citation-verifier", "journal-format"],
-    "review": ["q1-pipeline", "review-panel", "citation-verifier"],
-    "human_review": ["q1-pipeline", "manuscript-writer"],
-    "submission": ["q1-pipeline", "journal-format", "citation-verifier"],
-    "revision": ["q1-pipeline", "review-panel", "manuscript-writer"],
+    "intake": ["q1-pipeline", "q1-proposal"],
+    "understanding": ["q1-pipeline", "q1-literature"],
+    "literature": ["q1-pipeline", "q1-literature", "q1-verify"],
+    "protocol": ["q1-pipeline", "q1-proposal"],
+    "data": ["q1-pipeline", "q1-verify"],
+    "analysis": ["q1-pipeline", "q1-verify"],
+    "recompute": ["q1-pipeline", "q1-verify"],
+    "figures": ["q1-pipeline", "q1-write", "q1-verify"],
+    "manuscript": ["q1-pipeline", "q1-write", "q1-verify"],
+    "review": ["q1-pipeline", "q1-review", "q1-verify"],
+    "human_review": ["q1-pipeline", "q1-write", "q1-verify"],
+    "submission": ["q1-pipeline", "q1-write", "q1-verify"],
+    "revision": ["q1-pipeline", "q1-review", "q1-write", "q1-verify"],
 }
 
 STAGE_LEDGERS: Dict[str, List[str]] = {

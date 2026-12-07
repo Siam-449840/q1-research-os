@@ -1,50 +1,68 @@
-# understanding: know the field before designing the study
+# Stage 1 (`understanding`): Field Understanding & Independent Examiner
 
-**Goal:** the owner can explain the field's core concepts, main methods and open debates in their own words,
-knows what they do not know yet, and an independent examiner has confirmed it. A study designed by someone
-who does not understand the field produces a paper that reviewers take apart, however clean the pipeline.
+## Goal
+Confirm the human researcher genuinely understands the core concepts, key methods, and open debates of the field before literature synthesis and protocol design (`C81`, `H29`, `E136`).
 
-## Agent: teach, then test (do not do the owner's part)
+## Step-by-Step Procedure (One Action Per Step)
 
-1. From the proposal and the cited works, list the 10–20 concepts the study depends on (definitions,
-   measurement, standard methods, known pitfalls from `.ros/domain/PITFALLS.md`, the main debate).
-2. For each concept, find a verified source: `rosctl add-ref <DOI>` (a review or textbook chapter where
-   possible), then `rosctl fetch-text <citekey>`. Never cite from memory.
-3. Teach each concept to the owner in their communication language: a short explanation, one example from
-   the domain, one common misconception, and the source. Use the source text, not your recollection.
-4. Ask the owner check questions (why, not what): "Why does random cross-validation overstate accuracy for
-   district data?" Mark each answer: correct / partly / not yet, explain the gap, re-teach, ask again.
-5. Fill `understanding/UNDERSTANDING.md` sections **Core concepts** (one bullet per concept with its
-   `[@citekey]`) and help the owner list **What I do not know yet**. Do NOT write **In my own words**: the
-   owner writes it, without copying from you.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context understanding
+   # Read every manifest file, write notes/ctx_understanding.md with L<n> + verbatim quotes
+   rosctl context understanding --save-from notes/ctx_understanding.md
+   rosctl context understanding --check
+   ```
+   - **If `rosctl context understanding --check` fails:** stop and fix the summary before editing any file.
+2. Add at least 10 foundational references by DOI ONLY via `rosctl add-ref` (`C01`, `C81`):
+   ```bash
+   rosctl add-ref <DOI_1> <DOI_2> ...
+   rosctl verify-refs
+   ```
+   This populates `refs/refs.bib` and `ledgers/REFERENCE_VERIFICATION.csv`.
+   - **If a DOI fails resolution:** stop and report the unresolvable DOI; never write BibTeX from memory.
+3. Help the researcher populate `understanding/UNDERSTANDING.md` with three mandatory sections (`C81`):
+   - `## Core concepts`: >= 10 bullet entries, each citing a verified `[@citekey]` in `refs/refs.bib`.
+   - `## In my own words`: >= 300 words written **by the human researcher** explaining the problem, main methods, and open debate (do NOT ghostwrite this section for the researcher).
+   - `## What I do not know yet`: >= 3 honest bullet points listing real knowledge gaps.
+4. Arrange an independent examiner (human supervisor or different model family not logged as drafting in `ledgers/AI_USAGE_LOG.csv`) to write `review/PRE_REVIEW_understanding.md` (>= 150 words) starting with:
+   ```markdown
+   Reviewer: <human name or independent model id>
+   Verdict: proceed
+   ```
+   and containing >= 5 examiner questions (`Q1:`..`Q5:`) answered by the researcher (`A1:`..`A5:`).
+   - **If `Verdict` is `revise`:** ask the researcher to study the flagged gaps and answer follow-up questions before re-checking.
+5. Run the gate and prepare the human review packet (`C97`):
+   ```bash
+   rosctl gate understanding
+   rosctl packet understanding
+   ```
+   - **If checks fail:** report exact blockers and fix them; never fabricate examiner Q&A.
+6. STOP and ask the researcher to read `review/PACKET_understanding.md` and run `rosctl approve understanding` (`H29`) in their own terminal, then re-run `rosctl gate understanding`.
 
-## Owner
+## Worked Example
 
-- Write **In my own words** (>= 300 words): the problem, why it matters, how it is usually studied, where the
-  methods fail, and what your study adds. Write it without the AI open.
-- Ask an independent examiner (your supervisor, a colleague, or a model that has not worked on this project)
-  to question you and write `review/PRE_REVIEW_understanding.md`:
-
+`understanding/UNDERSTANDING.md`:
+```markdown
+# Understanding
+## Core concepts
+- Spatial autocorrelation: nearby plots share weather and soil [@roberts2017cross].
+... (>= 10 cited bullets)
+## In my own words
+... (>= 300 words written by the researcher)
+## What I do not know yet
+- How agro-ecological zone boundaries were digitised.
+- Magnitude of district reporting error.
+- Interaction between irrigation timing and heat stress.
 ```
-Reviewer: <name or model id>
-Verdict: proceed | revise
 
-Q1: <question>
-A1: <your answer, as you gave it>
-... (at least 5 questions)
+## Common Mistakes (From Real Evidence)
 
-<assessment, >= 150 words in total: what you understand well, what is weak, what to study before design>
-```
+- **AI writing `## In my own words` or `A1:`..`A5:` (`E136`, `H29`):** Violates human-expertise gate; always have the researcher author their own explanation and answers.
+- **Citing a `[@citekey]` absent from `refs/refs.bib` (`C81`):** Blocked; add every reference via `rosctl add-ref <DOI>`.
+- **Fewer than 5 paired `Q:`/`A:` lines or missing `Verdict: proceed` (`C81`, `C68`):** Blocks `stage_understanding`.
 
-- When the gate passes, approve it yourself: `rosctl approve understanding` (H29).
+## Done When
 
-## Gate (C81, enforced)
-
->= 10 cited core concepts whose citekeys are in `refs/refs.bib`; >= 300 words in your own words; >= 3 stated
-unknowns; examiner file with >= 5 answered questions, an independent reviewer (not in `AI_USAGE_LOG`) and
-`Verdict: proceed`.
-
-## Limits (honest)
-
-No code can prove understanding. The gate checks that the evidence exists; the examiner and your approval
-carry the judgement.
+- `rosctl context understanding --check` exits `0`.
+- `rosctl packet understanding` reports `gate PASS (0 blockers)` and writes `review/PACKET_understanding.md`.
+- Researcher runs `rosctl approve understanding` and `rosctl gate understanding` prints `understanding PASSED`.

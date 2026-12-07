@@ -1,41 +1,63 @@
-# revision: Revision and rebuttal
+# Stage 12 (`revision`): Peer-Review Response & Verbatim Rebuttal Verification
 
-Stage 11 starts only after the owner has submitted and the journal has answered. It is separate from the
-approved Stage 10 record: it never edits that record, it adds the response and the targeted changes.
+## Goal
+Start this stage ONLY after a real journal decision letter arrives. Address every reviewer comment systematically, never guess ambiguous comments (`C96`), make genuine verifiable manuscript/code edits (re-running affected gates), and ensure every quoted manuscript change in `review/RESPONSE_TO_REVIEWERS.md` actually appears verbatim in `manuscript/*.md` (`C52`, `E127`).
 
-## Steps
+## Step-by-Step Procedure (One Action Per Step)
 
-1. The owner pastes the decision letter into `review/DECISION_LETTER.md`.
-2. Split it into atomic comments. In `review/RESPONSE_TO_REVIEWERS.md`, for every comment write:
-
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context revision
+   # Read every manifest file, write notes/ctx_revision.md with L<n> + verbatim quotes
+   rosctl context revision --save-from notes/ctx_revision.md
+   rosctl context revision --check
    ```
-   **Comment R1.3:** <verbatim reviewer text>
-   **Response:** <thank briefly; agree / partly agree / respectfully disagree; what we did>
-   **Change:** <section, line or figure; quote the new text>
+   - **If `rosctl context revision --check` fails:** stop and fix the summary first.
+2. Log the journal revision requirement cleanly so earlier passes/approvals reset only where impacted (`C83`):
+   ```bash
+   rosctl change --reason "journal peer review decision letter requested manuscript revisions"
    ```
-
-   **Clarification protocol (C96).** If a comment can reasonably mean more than one thing (vague "improve the
-   discussion", no location, two reviewers asking for opposite changes), do not guess. Add, right after it:
-
+   - **If a reviewer comment is ambiguous (`C96`):** DO NOT guess! Add a `**Clarification:**` block inside `review/RESPONSE_TO_REVIEWERS.md` listing >= 2 concrete readings (`- Reading A: ...`, `- Reading B: ...`) and STOP for the researcher to record `- Decision: owner chose Reading <X>` or `- Decision: asked the editor: <question >= 6 words>`.
+3. For every new analysis or figure requested by reviewers:
+   - Document any protocol addition under `protocol/PROTOCOL.md` `## Deviations` (NEVER edit the frozen core, `C23`).
+   - Run new scripts ONLY via `rosctl run -- <command>` and update `NUMBER_PROVENANCE.csv`, `CLAIM_SUPPORT.csv`, and `FIGURE_MANIFEST.csv` (`rosctl sync-captions`, `rosctl provenance --apply`).
+4. Write `review/RESPONSE_TO_REVIEWERS.md` (>= 50 words) using exact structured headings for EVERY reviewer comment (`C52`):
+   - `**Comment <R#.#>:** <verbatim reviewer comment>`
+   - `**Response <R#.#>:** <polite, evidence-backed response>`
+   - `**Change <R#.#>:** <exact verbatim quote copied from the revised manuscript/*.md with file:line>`
+   - **Hard rule (`C52`, `E127`):** NEVER write a `**Change**` quote unless that exact text exists verbatim in `manuscript/*.md`.
+5. Re-run all affected checks and the cumulative `revision` gate:
+   ```bash
+   rosctl check numbers
+   rosctl check citations
+   rosctl check academic-language
+   rosctl check captions
+   rosctl gate revision
    ```
-   **Clarification:** ambiguous
-   - Reading A: <one reading>
-   - Reading B: <another reading>
-   - Decision: owner chose Reading A        (or)   - Decision: asked the editor: <specific question>
-   ```
+   - **If `rosctl gate revision` fails:** fix every flagged missing response, unresolved clarification, or unverified `**Change**` quote and re-run.
 
-   Ask the owner which reading to answer, or draft a question to the editor for the owner to send. Only the owner
-   decides; the gate blocks a block with fewer than two readings or no decision. Detecting ambiguity is your
-   judgement: the gate cannot tell that an unmarked comment was ambiguous.
+## Worked Example
 
-3. Classify each: text fix / new analysis / new data / disagreement. New analyses go through analysis–figures
-   with a `## Deviations` entry ("added at reviewer request") and new provenance rows.
-4. Disagree only with evidence (data, citations with CLAIM_SUPPORT rows), never with tone.
-5. Re-run `rosctl gate manuscript` and a fresh `q1-review` on the changed parts.
-6. Produce a tracked-changes version for the journal when the owner asks.
-7. `rosctl gate revision`. The owner submits the revision personally.
+`review/RESPONSE_TO_REVIEWERS.md`:
+```markdown
+# Response to Reviewers
 
-## v1.2 requirement (enforced)
+**Comment R1.1:** Please report 95% confidence intervals alongside the paired t-test p-value.
 
-Every `**Change:**` line quotes the new manuscript text; `rosctl` checks that the quote exists in the
-manuscript [E127].
+**Response R1.1:** We added the 95% block-bootstrap confidence interval from our logged analysis output (`results/metrics.json`).
+
+**Change R1.1:** In Section 3 Results (`manuscript/manuscript.md:42`), we added: "Leave-site-out RMSE exceeded random cross-validation by 0.18 t/ha (95% CI [0.11, 0.25], p = 0.002)."
+```
+
+## Common Mistakes (From Real Evidence)
+
+- **Claiming a manuscript change in the rebuttal that was never applied (`C52`, `E127`):** Blocked fail-closed by `check_rebuttal_changes`.
+- **Guessing an ambiguous reviewer comment (`C96`):** Blocked whenever a `**Clarification:**` lacks >= 2 readings or an owner/editor decision.
+- **Editing the frozen protocol core instead of `## Deviations` (`C23`):** Breaks `protocol_hash`; append revision analyses ONLY under `## Deviations`.
+- **Re-introducing academic language violations during revision (`C130`):** Cumulative gate re-runs `check_academic_language` across the updated manuscript.
+
+## Done When
+
+- Every `**Comment` has a matching `**Response` and every `**Change` quote matches `manuscript/*.md` verbatim (`C52`).
+- Zero unresolved `**Clarification:**` blocks remain (`C96`).
+- `rosctl gate revision` prints `revision PASSED`.

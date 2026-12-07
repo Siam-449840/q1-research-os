@@ -1,34 +1,59 @@
-# Stage 10 — `human_review` (Human Review & Deep Revision Loop)
+# Stage 10 (`human_review`): Human-Only Deep Revision & Final Manuscript Sign-Off
 
-## Purpose
-After internal adversarial AI review (`review`) is approved, **the human researcher takes direct control** of the
-manuscript before any journal submission package is built.
+## Goal
+Give the human researcher complete, protected authorship control over the final manuscript before submission: the researcher edits `manuscript/*.md` directly in their own editor; AI brains provide **suggestions ONLY** (`review/HUMAN_REVIEW_SUGGESTIONS_rN.md`) and are strictly locked out of editing manuscript files; Hermes records scrubbed editing lessons; and the researcher freezes the final submission candidate by typing `I ACCEPT FINAL MANUSCRIPT` (`C126`, `C130`, `H30`).
 
-## Hard Rules [C126, H30]
-1. **Human-only direct editing:** From `review` approval until `human_review` sign-off, **ONLY the human researcher**
-   edits `manuscript/*.md`, `ledgers/FIGURE_MANIFEST.csv`, `submission/TITLE_PAGE.md`, `submission/HIGHLIGHTS.md`, or
-   `submission/COVER_LETTER.md`.
-2. **AI is suggestions-only:** The AI assistant MUST NOT edit manuscript files directly or sign off. When asked for
-   help, the AI writes concrete suggestions **only** inside `review/HUMAN_REVIEW_SUGGESTIONS_rN.md` for the researcher
-   to accept or reject manually.
-3. **Human-only sign-off (`H30`):** Signing off requires a real human terminal, confirmation of checklist item `H30`,
-   and typing the exact phrase **`I ACCEPT FINAL MANUSCRIPT`**. This freezes the manuscript SHA-256 as the submission
-   candidate.
+## Step-by-Step Procedure (One Action Per Step)
 
-## Required Outputs
-- `review/HUMAN_REVIEW_BRIEF.md` — bilingual (EN + BN) map of every project output folder, open review issues, and
-  editable manuscript files (generated automatically on `review` approval or via `rosctl human-review brief`).
-- `review/HUMAN_REVIEW_ROUNDS.csv` — multi-round log produced by `rosctl human-review analyse` (`r1`, `r2`, …).
-- `review/HUMAN_REVIEW_SUGGESTIONS_rN.md` — AI suggestions-only workspace with automated gate findings, human edit diff
-  summary, and researcher accept/reject table.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context human_review
+   # Read every manifest file, write notes/ctx_human_review.md with L<n> + verbatim quotes
+   rosctl context human_review --save-from notes/ctx_human_review.md
+   rosctl context human_review --check
+   ```
+   - **If `rosctl context human_review --check` fails:** stop and fix the summary first.
+2. Generate the bilingual (English + Bangla) Human Review Brief and diff baseline (`C126`):
+   ```bash
+   rosctl human-review brief
+   ```
+   This writes `review/HUMAN_REVIEW_BRIEF.md` and `.ros/human_review_baseline.json` (never pass `--reset-baseline` as an AI agent; it is human-only).
+3. **STOP EDITING MANUSCRIPT FILES.** Tell the researcher to open `review/HUMAN_REVIEW_BRIEF.md` and revise `manuscript/*.md`, figures, captions, tables, and academic-language warnings (`rosctl check academic-language`) personally in their own editor.
+   - **Hard prohibition (`C126`):** AI agents MUST NEVER edit `manuscript/*.md`, inject AI markers, or run scripts that overwrite manuscript files during `human_review`.
+4. After each round of researcher edits, run:
+   ```bash
+   rosctl human-review analyse
+   ```
+   This computes exact diffs from the baseline, logs the round in `review/HUMAN_REVIEW_ROUNDS.csv`, captures scrubbed Hermes lessons, re-runs integrity checks (`check_numbers`, `check_citations`, `check_captions`, `check_academic_language`, `check_ledger_integrity`), and writes **suggestions ONLY** to `review/HUMAN_REVIEW_SUGGESTIONS_rN.md`.
+   - **If `analyse` detects broken numbers, citations, captions, or academic language:** list the exact `file:line` findings in `review/HUMAN_REVIEW_SUGGESTIONS_rN.md` for the researcher to decide; never silently edit the manuscript.
+5. Repeat Steps 3–4 for as many rounds as the researcher wants until `rosctl human-review status` and `rosctl gate human_review` report 0 automated blockers.
+6. Generate the approval packet (`C97`):
+   ```bash
+   rosctl packet human_review
+   ```
+7. STOP and ask the researcher to run `rosctl human-review sign-off` (or `rosctl approve human_review`) in their own interactive terminal, confirm `H30`, and type the exact phrase `I ACCEPT FINAL MANUSCRIPT`. This freezes the manuscript SHA-256 bundle (`C126`).
 
-## Workflow
-1. Ensure `review/HUMAN_REVIEW_BRIEF.md` exists (`rosctl human-review brief`).
-2. Wait for the researcher to read the brief and edit `manuscript/*.md` in their own editor.
-3. Run `rosctl human-review analyse` after each round of human edits: diffs edits, records scrubbed Hermes local
-   lessons, re-runs all manuscript/integrity gates, and writes `review/HUMAN_REVIEW_SUGGESTIONS_rN.md`.
-4. If asked, add optional suggestions ONLY in `review/HUMAN_REVIEW_SUGGESTIONS_rN.md`. Never edit `manuscript/*.md`.
-5. Repeat rounds until 0 blockers remain and the researcher is satisfied.
-6. Run `rosctl gate human_review` and `rosctl packet human_review`, then stop and ask the researcher to run
-   `rosctl approve human_review` (or `rosctl human-review sign-off`) in their own terminal and type
-   `I ACCEPT FINAL MANUSCRIPT`.
+## Worked Example
+
+```bash
+rosctl human-review brief
+# Researcher edits manuscript/manuscript.md in their own editor
+rosctl human-review analyse
+rosctl human-review status
+rosctl check human-review-lock
+rosctl check academic-language
+rosctl packet human_review
+```
+(Researcher runs `rosctl human-review sign-off` in their terminal and types `I ACCEPT FINAL MANUSCRIPT`.)
+
+## Common Mistakes (From Real Evidence)
+
+- **AI agent directly editing `manuscript/*.md` during `human_review` (`C126`):** Blocked via `OUTPUT_MANIFEST.jsonl`, `AI_USAGE_LOG.csv`, and AI-edit marker checks.
+- **Editing the manuscript after `I ACCEPT FINAL MANUSCRIPT` without logging a change (`C126`):** Breaks the frozen SHA-256 bundle and blocks `submission`; use `rosctl change --reason "..."` to unfreeze cleanly.
+- **Forgetting to run `rosctl human-review analyse` (`C126`):** `stage_human_review` requires at least one analysed round in `review/HUMAN_REVIEW_ROUNDS.csv`.
+
+## Done When
+
+- `rosctl check human-review-lock` and `rosctl check academic-language` exit `0`.
+- `review/HUMAN_REVIEW_ROUNDS.csv` has >= 1 analysed round and `review/PACKET_human_review.md` reports `gate PASS`.
+- Researcher signs off with `I ACCEPT FINAL MANUSCRIPT` and `rosctl gate human_review` prints `human_review PASSED`.
