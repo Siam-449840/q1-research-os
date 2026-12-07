@@ -32,7 +32,7 @@
       </label>
     </div>
   </aside>
-  <div class="main">
+  <main class="main" role="main">
     <header class="top">
       <div>
         <div class="crumb" id="crumb"></div>
@@ -43,10 +43,10 @@
         <button class="btn ghost" id="refresh"><span data-t="refresh">Refresh</span></button>
       </div>
     </header>
-    <div id="view" class="view"></div>
-  </div>
+    <div id="view" class="view" tabindex="-1"></div>
+  </main>
 </div>
-<section class="drawer" id="drawer" hidden>
+<section class="drawer" id="drawer" role="region" aria-label="Activity output" hidden>
   <div class="drawer-head">
     <div>
       <div class="drawer-title" id="drawerTitle"></div>
@@ -59,8 +59,8 @@
   </div>
   <pre class="console" id="drawerOut"></pre>
 </section>
-<div class="modal-wrap" id="modal" hidden><div class="modal" id="modalBox"></div></div>
-<div class="toasts" id="toasts"></div>
+<div class="modal-wrap" id="modal" role="dialog" aria-modal="true" hidden><div class="modal" id="modalBox"></div></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <script src="/studio.js"></script>
 </body>
 </html>

@@ -20,12 +20,12 @@ const T = {
     cp_stage: "Stage", cp_when: "Saved",
     p_home: "Home", p_journey: "Journey", p_assistant: "AI assistant", p_checks: "Checks", p_approvals: "Approvals",
     p_tools: "Tools", p_activity: "Activity", p_projects: "Projects", p_settings: "Settings", p_help: "Help", p_report: "Report a problem",
-    c_home: "What to do now, and what comes next", c_journey: "All 12 stages, from idea to revision",
+    c_home: "What to do now, and what comes next", c_journey: "All 13 stages, from idea to revision",
     c_assistant: "Connect Antigravity, Claude Code, Codex or OpenCode", c_checks: "What blocks progress, grouped by fix",
     c_approvals: "Decisions only you can make", c_tools: "Every OS command, as a form", c_activity: "Running jobs and logged runs",
     c_projects: "Open, create or switch projects", c_settings: "Keys, tools, privacy and shortcuts", c_help: "Guide, words and answers",
     c_report: "Save a scrubbed description of a problem",
-    stage_of: "Stage {n} of 12", next_step: "Your next step", who_ai: "AI assistant does this", who_you: "You do this",
+    stage_of: "Stage {n} of {total}", next_step: "Your next step", who_ai: "AI assistant does this", who_you: "You do this",
     you_do: "What you do", ai_does: "What the AI assistant does", done_when: "Done when", if_skip: "If you skip it",
     btn_give_ai: "Give this task to my AI", btn_check_stage: "Check this stage", btn_see_problems: "See the problems",
     btn_approve_go: "Go to approval", btn_open_sub: "Open the submission folder", passed_n: "stages passed",
@@ -92,7 +92,15 @@ const T = {
     ago_m: "{n} min ago", ago_h: "{n} h ago", ago_d: "{n} days ago", just_now: "just now",
     who_label: "Who acts", ai_short: "AI assistant", you_short: "You", check_started: "Check started. Watch it in the panel.",
     proposal_note: "The approved proposal text is locked by its fingerprint.",
-    loading_project: "Reading your project…", col_when: "When", col_cmd: "Command", col_result: "Result", col_secs: "Seconds", turn_on: "Turn on", turn_off: "Turn off"
+    loading_project: "Reading your project…", col_when: "When", col_cmd: "Command", col_result: "Result", col_secs: "Seconds", turn_on: "Turn on", turn_off: "Turn off",
+    hr_open_brief: "Open Human Review brief", hr_analyse: "Analyse my edits", hr_signoff: "Sign off final manuscript",
+    sub_latex: "Build LaTeX", sub_pack: "Build submission pack",
+    hl_title: "Hermes Local Learning (always-on, this computer only)",
+    hl_desc: "Captures your scrubbed corrections locally and proposes versioned rules after repeated patterns. Nothing ever leaves this computer.",
+    hl_guidance: "Rule or correction to remember", hl_pattern: "Optional regex anti-pattern", hl_record: "Save local lesson",
+    hl_propose: "Refresh proposals", hl_pin: "Pin active rules to this project", hl_pinned: "Rules pinned for mid-study stability",
+    hl_proposals: "Rule proposals & active rules", hl_none: "No rule proposals yet (repeat a lesson twice to propose a rule).",
+    hl_accept: "Accept in secure window", hl_reject: "Reject", hl_rollback: "Roll back in secure window"
   },
   bn: {
     gb_title: "এই ধাপের নির্দেশনা", gb_now: "এখন করুন (আপনি)", gb_sys: "সিস্টেম আর আপনার AI যা করে", gb_judge: "আপনার বিচার লাগে",
@@ -106,12 +114,12 @@ const T = {
     g_work: "আপনার গবেষণা", g_tools: "টুলবক্স", g_app: "অ্যাপ",
     p_home: "হোম", p_journey: "যাত্রাপথ", p_assistant: "AI সহকারী", p_checks: "যাচাই", p_approvals: "অনুমোদন",
     p_tools: "টুল", p_activity: "কার্যক্রম", p_projects: "প্রজেক্ট", p_settings: "সেটিংস", p_help: "সাহায্য", p_report: "সমস্যা জানান",
-    c_home: "এখন কী করবেন, আর এরপর কী", c_journey: "আইডিয়া থেকে সংশোধন পর্যন্ত ১২টি ধাপ",
+    c_home: "এখন কী করবেন, আর এরপর কী", c_journey: "আইডিয়া থেকে সংশোধন পর্যন্ত ১৩টি ধাপ",
     c_assistant: "Antigravity, Claude Code, Codex বা OpenCode যুক্ত করুন", c_checks: "কী আটকে আছে, সমাধান অনুযায়ী সাজানো",
     c_approvals: "যে সিদ্ধান্ত শুধু আপনিই নিতে পারেন", c_tools: "OS-এর প্রতিটি command, ফর্ম হিসেবে", c_activity: "চলমান কাজ আর লগ করা রান",
     c_projects: "প্রজেক্ট খুলুন, তৈরি করুন বা বদলান", c_settings: "Key, টুল, গোপনীয়তা আর শর্টকাট", c_help: "নির্দেশিকা, শব্দ আর উত্তর",
     c_report: "একটি সমস্যার পরিষ্কার-করা বিবরণ সেভ করুন",
-    stage_of: "১২টির মধ্যে ধাপ {n}", next_step: "আপনার পরের ধাপ", who_ai: "এটি AI সহকারী করবে", who_you: "এটি আপনি করবেন",
+    stage_of: "{total}টির মধ্যে ধাপ {n}", next_step: "আপনার পরের ধাপ", who_ai: "এটি AI সহকারী করবে", who_you: "এটি আপনি করবেন",
     you_do: "আপনি যা করবেন", ai_does: "AI সহকারী যা করবে", done_when: "কখন শেষ", if_skip: "বাদ দিলে কী হয়",
     btn_give_ai: "কাজটি আমার AI-কে দিন", btn_check_stage: "এই ধাপ check করুন", btn_see_problems: "সমস্যাগুলো দেখুন",
     btn_approve_go: "অনুমোদনে যান", btn_open_sub: "Submission ফোল্ডার খুলুন", passed_n: "ধাপ পাস",
@@ -178,7 +186,15 @@ const T = {
     ago_m: "{n} মিনিট আগে", ago_h: "{n} ঘণ্টা আগে", ago_d: "{n} দিন আগে", just_now: "এইমাত্র",
     who_label: "কে করবে", ai_short: "AI সহকারী", you_short: "আপনি", check_started: "Check শুরু হয়েছে। প্যানেলে দেখুন।",
     proposal_note: "অনুমোদিত প্রস্তাবের লেখা তার fingerprint দিয়ে লক করা।",
-    loading_project: "আপনার প্রজেক্ট পড়া হচ্ছে…", col_when: "কখন", col_cmd: "Command", col_result: "ফল", col_secs: "সেকেন্ড", turn_on: "চালু করুন", turn_off: "বন্ধ করুন"
+    loading_project: "আপনার প্রজেক্ট পড়া হচ্ছে…", col_when: "কখন", col_cmd: "Command", col_result: "ফল", col_secs: "সেকেন্ড", turn_on: "চালু করুন", turn_off: "বন্ধ করুন",
+    hr_open_brief: "হিউম্যান রিভিউ ব্রিফ খুলুন", hr_analyse: "আমার সম্পাদনা বিশ্লেষণ করুন", hr_signoff: "চূড়ান্ত সাইন-অফ করুন",
+    sub_latex: "LaTeX তৈরি করুন", sub_pack: "জমা দেওয়ার প্যাকেজ তৈরি",
+    hl_title: "Hermes স্থানীয় শিক্ষা (সর্বদা চালু, শুধু এই কম্পিউটারে)",
+    hl_desc: "আপনার পরিষ্কার-করা সংশোধনগুলো স্থানীয়ভাবে রাখে এবং একই শিক্ষা বারবার এলে নিয়মের প্রস্তাব দেয়। কিছুই বাইরে পাঠানো হয় না।",
+    hl_guidance: "মনে রাখার মতো নিয়ম বা সংশোধন", hl_pattern: "ঐচ্ছিক regex প্যাটার্ন", hl_record: "স্থানীয় শিক্ষা সেভ করুন",
+    hl_propose: "প্রস্তাব রিফ্রেশ করুন", hl_pin: "সক্রিয় নিয়ম প্রজেক্টে পিন করুন", hl_pinned: "গবেষণার স্থিরতার জন্য নিয়ম পিন করা আছে",
+    hl_proposals: "নিয়মের প্রস্তাব ও সক্রিয় নিয়ম", hl_none: "এখনও কোনো নিয়মের প্রস্তাব নেই (একই শিক্ষা ২ বার হলে প্রস্তাব তৈরি হয়)।",
+    hl_accept: "নিরাপদ উইন্ডোতে গ্রহণ", hl_reject: "বাতিল", hl_rollback: "নিরাপদ উইন্ডোতে ফিরিয়ে নিন"
   }
 };
 let lang = localStorage.getItem("ros_lang") || "en";
@@ -482,7 +498,7 @@ const VIEWS = {
       v.append(el("div", {class: "card hero done"}, el("div", {},
         el("span", {class: "chip ok"}, "✓ " + t("all_done_t")), el("h2", {}, t("all_done_t")), el("p", {class: "lead"}, t("all_done")),
         el("div", {class: "row"}, el("button", {class: "btn primary", on: () => openRel("submission/out", true)}, icon("open"), t("btn_open_sub")),
-          el("button", {class: "btn", on: () => startJob("report")}, L((S.catalog && S.catalog.actions.find(a => a.id === "report")) || {label: "Final report", label_bn: "চূড়ান্ত রিপোর্ট"}, "label")))), ring(passed, 12)), el("div", {class: "card"}, stepper()));
+          el("button", {class: "btn", on: () => startJob("report")}, L((S.catalog && S.catalog.actions.find(a => a.id === "report")) || {label: "Final report", label_bn: "চূড়ান্ত রিপোর্ট"}, "label")))), ring(passed, ov.stages.length)), el("div", {class: "card"}, stepper()));
       return;
     }
     const g = G(ov.current);
@@ -495,7 +511,17 @@ const VIEWS = {
     } catch (e) { /* the brain card is optional on Home */ }
     const stepText = {fix: t("step_fix"), work: t("step_work"), approve_or_check: t("step_approve")}[ov.next_step];
     const actions = el("div", {class: "row"});
-    if (ov.next_step === "approve_or_check") {
+    if (ov.current === "human_review") {
+      actions.append(
+        el("button", {class: "btn", on: () => openRel("review/HUMAN_REVIEW_BRIEF.md")}, icon("doc"), t("hr_open_brief")),
+        el("button", {class: "btn primary", on: () => startJob("human-review-analyse")}, icon("checks"), t("hr_analyse")),
+        el("button", {class: "btn you", on: () => secureWindow("human-review-sign-off", {})}, icon("lock"), t("hr_signoff")));
+    } else if (ov.current === "submission") {
+      actions.append(
+        el("button", {class: "btn primary", on: () => startJob("export-latex", {})}, icon("doc"), t("sub_latex")),
+        el("button", {class: "btn", on: () => startJob("build-pack", {})}, icon("open"), t("sub_pack")),
+        el("button", {class: "btn you", on: () => go("approvals")}, icon("lock"), t("btn_approve_go")));
+    } else if (ov.next_step === "approve_or_check") {
       actions.append(el("button", {class: "btn primary", on: () => checkStage()}, icon("checks"), t("btn_check_stage")),
         el("button", {class: "btn you", on: () => go("approvals")}, icon("lock"), t("btn_approve_go")));
     } else {
@@ -505,11 +531,11 @@ const VIEWS = {
     }
     v.append(el("div", {class: "card hero" + (youTurn ? " you" : "")},
       el("div", {},
-        el("div", {class: "row"}, el("span", {class: "eyebrow"}, t("next_step")), el("span", {class: "chip accent"}, t("stage_of", {n: ov.stages.find(s => s.id === ov.current).position})),
+        el("div", {class: "row"}, el("span", {class: "eyebrow"}, t("next_step")), el("span", {class: "chip accent"}, t("stage_of", {n: ov.stages.find(s => s.id === ov.current).position + 1, total: ov.stages.length})),
           el("span", {class: "chip " + (youTurn ? "you" : "ai")}, youTurn ? "👤 " + t("who_you") : "✦ " + t("who_ai"))),
         el("h2", {}, g.title || ov.current), el("p", {class: "lead"}, g.plain || ""),
         el("div", {class: "callout " + (ov.next_step === "fix" ? "warn" : "info")}, stepText), el("div", {style: "height:14px"}), actions),
-      ring(passed, 12)));
+      ring(passed, ov.stages.length)));
     v.append(el("div", {class: "card"}, stepper()));
     v.append(el("div", {class: "card"}, whoCols(g),
       el("div", {class: "grid2", style: "margin-top:14px"},
@@ -522,7 +548,7 @@ const VIEWS = {
         el("div", {class: "row", style: "margin-top:12px"}, el("button", {class: "btn small", on: () => go("checks")}, t("btn_see_problems"))));
     } else last.append(el("p", {class: "muted"}, ov.passed_at[ov.current] ? t("no_problems") : t("never_checked")));
     const nextIdx = ov.stages.findIndex(s => s.id === ov.current) + 1;
-    const after = nextIdx < 12 ? ov.stages[nextIdx] : null;
+    const after = nextIdx < ov.stages.length ? ov.stages[nextIdx] : null;
     v.append(el("div", {class: "grid2"}, last, after ? el("div", {class: "card"}, el("h2", {}, t("after_this")),
       el("div", {class: "row"}, el("span", {class: "chip"}, t("stage_of", {n: after.position})), after.needs_approval ? el("span", {class: "chip you"}, "🔒 " + t("p_approvals")) : null),
       el("h3", {style: "margin-top:10px"}, stageTitle(after.id)), el("p", {class: "muted"}, G(after.id).plain || "")) : null));
@@ -779,6 +805,33 @@ const VIEWS = {
         const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { save.disabled = true; try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; } catch (e) { save.disabled = false; note.textContent = e.message; } }}, t("save"));
         out.replaceChildren(el("pre", {class: "doc", style: "margin-top:12px"}, r.bytes), el("div", {class: "row", style: "margin-top:8px"}, save, note));
       }}, t("preview")), out));
+    try {
+      const hl = await api("/api/hermes/learning");
+      const gIn = el("input", {type: "text", placeholder: t("hl_guidance")});
+      const pIn = el("input", {type: "text", placeholder: t("hl_pattern")});
+      const learnCard = el("div", {class: "card", style: "margin-top:16px"},
+        el("h2", {}, t("hl_title")),
+        el("p", {class: "muted small"}, t("hl_desc")),
+        hl.pinned ? el("div", {class: "chip ok", style: "margin-bottom:10px"}, "✓ " + t("hl_pinned") + ` (v${hl.pinned_version})`) : null,
+        el("div", {class: "field"}, el("label", {}, t("hl_guidance")), gIn),
+        el("div", {class: "field"}, el("label", {}, t("hl_pattern")), pIn),
+        el("div", {class: "row"},
+          el("button", {class: "btn primary small", on: async () => {
+            try { await api("/api/hermes/learn", {guidance: gIn.value, pattern: pIn.value, stage: (S.overview && S.overview.current) || "*"}); toast(t("saved"), "ok"); show(); }
+            catch (e) { toast(e.message, "bad"); }
+          }}, t("hl_record")),
+          el("button", {class: "btn small", on: async () => { await api("/api/hermes/propose", {min_repeats: 2}); show(); }}, t("hl_propose")),
+          S.overview && S.overview.project ? el("button", {class: "btn small", on: async () => { await api("/api/hermes/rules/pin", {}); toast(t("hl_pinned"), "ok"); show(); }}, t("hl_pin")) : null),
+        el("h3", {style: "margin-top:16px"}, t("hl_proposals")),
+        hl.proposals.length ? el("div", {}, hl.proposals.map(p => el("div", {class: "callout " + (p.status === "accepted" ? "ok" : "info"), style: "margin-top:8px"},
+          el("div", {}, el("b", {}, `${p.id} v${p.version} [${p.status}] `), `(${p.kind}/${p.category}, ×${p.repeat_count}) — ${p.guidance}`),
+          el("div", {class: "row", style: "margin-top:6px"},
+            p.status === "pending" ? el("button", {class: "btn you small", on: () => secureWindow("hermes-accept-rule", {rule_id: p.id})}, icon("lock"), t("hl_accept")) : null,
+            p.status === "pending" ? el("button", {class: "btn ghost small", on: async () => { await api("/api/hermes/rules/reject", {rule_id: p.id}); show(); }}, t("hl_reject")) : null,
+            p.status === "accepted" ? el("button", {class: "btn you small", on: () => secureWindow("hermes-rollback-rule", {rule_id: p.id})}, icon("lock"), t("hl_rollback")) : null))))
+          : el("p", {class: "muted small"}, t("hl_none")));
+      v.append(learnCard);
+    } catch (e) { /* learning panel optional if offline */ }
   }
 };
 
@@ -817,6 +870,12 @@ function checkStage() { toast(t("check_started")); return startJob("gate", {}); 
 
 // ------------------------------------------------------------------ boot
 function setLang(l) { lang = l; localStorage.setItem("ros_lang", l); document.getElementById("lang").value = l; applyStatic(); renderNav(); show(); }
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    const dr = document.getElementById("drawer");
+    if (dr && !dr.hidden) dr.hidden = true;
+  }
+});
 document.getElementById("lang").value = lang;
 document.getElementById("lang").addEventListener("change", e => setLang(e.target.value));
 document.getElementById("refresh").addEventListener("click", async () => { await refreshOverview(true); show(); });

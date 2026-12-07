@@ -32,7 +32,17 @@
         placeholder="ভুলের বার্তা বা আপনার নিজের কথায় সমস্যাটি। ডেটা বা পাণ্ডুলিপির লেখা দেবেন না।"></textarea></p>
       <button class="btn" id="preview">যা সেভ হবে তা দেখাও (preview)</button>
     </div>
-    <div id="out"></div>
+    <div id="out" role="status" aria-live="polite"></div>
+    <div class="panel" style="margin-top:14px">
+      <h2>স্থানীয় শিক্ষা (Hermes Local Learning — always-on, local only)</h2>
+      <p class="muted">আপনার সংশোধনগুলো পরিষ্কার করে শুধু এই কম্পিউটারে রাখে। ২+ বার একই শিক্ষা এলে নিয়মের প্রস্তাব দেয়।</p>
+      <p><input type="text" id="lGuidance" size="60" placeholder="মনে রাখার নিয়ম (যেমন: Do not duplicate captions in prose)"></p>
+      <p><input type="text" id="lPattern" size="60" placeholder="ঐচ্ছিক regex প্যাটার্ন (যেমন: \\bobviously\\s+significant\\b)"></p>
+      <button class="btn" id="lRecord">শিক্ষা সেভ করুন (record lesson)</button>
+      <button class="btn" id="lPropose">প্রস্তাব রিফ্রেশ (propose rules)</button>
+      <div id="lMsg" class="muted" role="status" aria-live="polite" style="margin-top:6px"></div>
+      <div id="lProposals" style="margin-top:10px"></div>
+    </div>
     <div class="panel" style="margin-top:14px">
       <h2>Outbox</h2>
       <div id="list" class="muted"></div>
@@ -70,7 +80,36 @@ async function refresh() {
     el("tr", {}, ["created", "id", "codes", "message"].map(h => el("th", {}, h))),
     s.bundles.map(b => el("tr", {}, el("td", {}, b.created_utc), el("td", {}, b.id),
       el("td", {}, (b.codes || []).join(", ")), el("td", {}, (b.message || "").slice(0, 140))))) : "এখনও কিছু নেই।");
+  try {
+    const hl = await api("/api/learning");
+    const box = document.getElementById("lProposals");
+    box.replaceChildren(
+      el("div", {class: "muted"}, `Lessons: ${hl.lessons.length} · Active rules: ${hl.active_rules.length} (v${hl.rule_set_version})`),
+      ...(hl.proposals.length ? hl.proposals.map(p => {
+        const rej = p.status === "pending" ? el("button", {class: "btn"}, "বাতিল (reject)") : null;
+        if (rej) rej.addEventListener("click", async () => { await api("/api/rules/reject", {rule_id: p.id}); refresh(); });
+        return el("div", {class: "card", style: "margin-top:8px"},
+          el("div", {class: "fix"}, `${p.id} v${p.version} [${p.status}] (${p.kind}/${p.category}, ×${p.repeat_count})`),
+          el("div", {}, p.guidance),
+          p.status === "pending" ? el("div", {class: "muted"}, `Accept in terminal: rosctl hermes accept-rule --rule-id ${p.id}`) : null,
+          rej);
+      }) : [el("div", {class: "muted", style: "margin-top:6px"}, "এখনও কোনো নিয়মের প্রস্তাব নেই।")])
+    );
+  } catch (e) { /* learning optional */ }
 }
+document.getElementById("lRecord").addEventListener("click", async () => {
+  const msg = document.getElementById("lMsg");
+  try {
+    const r = await api("/api/learn", {guidance: document.getElementById("lGuidance").value, pattern: document.getElementById("lPattern").value});
+    msg.textContent = "Recorded: " + r.lesson.id;
+    document.getElementById("lGuidance").value = ""; document.getElementById("lPattern").value = "";
+    refresh();
+  } catch (e) { msg.textContent = e.message; }
+});
+document.getElementById("lPropose").addEventListener("click", async () => {
+  await api("/api/propose", {min_repeats: 2});
+  refresh();
+});
 document.getElementById("preview").addEventListener("click", async () => {
   const body = {command: document.getElementById("command").value, message: document.getElementById("message").value};
   const out = document.getElementById("out");
