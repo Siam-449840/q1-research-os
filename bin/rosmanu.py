@@ -276,13 +276,15 @@ def load_flow_spec(path: Path) -> dict:
 # ----------------------------------------------------------------------------- C117 AI declaration
 
 SELF_SABOTAGE = re.compile(
-    r"\b(written|authored|generated|produced|drafted|created)\s+(entirely|wholly|fully|completely|solely|exclusively|mostly|largely)"
+    r"\b(written|authored|generated|produced|drafted|created|conducted|completed)\s+(entirely|wholly|fully|completely|solely|exclusively|mostly|largely|autonomously|end-to-end)"
     r"\s+(by|with|using)\s+(an?\s+)?(AI|artificial intelligence|LLMs?|large language models?|ChatGPT|Claude|Gemini|Codex|"
     r"GPT-?\d*|the (AI )?(model|assistant|agent))\b"
-    r"|\b(AI|ChatGPT|Claude|Gemini|Codex|the (AI )?(model|assistant|agent))\s+(wrote|drafted|authored|generated)\s+"
-    r"(the |this )?(entire |whole |full )?(manuscript|paper|article|script|study|text)\b"
+    r"|\b(AI|ChatGPT|Claude|Gemini|Codex|the (AI )?(model|assistant|agent))\s+(wrote|drafted|authored|generated|conducted)\s+"
+    r"(the |this )?(entire |whole |full )?(manuscript|paper|article|script|study|text|research)\b"
     r"|\bdrafted the (entire|whole|full) (manuscript|paper|article)\b"
-    r"|\b(the |this )?(entire|whole|full) (manuscript|paper|article|text) was (written|drafted|generated|produced) by\b",
+    r"|\b(the |this )?(entire|whole|full) (manuscript|paper|article|text) was (written|drafted|generated|produced) by\b"
+    r"|\b(?:autonomous\s+AI\s+(?:paper|manuscript|study)|without\s+human\s+(?:involvement|oversight|review|revision)|"
+    r"the\s+(?:researcher|author)s?\s+did\s+nothing|co-?authored\s+by\s+(?:an?\s+)?(?:AI|ChatGPT|Claude|Gemini|Codex|LLM))\b",
     re.I)
 
 

@@ -533,13 +533,26 @@ def check_participant_quotes(root: Path) -> Report:
     return _wrap("participant quotes", rosqa.check_participant_quotes(manuscript_text(root), sources))
 
 
+AI_DENIAL_RE = re.compile(
+    r"\bno\s+(?:generative\s+)?(?:ai|llm|artificial\s+intelligence)\s+(?:tools?\s+|technologies?\s+)?(?:was|were)\s+used\b"
+    r"|\b(?:did\s+not|never)\s+use\s+(?:any\s+)?(?:generative\s+)?(?:ai|llms?|chatgpt|claude|gemini|codex)\b"
+    r"|\bprepared\s+without\s+(?:any\s+)?(?:generative\s+)?(?:ai|llm)\s+(?:assistance|tools?)\b",
+    re.I,
+)
+
+
 def check_ai_log(root: Path) -> Report:
-    """AI-assisted steps must be logged (tool, model, version, date, purpose) and declared. [E75,E108]"""
+    """AI-assisted steps must be logged (tool, model, version, date, purpose) and truthfully declared. [E75,E108]"""
     rep = Report("ai log")
     rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("model") and r.get("purpose")]
     if not rows:
         rep.block("ledgers/AI_USAGE_LOG.csv needs >= 1 row with tool, model, model_version, date and purpose [E108]")
     declaration = _ai_declaration_body("\n".join(read_text(p) for p in manuscript_files(root))).lower()
+    if rows and AI_DENIAL_RE.search(declaration):
+        rep.block(
+            "generative-AI declaration denies AI use, contradicting ledgers/AI_USAGE_LOG.csv "
+            "(never hide logged AI assistance — disclose exact tools and tasks truthfully) [E75, C117]"
+        )
     for tool in sorted({r["tool"] for r in rows}):
         if tool.lower() not in declaration:
             rep.block(f"AI tool '{tool}' is in the usage log but not named in the generative-AI declaration [E75]")

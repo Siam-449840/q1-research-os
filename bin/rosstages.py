@@ -1001,6 +1001,8 @@ def stage_submission(root: Path, state: dict) -> Report:
     journals = read_csv(root / "submission/JOURNAL_CHECK.csv")
     if not any(r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date") for r in journals):
         rep.block("JOURNAL_CHECK.csv needs a row with quartile_source, checked_date and owner_verified=yes")
+    elif not any(re.match(r"^https?://", (r.get("ai_policy_url") or "").strip(), re.I) for r in journals):
+        rep.block("JOURNAL_CHECK.csv needs a verifiable https:// ai_policy_url (with checked_date) for the journal's AI policy [E75, C117]")
     if not rosreq.guide_files(root):
         rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) or "
                   "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
