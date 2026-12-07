@@ -135,6 +135,19 @@ class TestContextGateC128(ProjectCase):
         self.assertFalse(rep_dec.ok)
         self.assertTrue(any("do not match the location" in b for b in rep_dec.blockers), rep_dec.blockers)
 
+        # Literature text resolution must not crash on macOS /var->/private/var symlinks, deduplicate, and block ../ traversal
+        self.write("literature/text/smith2020.txt", "Smith et al. 2020 verified full text content.\n")
+        self.write("literature/text/jones2021.txt", "Jones et al. 2021 verified full text content.\n")
+        self.write(
+            "ledgers/CLAIM_SUPPORT.csv",
+            "claim_id,manuscript_file,line_number,claim_summary,citekey,support_level,evidence_quote\n"
+            "CL1,manuscript/01_introduction.md,1,Prior work,smith2020,supports,Smith et al. 2020\n"
+            "CL2,manuscript/01_introduction.md,2,Traversal,../PROPOSAL,supports,nope\n",
+        )
+        _, ms_manifest = rosctl.roscontext.write_manifest(self.proj, "manuscript")
+        lit_paths = [f["path"] for f in ms_manifest["files"] if f["role"] == "literature_text"]
+        self.assertEqual(lit_paths, ["literature/text/smith2020.txt", "literature/text/jones2021.txt"])
+
 
 class TestScopeCreepC129(ProjectCase):
     def test_c129_blocks_unrequested_boilerplate_orphan_scripts_and_unused_deps(self):
@@ -158,11 +171,15 @@ class TestScopeCreepC129(ProjectCase):
         self.assertIn("98_extra_unmapped.py", joined)
         self.assertIn("fastapi", joined)
 
-        # Non-dict JSON in scope_allowlist.json blocks cleanly instead of crashing (High #4)
+        # Non-dict JSON and non-list fields in scope_allowlist.json block cleanly instead of crashing (High #4 / Low)
         self.write(".ros/scope_allowlist.json", "[]\n")
         rep_bad_al = rosctl.check_scope_creep(self.proj, "analysis")
         self.assertFalse(rep_bad_al.ok)
         self.assertTrue(any("must be a JSON object" in b for b in rep_bad_al.blockers))
+        self.write(".ros/scope_allowlist.json", json.dumps({"files": 123, "packages": "fastapi"}))
+        rep_bad_types = rosctl.check_scope_creep(self.proj, "analysis")
+        self.assertFalse(rep_bad_types.ok)
+        self.assertTrue(any("must be JSON lists" in b for b in rep_bad_types.blockers))
 
         # Substring prose word 'website' must NOT exempt unrequested 'web/' directory (High #4)
         self.write("PROPOSAL.md", "# Proposal\nData fetched from official website.\n")

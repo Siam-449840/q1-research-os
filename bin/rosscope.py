@@ -125,8 +125,16 @@ def _load_allowlist(root: Path, rep: Optional[Report] = None) -> Tuple[Set[str],
         if rep is not None:
             rep.block(f"{SCOPE_ALLOWLIST} must be a JSON object ({{'files': [...], 'packages': [...]}}) [C129]")
         return set(), set()
-    files = {str(x).strip() for x in (data.get("files") or []) if str(x).strip()}
-    pkgs = {str(x).strip().lower() for x in (data.get("packages") or []) if str(x).strip()}
+    raw_files = data.get("files")
+    raw_pkgs = data.get("packages")
+    if (raw_files is not None and not isinstance(raw_files, list)) or (
+        raw_pkgs is not None and not isinstance(raw_pkgs, list)
+    ):
+        if rep is not None:
+            rep.block(f"{SCOPE_ALLOWLIST} 'files' and 'packages' must be JSON lists [C129]")
+        return set(), set()
+    files = {str(x).strip() for x in (raw_files or []) if str(x).strip()}
+    pkgs = {str(x).strip().lower() for x in (raw_pkgs or []) if str(x).strip()}
     if rep is not None and (files or pkgs):
         rep.warn(f"{SCOPE_ALLOWLIST} exempts {len(files)} file(s) and {len(pkgs)} package(s); researcher verifies in packet [C129]")
     return files, pkgs

@@ -139,6 +139,7 @@ def _select_literature_texts(root: Path) -> List[Path]:
     lit_dir = root / "literature/text"
     if not lit_dir.is_dir():
         return []
+    lit_root = lit_dir.resolve()
     priority: List[str] = []
     for rel in ("literature/CLOSEST_WORK.csv", "ledgers/CLAIM_SUPPORT.csv"):
         for row in read_csv(root / rel):
@@ -150,14 +151,19 @@ def _select_literature_texts(root: Path) -> List[Path]:
     for k in priority:
         p = (lit_dir / f"{k}.txt").resolve()
         try:
-            p.relative_to(lit_dir.resolve())
+            p.relative_to(lit_root)
         except ValueError:
             continue
         if p.is_file() and p not in seen:
             chosen.append(p)
             seen.add(p)
-    for p in sorted(lit_dir.glob("*.txt")):
-        if p not in seen:
+    for cand in sorted(lit_dir.glob("*.txt")):
+        p = cand.resolve()
+        try:
+            p.relative_to(lit_root)
+        except ValueError:
+            continue
+        if p.is_file() and p not in seen:
             chosen.append(p)
             seen.add(p)
     return chosen[:MAX_LIT_TEXTS]
@@ -259,8 +265,13 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None)
 
     # 7. Relevant literature texts
     if stage in LIT_STAGES:
+        root_resolved = root.resolve()
         for p in _select_literature_texts(root):
-            add(p.relative_to(root).as_posix(), p, "literature_text")
+            try:
+                rel = p.resolve().relative_to(root_resolved).as_posix()
+            except ValueError:
+                continue
+            add(rel, p, "literature_text")
 
     return {
         "stage": stage,

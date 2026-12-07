@@ -399,7 +399,7 @@ Copy-paste prompts: [docs/WORKFLOW.md](docs/WORKFLOW.md) · Stage playbooks: [`s
 | `rosctl approve proposal [--note]` | binds `PROPOSAL.md` + `SUGGESTIONS.csv` SHA-256 and locks Stage 0 `writing_profile` (`C101`, `C130`) |
 | `rosctl writing-profile set ...` | human-only update to `writing_profile` after proposal approval (logged in `STAGE_MANIFEST.jsonl`, `C130`) |
 | `rosctl track set A\|B --reason "..."` | switches proposal track (resets all passes and approvals, logged in hash chain, `C104`) |
-| `rosctl checklist remove <id> --reason "..."` | removes an inapplicable checklist item (reason ≥8 words, logged and shown in every packet, `C95`) |
+| `rosctl checklist remove <id> --reason "..."` | drops an inapplicable checklist item (reason ≥8 words, logged and shown in every packet, `C95`) |
 | `rosctl relock-tests --reason "..."` | accepts reviewed test changes after `analysis` lock (`C35`) |
 | `rosctl ack-injection <file>` | confirms human inspection of a source flagged for prompt injection (`C49`) |
 | `rosctl retain-run <folder> --reason "..." [--run-log TS] [--decision TS]` | keeps a failed/aborted run folder unchanged as a hashed, never-cited audit artifact (`RETAINED_RUNS.jsonl`) |
