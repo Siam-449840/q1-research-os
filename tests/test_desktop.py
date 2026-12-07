@@ -93,7 +93,9 @@ class TestMainRouting(unittest.TestCase):
         server = mock.Mock(url="http://127.0.0.1:1/")
         with mock.patch.object(rosdesktop, "start_server", return_value=server), \
                 mock.patch.object(rosdesktop, "native_window", return_value=True), \
-                mock.patch("webbrowser.open") as wb:
+                mock.patch("webbrowser.open") as wb, \
+                mock.patch("threading.Event") as ev, contextlib.redirect_stdout(io.StringIO()):
+            ev.return_value.wait.side_effect = RuntimeError("must not fall back to browser wait when native_window=True")
             self.assertEqual(rosdesktop.desktop(), 0)
         wb.assert_not_called()
         server.shutdown.assert_called_once()
