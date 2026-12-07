@@ -1054,7 +1054,7 @@ PHASES = {'v1.5': {'tests': None,
               ('bin/rosstudio.py', '    found = any(env.get(k) for k in keys) or any(', '    found = False and any('),
               ('bin/rosstages.py', '    rep.extend(check_flowchart(root))\n', ''),
               ('bin/rosstages.py', '    rep.extend(check_ai_wording(root))\n    rep.extend(check_journal_conformance(root))', '    rep.extend(check_journal_conformance(root))')]},
- 'v1.0_v1.4': {'tests': ['tests.test_rosctl', 'tests.test_controls', 'tests.test_e2e'],
+ 'v1.0_v1.4': {'tests': ['tests.test_rosctl', 'tests.test_controls', 'tests.test_hardening', 'tests.test_e2e'],
                'mutants': [
                    ('bin/roschecks.py', '    if not any(number_matches(tok, row.get("value", "")) for tok in lines[rel].get(ln, [])):', '    if False:'),
                    ('bin/roschecks.py', '            if not any(number_matches(tok, v) for v in values):', '            if False:'),

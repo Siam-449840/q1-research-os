@@ -89,6 +89,15 @@ class TestMainRouting(unittest.TestCase):
         wb.assert_called_once_with(server.url)
         server.shutdown.assert_called_once()
 
+    def test_native_window_shuts_down_server_without_opening_browser(self):
+        server = mock.Mock(url="http://127.0.0.1:1/")
+        with mock.patch.object(rosdesktop, "start_server", return_value=server), \
+                mock.patch.object(rosdesktop, "native_window", return_value=True), \
+                mock.patch("webbrowser.open") as wb:
+            self.assertEqual(rosdesktop.desktop(), 0)
+        wb.assert_not_called()
+        server.shutdown.assert_called_once()
+
 
 class TestReleaseBuild(unittest.TestCase):
     def test_version_must_match_the_source(self):

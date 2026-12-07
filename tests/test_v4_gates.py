@@ -127,6 +127,7 @@ class TestV4PhaseBGates(ProjectCase):
         joined = " | ".join(rep.blockers)
         self.assertIn("Fig. 4(b)", joined)
         self.assertIn("overlapping SVG text labels", joined)
+        self.assertIn("raw snake_case variable", joined)
         self.assertIn("yield_t_ha", joined)
         self.assertIn("has no unit or scale", joined)
         self.assertIn("3 entries for 2", joined)
