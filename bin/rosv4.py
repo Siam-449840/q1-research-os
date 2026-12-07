@@ -37,7 +37,7 @@ import rosmanu
 
 # ----------------------------------------------------------------------------- C120: Captions (SSOT + completeness)
 
-PROSE_FIG_CAP_RE = re.compile(r"^\s*(?:\*{0,2})(?:Fig(?:ure)?\.?\s*\d+[a-z]?)(?:\*{0,2})\s*[.:—–-]\s+(.+)$", re.I)
+PROSE_FIG_CAP_RE = re.compile(r"^\s*\*{0,2}(?:Fig(?:ure)?\.?\s*\d+[a-z]?)\*{0,2}\s*[.:—–-]\*{0,2}\s+(.+)$", re.I)
 PANEL_SENT_RE = re.compile(r"\(([a-h])\)\s+([^();.\n]{25,}[.])")
 PANEL_TOKEN_RE = re.compile(r"\(([a-h])\)")
 PANEL_REF_RE = re.compile(r"\b(?:Fig(?:ure)?\.?\s*\d+)\s*\(?([a-h])\)?(?![A-Za-z])", re.I)
@@ -407,9 +407,10 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
                     f"use (k + 1) / (B + 1) (Phipson & Smyth 2010) so p is never 0 [C122]"
                 )
         # Detect vacuous size-matching cap: KFold(k) vs GroupKFold(k) with cap = mean(len(t) for t in group_kfold)
-        if re.search(r"KFold\s*\(\s*(\d+)", text) and re.search(r"GroupKFold\s*\(\s*(\d+)", text):
-            kf = re.search(r"KFold\s*\(\s*(\d+)", text).group(1)
-            gk = re.search(r"GroupKFold\s*\(\s*(\d+)", text).group(1)
+        m_kf = re.search(r"KFold\s*\(\s*(?:n_splits\s*=\s*)?(\d+)", text)
+        m_gk = re.search(r"GroupKFold\s*\(\s*(?:n_splits\s*=\s*)?(\d+)", text)
+        if m_kf and m_gk:
+            kf, gk = m_kf.group(1), m_gk.group(1)
             if kf == gk and re.search(r"train_cap\s*=\s*int\s*\(\s*(?:np\.)?mean\s*\(\s*\[\s*len\(", text):
                 rep.block(
                     f"{rel}: size-matching cap equals mean GroupKFold({gk}) training size which matches KFold({kf}) "
@@ -445,16 +446,21 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
                         f"never reports outliers, skewness, or heavy-tailed residuals [C122]"
                     )
 
-    # 3) Holm multiplicity bound vs protocol hypothesis count m
+    # 3) Holm multiplicity bound vs protocol hypothesis count m (or explicit m>=2 in manuscript)
     prot_hyps = sorted(set(re.findall(r"\bH\d+\b", read_text(root / "protocol/PROTOCOL.md"))))
-    if len(prot_hyps) >= 2 and ms_text:
+    m_count = len(prot_hyps)
+    if m_count < 2 and ms_text:
+        mm = re.search(r"\bm\s*=\s*(\d+)\b", ms_text)
+        if mm:
+            m_count = int(mm.group(1))
+    if m_count >= 2 and ms_text:
         for m in HOLM_P_CLAIM_RE.finditer(ms_text):
             b_val = int(m.group(1).replace(",", ""))
             if b_val >= 10:
                 rep.block(
-                    f"manuscript claims a Holm-adjusted bootstrap p-value below 1/{b_val} across {len(prot_hyps)} "
-                    f"hypotheses; Holm multiplies the smallest p-value by m={len(prot_hyps)}, so the minimum "
-                    f"possible bound is {len(prot_hyps)}/{b_val + 1} [C122]"
+                    f"manuscript claims a Holm-adjusted bootstrap p-value below 1/{b_val} across {m_count} "
+                    f"hypotheses; Holm multiplies the smallest p-value by m={m_count}, so the minimum "
+                    f"possible bound is {m_count}/{b_val + 1} [C122]"
                 )
 
     # 4) Effect sizes & CIs reported alongside p-values in Results
