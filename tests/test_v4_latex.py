@@ -110,12 +110,12 @@ class TestLatexSubmission(ProjectCase):
 
         # Tampering with installed .cls triggers SHA-256 mismatch blocker
         cls_file = self.proj / "submission/template/elsarticle.cls"
-        orig_cls = cls_file.read_text(encoding="utf-8")
-        cls_file.write_text(orig_cls + "% tampered\n", encoding="utf-8")
+        orig_cls = cls_file.read_bytes()
+        cls_file.write_bytes(orig_cls + b"% tampered\n")
         rep_tamper = roslatex.verify_template_source(self.proj)
         self.assertFalse(rep_tamper.ok)
         self.assertTrue(any("SHA-256 mismatch" in b for b in rep_tamper.blockers))
-        cls_file.write_text(orig_cls, encoding="utf-8")
+        cls_file.write_bytes(orig_cls)
 
         # 4) Export LaTeX -> faithful conversion, cited-only bib, manifest caption, flat figure, EM-clean
         info = roslatex.export_latex(self.proj, template_id="elsarticle")
@@ -135,13 +135,15 @@ class TestLatexSubmission(ProjectCase):
         self.assertNotIn("unused2020", bib_text)
         # C127 passes cleanly regardless of whether a local TeX compiler (e.g. MiKTeX on Windows CI) is installed
         with mock.patch("shutil.which", return_value=None):
-            self.assertTrue(roslatex.check_latex_submission(self.proj).ok)
+            rep_notex = roslatex.check_latex_submission(self.proj)
+            self.assertTrue(rep_notex.ok, rep_notex.blockers)
         with mock.patch("shutil.which", return_value="/usr/bin/pdflatex"):
             rep_no_log = roslatex.check_latex_submission(self.proj)
             self.assertFalse(rep_no_log.ok)
             self.assertTrue(any("manuscript.log not found" in b for b in rep_no_log.blockers))
             (self.proj / "submission/out/manuscript.log").write_text("Output written on manuscript.pdf (1 page).\n", encoding="utf-8")
-            self.assertTrue(roslatex.check_latex_submission(self.proj).ok)
+            rep_with_log = roslatex.check_latex_submission(self.proj)
+            self.assertTrue(rep_with_log.ok, rep_with_log.blockers)
 
     def test_em_2025_compliance_log_verifier_docx_polish_and_pack(self):
         # 1) Aries Editorial Manager March 2025 rule violations
