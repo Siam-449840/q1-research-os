@@ -149,7 +149,7 @@ class TestEndToEnd(ProjectCase):
         code, out = quiet(rosctl.main, ["packet", stage])  # the owner reads the packet before approving [C97]
         self.assertEqual(code, 0, out)
         self.assertEqual(rosctl.packet_refusal(self.proj, stage), "")
-        self.assertIn("**PASS**", (self.proj / f"review/PACKET_{stage}.md").read_text())
+        self.assertIn("**PASS**", (self.proj / f"review/PACKET_{stage}.md").read_text(encoding="utf-8"))
         rosctl.record_approval(self.proj, rosctl.load_state(self.proj), stage, "e2e",
                                checklist=rosctl.human_controls(self.proj, stage))
         self.assert_gate(stage)
@@ -276,11 +276,18 @@ Searched: scanned all ten closest works and every logged run for null or failed 
     def s6_figures(self):
         self.write("analysis/fig1.py", FIGURE)
         self.run_logged("analysis/fig1.py")
-        self.write("ledgers/FIGURE_MANIFEST.csv", "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"
-                   "manuscript/figures/fig1_cv_gap.svg,analysis/fig1.py,results/metrics.json,validation gap,yes,,none\n")
+        cap = (
+            "Figure 1. Root mean square error (t/ha) of the toy yield model across five folds "
+            "under random (blue bars) and leave-site-out validation (source: analysis/fig1.py)."
+        )
+        self.write(
+            "ledgers/FIGURE_MANIFEST.csv",
+            "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars,caption\n"
+            f'manuscript/figures/fig1_cv_gap.svg,analysis/fig1.py,results/metrics.json,validation gap,yes,,none,"{cap}"\n',
+        )
 
     def s7_manuscript(self):
-        m = json.loads((self.proj / "results/metrics.json").read_text())
+        m = json.loads((self.proj / "results/metrics.json").read_text(encoding="utf-8"))
         vals = {"random_cv_rmse": f"{m['random_cv_rmse']:.3f}", "group_cv_rmse": f"{m['group_cv_rmse']:.3f}",
                 "t": f"{m['t']:.2f}", "p": f"{m['p']:.3f}"}
         text = textwrap.dedent(f"""\
@@ -297,7 +304,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             ## 3. Results
             Leave-site-out RMSE was {vals['group_cv_rmse']} versus {vals['random_cv_rmse']}, t(4) = {vals['t']}, p = {vals['p']}.
 
-            ![Figure 1. Root mean square error of the toy yield model under random and leave-site-out validation.](figures/fig1_cv_gap.svg)
+            ![Figure 1. Root mean square error (t/ha) of the toy yield model across five folds under random (blue bars) and leave-site-out validation (source: analysis/fig1.py).](figures/fig1_cv_gap.svg)
 
             We evaluated H1 with the paired test specified in the frozen protocol.
             ## 4. Discussion
@@ -357,12 +364,12 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         failed, flagged = rosctl.write_render_report(
             self.proj, self.proj / "submission/out/manuscript.pdf",
             [{"page": 1, "ink": 0.05, "issues": []}, {"page": 2, "ink": 0.04, "issues": []}],
-            (self.proj / "manuscript/manuscript.md").read_text())
-        self.assertEqual((failed, flagged), (0, 0), (self.proj / rosctl.RENDER_REPORT).read_text())
+            (self.proj / "manuscript/manuscript.md").read_text(encoding="utf-8"))
+        self.assertEqual((failed, flagged), (0, 0), (self.proj / rosctl.RENDER_REPORT).read_text(encoding="utf-8"))
 
     # ---------------------------------------------------------------- the test
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.s_understanding(); self.approve("understanding")
         self.s1_literature(); self.approve("literature")
@@ -375,6 +382,11 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.assertEqual(rosctl.check_stats(self.proj).warnings, [])  # the t-test was found and recomputed
         self.assertFalse(any("unverifiable" in w and "work00" in w for w in rosctl.check_citations(self.proj).warnings))
         self.s8_review(); self.approve("review")
+        self.assertTrue((self.proj / "review/HUMAN_REVIEW_BRIEF.md").is_file())
+        code, out = quiet(rosctl.main, ["human-review", "analyse"])
+        self.assertEqual(code, 0, out)
+        self.approve("human_review")
+        self.assertTrue(rosctl.load_state(self.proj).get("human_review_freeze"))
         self.s9_submission(); self.approve("submission")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
@@ -383,53 +395,53 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.assertIn("Current stage: DONE", out)
 
         ms = self.proj / "manuscript/manuscript.md"
-        good = ms.read_text()
-        ms.write_text(good.replace(f"was {vals['group_cv_rmse']}", "was 0.111"))  # fabricated number
+        good = ms.read_text(encoding="utf-8")
+        ms.write_text(good.replace(f"was {vals['group_cv_rmse']}", "was 0.111"), encoding="utf-8")  # fabricated number
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("0.111", out)
-        ms.write_text(good)
+        ms.write_text(good, encoding="utf-8")
 
         raw = self.proj / "data/raw/d1/plots.csv"
-        original = raw.read_text()
-        raw.write_text(original.replace("S1,", "S9,", 1))  # tampered raw data
+        original = raw.read_text(encoding="utf-8")
+        raw.write_text(original.replace("S1,", "S9,", 1), encoding="utf-8")  # tampered raw data
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("sha256 mismatch", out)
-        raw.write_text(original)
+        raw.write_text(original, encoding="utf-8")
 
         proto = self.proj / "protocol/PROTOCOL.md"
-        frozen = proto.read_text()
-        proto.write_text(frozen.replace("p below alpha", "p below 0.10"))  # moved goalposts after freeze
+        frozen = proto.read_text(encoding="utf-8")
+        proto.write_text(frozen.replace("p below alpha", "p below 0.10"), encoding="utf-8")  # moved goalposts after freeze
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("changed after freeze", out)
         self.assertNotIn("review", rosctl.load_state(self.proj)["passed"])  # later passes invalidated
-        proto.write_text(frozen)
+        proto.write_text(frozen, encoding="utf-8")
         self.assert_gate("manuscript")
 
         metrics = self.proj / "results/metrics.json"
-        honest = metrics.read_text()
-        metrics.write_text(honest.replace('"df": 4', '"df": 40'))  # hand-edited result file
+        honest = metrics.read_text(encoding="utf-8")
+        metrics.write_text(honest.replace('"df": 4', '"df": 40'), encoding="utf-8")  # hand-edited result file
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("not produced by a logged", out)
-        metrics.write_text(honest)
+        metrics.write_text(honest, encoding="utf-8")
 
-        ms.write_text(good + "\nI hope this helps! Let me know if you want a longer discussion.\n")
+        ms.write_text(good + "\nI hope this helps! Let me know if you want a longer discussion.\n", encoding="utf-8")
         code, out = self.gate("manuscript")  # a chatbot wrapper left in the paper (C74)
         self.assertEqual(code, 1); self.assertIn("[C74", out)
-        ms.write_text(good.replace("## 4. Discussion", "## 4. Interpretation"))
+        ms.write_text(good.replace("## 4. Discussion", "## 4. Interpretation"), encoding="utf-8")
         code, out = self.gate("manuscript")  # the journal's required section order is broken (C73)
         self.assertEqual(code, 1); self.assertIn("[C73]", out)
 
-        ms.write_text(good.replace("Validation design matters.", "These results prove that validation design matters."))
+        ms.write_text(good.replace("Validation design matters.", "These results prove that validation design matters."), encoding="utf-8")
         code, out = self.gate("manuscript")  # misreporting language must fail the gate itself, not only the linter
         self.assertEqual(code, 1); self.assertIn("[E41]", out)
-        ms.write_text(good)
+        ms.write_text(good, encoding="utf-8")
 
         locked = self.proj / "analysis/tests/test_splits.py"
-        original_test = locked.read_text()
-        locked.write_text("import unittest\n")  # test gutted after the lock
+        original_test = locked.read_text(encoding="utf-8")
+        locked.write_text("import unittest\n", encoding="utf-8")  # test gutted after the lock
         code, out = self.gate("manuscript")
         self.assertEqual(code, 1); self.assertIn("after the analysis-stage test lock", out)
-        locked.write_text(original_test)
+        locked.write_text(original_test, encoding="utf-8")
         self.assert_gate("manuscript")
 
         if HAS_PANDOC:  # a passing gate exports the final Word file, not a draft (C76)

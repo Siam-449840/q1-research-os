@@ -1,4 +1,4 @@
-# 136-Error Control Matrix
+# 150-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory human gate: 19. Residual risk: high: 30, low: 35, medium: 71.
+Enforcement: fail-closed gate: 67, fail-closed gate + human gate: 65, mandatory human gate: 18. Residual risk: high: 27, low: 46, medium: 77.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -14,7 +14,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 2 | Literature | Chimera citation (real DOI, other paper) | C02, C03 | fail-closed gate | low |
 | 3 | Literature | Wrong metadata (year, authors, volume, pages) | C03 | fail-closed gate | medium |
 | 4 | Literature | Real citation that does not support the claim | C08, C07, H05, H10, C63, C102 | fail-closed gate + human gate | high |
-| 5 | Literature | Overstating a paper's findings | C11, H11 | fail-closed gate + human gate | high |
+| 5 | Literature | Overstating a paper's findings | C11, C130, H11 | fail-closed gate + human gate | medium |
 | 6 | Literature | Retracted paper used as valid source | C04 | fail-closed gate | medium |
 | 7 | Literature | Summarising a whole paper from its abstract | C08, H01, H05, C69, C100 | fail-closed gate + human gate | medium |
 | 8 | Literature | Pretending to have read the PDF | C08 | fail-closed gate | low |
@@ -43,21 +43,21 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 31 | Dataset | Fabricating data | C31, C30, C25, C64, C78 | fail-closed gate | low |
 | 32 | Dataset | Non-existent dataset | C25, C26, C77, C103 | fail-closed gate | low |
 | 33 | Dataset | Misread units or codebook | C27 | fail-closed gate | medium |
-| 34 | Dataset | Silent data cleaning | C58, H13 | fail-closed gate + human gate | medium |
+| 34 | Dataset | Silent data cleaning | C58, C123, H13 | fail-closed gate + human gate | medium |
 | 35 | Dataset | Data leakage | C36, C24 | fail-closed gate | medium |
 | 36 | Dataset | Assuming representativeness | H11 | mandatory human gate | high |
 | 37 | Dataset | Ignoring license and privacy | C26, C28, H22, C77, C80 | fail-closed gate + human gate | medium |
 | 38 | Statistics | Mental arithmetic instead of code | C39, C29, C65 | fail-closed gate | low |
-| 39 | Statistics | Text numbers differ from code output | C39, C60, C61, C66 | fail-closed gate | low |
+| 39 | Statistics | Text numbers differ from code output | C39, C60, C61, C66, C124 | fail-closed gate | low |
 | 40 | Statistics | Unchecked test assumptions | C24, H09 | fail-closed gate + human gate | medium |
 | 41 | Statistics | p-value misinterpretation | C11 | fail-closed gate | medium |
-| 42 | Statistics | No multiple-comparison correction | C24, C23, H09 | fail-closed gate + human gate | medium |
+| 42 | Statistics | No multiple-comparison correction | C24, C23, C122, H09 | fail-closed gate + human gate | medium |
 | 43 | Statistics | Wrong post-hoc test | C24, H09 | fail-closed gate + human gate | medium |
 | 44 | Statistics | SD/SE/CI confusion | C12, C45 | fail-closed gate | medium |
 | 45 | Statistics | Ignoring interactions | C24, H09 | fail-closed gate + human gate | medium |
 | 46 | Statistics | Inconsistent df, statistic and p-value | C38, C61 | fail-closed gate | low |
 | 47 | Statistics | Training-set R2/accuracy reported as performance | C40, C36 | fail-closed gate | medium |
-| 48 | Statistics | Correlation reported as causation | C24, H11 | fail-closed gate + human gate | high |
+| 48 | Statistics | Correlation reported as causation | C24, C130, H11 | fail-closed gate + human gate | medium |
 | 49 | ML | Fabricating results when code fails | C29, C30, C55, C64 | fail-closed gate | low |
 | 50 | ML | Claiming to have run code | C29, C30 | fail-closed gate | low |
 | 51 | ML | Silent bugs in running code | C37, C29, C35 | fail-closed gate | medium |
@@ -66,7 +66,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 54 | ML | Single-seed results | C24 | fail-closed gate | medium |
 | 55 | ML | Wrong metric (accuracy on imbalanced data) | C24 | fail-closed gate | medium |
 | 56 | ML | Hyperparameter tuning on the test set | C24, C36 | fail-closed gate | medium |
-| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29, C70 | fail-closed gate | low |
+| 57 | ML | Not reproducible (no pins, seeds, environment) | C33, C25, C29, C70, C131 | fail-closed gate | low |
 | 58 | Interpretation | Over-generalisation | H11 | mandatory human gate | high |
 | 59 | Interpretation | Untested mechanism as explanation | H11 | mandatory human gate | high |
 | 60 | Interpretation | Hiding or spinning negative results | C41, C59, C11, H16 | fail-closed gate + human gate | medium |
@@ -75,13 +75,13 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 63 | Interpretation | Changing position under pressure | C23, H21 | fail-closed gate + human gate | medium |
 | 64 | Manuscript | Claims without citation | C09, C07, H10, C62, C66 | fail-closed gate + human gate | high |
 | 65 | Manuscript | Internal inconsistency (abstract vs results) | C39, C115 | fail-closed gate | medium |
-| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94, C113, C116, C118, C119 | fail-closed gate + human gate | medium |
+| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94, C113, C116, C118, C119, C120, C121 | fail-closed gate + human gate | medium |
 | 67 | Manuscript | Methods describe work not done | C59, H13, H27, C29 | fail-closed gate + human gate | medium |
 | 68 | Manuscript | Fabricated administrative statements | C44, H22, C108, C110, C111 | fail-closed gate + human gate | medium |
 | 69 | Manuscript | Subtle terminology errors | H15, C109, C112, C114, C119 | mandatory human gate | high |
 | 70 | Manuscript | Bangla-English mistranslation of terms | H15 | mandatory human gate | high |
 | 71 | Manuscript | Close paraphrase / tortured phrases | C14, H24 | fail-closed gate + human gate | medium |
-| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94, C105, C106, C107 | fail-closed gate + human gate | low |
+| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94, C105, C106, C107, C127 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23, C107 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28, C99, C117 | fail-closed gate + human gate | low |
@@ -89,7 +89,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 77 | Agent | Self-evaluating own work as excellent | C46, C47, C71 | fail-closed gate | medium |
 | 78 | Agent | Not separating assumption from fact | C44, H11, C88, C91 | fail-closed gate + human gate | high |
 | 79 | Agent | Forgetting earlier decisions in long sessions | C23, C57, C83, C90 | fail-closed gate | medium |
-| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89 | fail-closed gate | low |
+| 80 | Agent | Silently changing scope or method | C23, C41, C59, C83, C84, C89, C129 | fail-closed gate | low |
 | 81 | Agent | Fabricated or misreported tool output | C19, C64, C65, C82 | fail-closed gate | medium |
 | 82 | Agent | Pretending to follow the rules | C57, C53, C75, C82 | fail-closed gate | low |
 | 83 | Reasoning | Accepting a false premise | C22, C81 | fail-closed gate | medium |
@@ -137,15 +137,29 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 125 | Domain | Subtle equation errors | H15, C93 | mandatory human gate | high |
 | 126 | Domain | Misleading figures | C45, H12, C79, C92, C93 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52, C96 | fail-closed gate | low |
-| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94 | fail-closed gate | low |
+| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94, C127 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
-| 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
+| 130 | Publication | Leaking confidential material to AI | C132, H25 | fail-closed gate + human gate | medium |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
-| 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81 | fail-closed gate + human gate | high |
-| 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104 | fail-closed gate + human gate | medium |
-| 134 | Human | Blind trust in checking tools | H26, C97 | mandatory human gate | high |
+| 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81, C126, H30 | fail-closed gate + human gate | high |
+| 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104, C125, C126, H30 | fail-closed gate + human gate | medium |
+| 134 | Human | Blind trust in checking tools | H26, C97, C125 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
-| 136 | Human | Loss of own expertise | H21, H28, C81, H29 | fail-closed gate + human gate | high |
+| 136 | Human | Loss of own expertise | H21, H28, C81, H29, H30 | fail-closed gate + human gate | high |
+| 137 | Agent behaviour | Editing without loading stage context or fabricating quotes from unread files | C128 | fail-closed gate | low |
+| 138 | Agent behaviour | Silent scope creep / over-engineering (unrequested files, features, boilerplate or unused dependencies) | C129 | fail-closed gate | low |
+| 139 | Agent behaviour | Vacuous, empty, skipped or assertion-free tests written before tests_lock | C131, C35 | fail-closed gate | low |
+| 140 | ML | Unseeded stochastic ML estimators or shuffled CV splitters missing random_state= | C131, C24 | fail-closed gate | low |
+| 141 | ML | Undeclared third-party imports in analysis/*.py absent from requirements.txt / pyproject.toml | C131, C33 | fail-closed gate | low |
+| 142 | Statistics | Mock, placeholder (TODO/TBD/MOCK) or non-finite (NaN/Inf) values left in results/ or manuscript/tables/ | C132, C31 | fail-closed gate | low |
+| 143 | Publication | Leaked secrets, API keys, private keys or local home paths in analysis/, manuscript/, proposal or submission/ | C132, H25 | fail-closed gate + human gate | low |
+| 144 | Agent behaviour | Guessing missing researcher inputs or leaving unresolved 'UNKNOWN — needs researcher' markers in gated files | C132, H30 | fail-closed gate + human gate | medium |
+| 145 | Manuscript | Second-person 'you/your', informal contractions or anthropomorphism in academic prose | C130 | fail-closed gate | low |
+| 146 | Manuscript | First-person plural 'we' in a single-author manuscript or missing/unapproved Stage 0 writing_profile | C130 | fail-closed gate | low |
+| 147 | Manuscript | Inconsistent US/UK English spelling mixing or unverified journal language conventions | C130, C72 | fail-closed gate | low |
+| 148 | Interpretation | Causal verbs on non-causal/observational designs or boosted claims over weak/partial evidence | C130, C24, H11 | fail-closed gate + human gate | medium |
+| 149 | Literature | Reporting-verb stance upgrade contradicting CLAIM_SUPPORT.csv (tentative/partial source cited as demonstrated/proved) | C130, C08, H05, H10 | fail-closed gate + human gate | medium |
+| 150 | Manuscript | Bangla academic register violations (সাধু/চলিত গুরুচণ্ডালী mixing, personal 'আমি দেখেছি', literary/newspaper idioms) | C130, H15 | fail-closed gate + human gate | low |
 
 ## Control registry
 
@@ -174,7 +188,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C21 | auto | intake | `lint_proposal` | Proposal lint: falsifiable hypotheses, decision rules, data, validation |
 | C22 | auto | intake | `check_neutral_questions` | Research questions must not presuppose answers |
 | C23 | auto | protocol | `stage_protocol` | Protocol SHA-256 frozen at protocol; changes only as dated deviations |
-| C24 | auto | protocol | `check_protocol_requirements` | Method-conditional protocol requirements (24 rules) |
+| C24 | auto | protocol | `check_protocol_requirements` | Method-conditional protocol requirements (23 rules) |
 | C25 | auto | data | `stage_data` | Raw data hashed and read-only |
 | C26 | auto | data | `stage_data` | Data provenance: URL, license, path |
 | C27 | auto | data | `check_schema` | Data schema: units, types, ranges, date formats, mangled values |
@@ -190,14 +204,14 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C37 | auto | recompute | `check_recompute` | Independent re-computation within tolerance |
 | C38 | auto | manuscript | `check_stats` | p-values recomputed from statistics |
 | C39 | auto | manuscript | `check_numbers` | Every number traced to an exact cell |
-| C40 | auto | manuscript | `check_numbers` | Performance numbers must not come from training data |
+| C40 | auto | manuscript | `check_metric_split` | Performance numbers must not come from training data |
 | C41 | auto | manuscript | `check_manuscript_structure` | Every protocol hypothesis reported |
 | C42 | auto | manuscript | `check_manuscript_structure` | Limitations section >= 120 words |
 | C43 | auto | manuscript | `check_ai_log` | AI usage log and declaration consistency |
 | C44 | auto | manuscript | `check_manuscript_structure` | Required sections, no placeholders or [VERIFY] |
 | C45 | auto | figures | `stage_figures` | Figures script-generated from logged runs, error bars declared |
 | C46 | auto | review | `check_review` | Four independent reviewer reports, no self-scoring |
-| C47 | auto | review | `check_review` | At least one reviewer differs from the drafting model |
+| C47 | auto | review | `check_reviewer_diversity` | At least one reviewer differs from the drafting model |
 | C48 | auto | manuscript | `check_participant_quotes` | Participant quotes must occur in raw transcripts |
 | C49 | auto | literature | `check_injection` | Prompt-injection scan of sources; human acknowledgement required |
 | C50 | auto | submission | `stage_submission` | Journal verified by owner with source and date |
@@ -299,3 +313,17 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C117 | auto | manuscript | `check_ai_wording` | No 'written entirely by AI' / 'the AI wrote the manuscript' text in any file the journal receives; `rosctl declare-ai` drafts an accurate, publisher-aware statement from the AI usage log |
 | C118 | auto | submission | `check_separation` | Separate journal parts: main manuscript without a bulky appendix, supplement without per-run tables (> 60 rows go to the archive), vector + PNG per figure, the submission pack incl. HUMAN_SUBMISSION_PLAYBOOK.md, combined builds named INTERNAL_ |
 | C119 | auto | manuscript | `check_readability` | A code left in the main text (A1, S01, Deviation 3, NC-/PC- names) is defined at first use or listed in a name-to-code table in the supplement; keyed codes are allowed in figures |
+| C120 | auto | manuscript | `check_captions` | Single source of truth for figure captions (FIGURE_MANIFEST.csv -> ![caption](...) via `rosctl sync-captions`); blocks prose caption duplicates, captions baked into images, verbatim panel prose repetition, and incomplete standalone captions (missing metric, units, count, panels or symbols) |
+| C121 | auto | figures | `check_figure_consistency` | Figure-text consistency: referenced panel letters exist, axis/colourbar labels carry units, matplotlib legend count matches plotted series, SVG text labels do not overlap, caption numbers appear in NUMBER_PROVENANCE, and no raw snake_case variable names appear in figures |
+| C122 | auto | analysis | `check_stats_rigor` | Statistics rigor: bootstrap/permutation p-values use (k+1)/(B+1), Holm bounds respect m hypotheses, vacuous CV size-matching controls are blocked, severe residual skewness/kurtosis requires outlier disclosure, Results p-values carry effect sizes/CIs, and temporal splits cover the full period |
+| C123 | auto | data | `check_cleaning_truth` | Data-cleaning truth: blocks unguarded CSV dict-key collisions, verifies DATA_CLEANING_LOG rows_in/rows_out against actual raw and processed CSVs, enforces chained intermediate row counts, and blocks silent drops |
+| C124 | auto | manuscript | `check_ledger_integrity` | Ledger integrity and reference completeness: unique number_id/claim_id, exact CLAIM_SUPPORT file:line citation matching, no uncited submission bib entries, rendered References non-empty, and no dangling [Source:] tags in submission files |
+| C125 | auto | manuscript | `check_hermes_rules` | Hermes always-on local learning: captures scrubbed researcher edits into ~/.local/share/q1-research-os/lessons/, clusters repeated lessons into versioned context-aware rule proposals, enforces human-accepted rules, injects them into brain prompts, and pins rule sets per project so core logic never mutates mid-study |
+| C126 | auto | human_review | `check_human_review_lock` | Human-only edit enforcement during human_review: requires bilingual HUMAN_REVIEW_BRIEF.md and analysed rounds, blocks AI edit markers, logged direct AI manuscript edits, unapproved script overwrites, and post-sign-off tampering of the frozen manuscript |
+| H30 | human | human_review | `rosctl approve human_review` | I personally read and revised the final manuscript, figures, captions, tables, and AI disclosure in my own editor, reviewed all suggestions myself, and accept full responsibility by typing 'I ACCEPT FINAL MANUSCRIPT'. |
+| C127 | auto | submission | `check_latex_submission` | LaTeX-first submission & Aries Editorial Manager March 2025 compliance: makes LaTeX mandatory whenever the journal accepts it, verifies official publisher template provenance (TEMPLATE_SOURCE.csv SHA-256; blocks invented classes), enforces EM flat folder / filename / graphics / no-shell-escape rules, audits compile logs (0 errors, 0 undefined refs, overfull box tolerance), and polishes Word-only DOCX exports |
+| C128 | auto | intake | `check_context_summary` | Mandatory read-before-work context step (`rosctl context <stage>`): builds a stage reading manifest (constitution, playbook, skills, domain pack, blockers, writing_profile, ledgers, literature texts, accepted Hermes lessons) and blocks if `.ros/context/<stage>_<run>.md` is missing, omits any manifest file, lacks valid line refs, or fabricates any verbatim quote |
+| C129 | auto | analysis | `check_scope_creep` | Over-engineering & silent scope-creep guard: blocks unrequested infrastructure/app boilerplate (Dockerfile, dashboard/server scripts), orphan unmapped scripts in analysis/, and unused unrequested dependencies in requirements.txt unless listed in PROPOSAL.md, PROTOCOL.md, or .ros/scope_allowlist.json |
+| C130 | auto | manuscript | `check_academic_language` | Researcher-fixed Stage 0 writing_profile (author_count, language, US/UK English, discipline style, voice, journal-guide quotes; human-only post-approval edits, journal-change re-check) plus fail-closed academic language linter (blocks 'you', single-author 'we', contractions, US/UK mixing, anthropomorphism, causal verbs on non-causal designs, boosted claims over weak evidence, reporting-verb stance upgrades vs CLAIM_SUPPORT, Bangla সাধু/চলিত mixing/personal/idioms; warns on phrasal verbs, intensifiers, tense, zombie nouns, bias-free hints; never silently rewrites) |
+| C131 | auto | analysis | `check_analysis_hygiene` | Analysis code & test hygiene: AST-blocks vacuous/empty/skipped/assertion-free tests (`assert True`, `pass`) before tests_lock, unseeded stochastic ML/CV estimators missing random_state=, and undeclared third-party imports in analysis/*.py absent from requirements.txt/pyproject.toml |
+| C132 | auto | analysis | `check_output_hygiene` | Output, secret & stop-marker hygiene: blocks NaN/Infinity/TODO/MOCK placeholders in results/ and manuscript/tables/, leaked API keys/private keys/local user home paths in analysis/manuscript/proposal/submission, and unresolved 'UNKNOWN — needs researcher' stop-markers in gated deliverables |

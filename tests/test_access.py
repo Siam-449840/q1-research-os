@@ -70,7 +70,7 @@ class AccessCase(ProjectCase):
         return [(r["route"], r["outcome"]) for r in self.log()]
 
     def text(self):
-        return (self.proj / f"literature/text/{KEY}.txt").read_text()
+        return (self.proj / f"literature/text/{KEY}.txt").read_text(encoding="utf-8")
 
 
 class TestLadder(AccessCase):
@@ -136,7 +136,7 @@ class TestLadder(AccessCase):
         self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, get), "full-text")
         self.assertIn("email=someone%40example.org", next(u for u, _ in fetch.calls if "unpaywall" in u))
         self.assertEqual(next(h for u, h in fetch.calls if "core.ac.uk" in u)["Authorization"], "Bearer sekret-core-key")
-        logged = (self.proj / rosaccess.ACCESS_LOG).read_text() + self.text()
+        logged = (self.proj / rosaccess.ACCESS_LOG).read_text(encoding="utf-8") + self.text()
         self.assertFalse("someone" in logged or "sekret" in logged)
         self.assertEqual(self.outcomes()[-1], ("core", "full-text"))
 
@@ -147,7 +147,7 @@ class TestLadder(AccessCase):
         row = next(r for r in self.log() if r["route"] == "unpaywall")
         self.assertEqual((row["outcome"], row["http_status"]), ("failed", "503"))
         self.assertTrue(row["url"].endswith("?email=<redacted>"), row["url"])
-        self.assertNotIn("someone", (self.proj / rosaccess.ACCESS_LOG).read_text())
+        self.assertNotIn("someone", (self.proj / rosaccess.ACCESS_LOG).read_text(encoding="utf-8"))
 
     def test_short_extraction_is_kept_as_partial_only_when_nothing_better_exists(self):
         work = {**ABSTRACT, "locations": [{"pdf_url": "https://a.example/short.pdf"}, {"pdf_url": "https://a.example/long.pdf"}]}
@@ -254,7 +254,8 @@ class TestConfig(ProjectCase):
         path = rosconfig.save({"core_api_key": "k"})
         self.assertEqual(path, Path(os.environ["XDG_CONFIG_HOME"]) / "q1-research-os/config.json")
         self.assertNotIn(str(self.proj), str(path))
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        if os.name != "nt":  # Windows os.chmod does not expose POSIX group/other bits
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
 
     def test_bad_values_are_refused(self):
         for key, value in (("unpaywall_email", "not-an-email"), ("zotero_data_dir", self.tmp.name), ("nope", "x"),
@@ -275,7 +276,7 @@ class TestConfig(ProjectCase):
     def test_no_secret_or_address_is_shipped_in_the_repository(self):
         repo = Path(rosctl.__file__).resolve().parents[1]
         for rel in ("bin/rosaccess.py", "bin/rosconfig.py", "core/SETUP_TOOLS.csv"):
-            self.assertNotRegex((repo / rel).read_text(), r"[\w.+-]+@(?!example\.)[\w-]+\.[\w.]+", rel)
+            self.assertNotRegex((repo / rel).read_text(encoding="utf-8"), r"[\w.+-]+@(?!example\.)[\w-]+\.[\w.]+", rel)
 
 
 @unittest.skipUnless(shutil.which("pdftotext"), "poppler not installed")

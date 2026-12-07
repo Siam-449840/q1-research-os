@@ -31,7 +31,8 @@ TEXT_PROBLEMS = [
     (re.compile(r"Error! (?:Reference source not found|Bookmark not defined)"), "broken Word cross-reference"),
     (re.compile(r"\[@|(?<![\w.])@[A-Za-z][\w:-]*\d{2,4}\b"), "raw citation key (the citation was not resolved)"),
     (re.compile(r"\[Source:"), "[Source: ...] tags: this is a review copy; export without --with-sources"),
-    (re.compile(r"DRAFT: the manuscript gate"), "DRAFT banner: the manuscript gate had blockers at export"),
+    (re.compile(r"\bDRAFT:\s*(?:the manuscript gate|the final audit|exported with --draft)|\bDRAFT:.*not for submission"),
+     "DRAFT banner: not a final submission copy"),
     (re.compile(r"\b(?:TODO|TBD|XXX)\b|<(?:insert|add|todo|tbd)[^<>]{0,40}>", re.I), "placeholder text"),
 ]
 
@@ -46,7 +47,7 @@ def soffice() -> Optional[str]:
 
 def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
     proc = subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(out_dir), str(docx)],
-                          capture_output=True, text=True, timeout=TIMEOUT_S)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     pdf = out_dir / (docx.stem + ".pdf")
     if proc.returncode != 0 or not pdf.is_file():
         raise RuntimeError(f"LibreOffice failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
@@ -54,7 +55,7 @@ def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
 
 
 def _run(cmd: List[str]) -> str:
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     if proc.returncode != 0:
         raise RuntimeError(f"{cmd[0]} failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
     return proc.stdout
@@ -71,22 +72,32 @@ def read_pgm(path: Path) -> Tuple[int, int, bytes]:
     """Binary greyscale PGM (P5, 8-bit) as written by `pdftoppm -gray`."""
     data = path.read_bytes()
     tokens: List[bytes] = []
-    pos = 0
+    pos, n = 0, len(data)
     while len(tokens) < 4:
-        while data[pos:pos + 1].isspace():
+        while pos < n and data[pos:pos + 1].isspace():
             pos += 1
+        if pos >= n:
+            raise ValueError(f"{path.name}: truncated PGM header")
         if data[pos:pos + 1] == b"#":
-            pos = data.index(b"\n", pos) + 1
+            nl = data.find(b"\n", pos)
+            if nl < 0:
+                raise ValueError(f"{path.name}: truncated PGM comment")
+            pos = nl + 1
             continue
         end = pos
-        while not data[end:end + 1].isspace():
+        while end < n and not data[end:end + 1].isspace():
             end += 1
         tokens.append(data[pos:end])
         pos = end
-    if tokens[0] != b"P5" or int(tokens[3]) > 255:
+    if tokens[0] != b"P5" or not (1 <= int(tokens[3]) <= 255):
         raise ValueError(f"{path.name}: expected an 8-bit binary PGM")
     width, height = int(tokens[1]), int(tokens[2])
-    return width, height, data[pos + 1:pos + 1 + width * height]
+    if width <= 0 or height <= 0:
+        raise ValueError(f"{path.name}: invalid PGM dimensions")
+    pixels = data[pos + 1:pos + 1 + width * height]
+    if len(pixels) < width * height:
+        raise ValueError(f"{path.name}: truncated PGM pixel data")
+    return width, height, pixels
 
 
 def image_problems(width: int, height: int, pixels: bytes) -> Tuple[float, List[str]]:

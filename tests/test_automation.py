@@ -36,7 +36,7 @@ class TestSearchHelper(ProjectCase):
     def test_search_saves_raw_output_and_logs_a_row_the_gate_accepts(self):
         row = rosauto.run_search(self.proj, "spatial cross-validation crop yield", "openalex", "counter-evidence", "2015", registry)
         self.assertEqual(row["hits"], "42")
-        raw = json.loads((self.proj / row["raw_output"]).read_text())
+        raw = json.loads((self.proj / row["raw_output"]).read_text(encoding="utf-8"))
         self.assertEqual(raw["total"], 42)
         rep = rosctl.Report("s")
         rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
@@ -68,7 +68,7 @@ class TestReferenceHelper(ProjectCase):
         key, row = rosauto.add_reference(self.proj, "https://doi.org/10.1111/ECOG.02881", registry)
         self.assertEqual(key, "roberts2017cross")
         self.assertEqual(row["status"], "verified")
-        self.assertIn("@article{roberts2017cross,", (self.proj / "refs/refs.bib").read_text())
+        self.assertIn("@article{roberts2017cross,", (self.proj / "refs/refs.bib").read_text(encoding="utf-8"))
         self.assertEqual(rosctl.check_bib(self.proj).blockers, [])
         key2, row2 = rosauto.add_reference(self.proj, "10.1111/ecog.02881", registry)
         self.assertEqual((key2, row2["status"]), ("roberts2017cross", "already_present"))
@@ -76,14 +76,14 @@ class TestReferenceHelper(ProjectCase):
     def test_unresolvable_doi_is_never_added(self):
         with self.assertRaises(RuntimeError):
             rosauto.add_reference(self.proj, "10.9999/fake.001", registry)
-        self.assertNotIn("fake", (self.proj / "refs/refs.bib").read_text())
+        self.assertNotIn("fake", (self.proj / "refs/refs.bib").read_text(encoding="utf-8"))
 
 
 class TestTextHelper(ProjectCase):
     def test_fetch_text_writes_honest_abstract_only_header(self):
         rosauto.add_reference(self.proj, "10.1111/ecog.02881", registry)
         self.assertEqual(rosauto.fetch_text(self.proj, "roberts2017cross", registry), "abstract-only")
-        text = (self.proj / "literature/text/roberts2017cross.txt").read_text()
+        text = (self.proj / "literature/text/roberts2017cross.txt").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("ACCESS: abstract-only"))
         self.assertIn("Spatial blocking reduces optimism", text)
 

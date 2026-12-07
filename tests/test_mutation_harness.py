@@ -32,8 +32,8 @@ class TestMutationHarness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "bin").mkdir()
-            (root / "bin/rosa.py").write_text("x = 1\ny = 2\ny = 2\n")
-            (root / "bin/rosb.py").write_text("z = 3\nx = 1\n")
+            (root / "bin/rosa.py").write_text("x = 1\ny = 2\ny = 2\n", encoding="utf-8")
+            (root / "bin/rosb.py").write_text("z = 3\nx = 1\n", encoding="utf-8")
             self.assertEqual(mutation_run.locate(root, None, "w = 0"), (None, "SKIPPED"))
             self.assertEqual(mutation_run.locate(root, None, "y = 2"), (None, "ERROR"))  # twice in one file
             self.assertEqual(mutation_run.locate(root, None, "x = 1"), (None, "ERROR"))  # in two files
@@ -44,10 +44,10 @@ class TestMutationHarness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "tests").mkdir()
-            (root / "tests/test_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n")
+            (root / "tests/test_ok.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n", encoding="utf-8")
             self.assertEqual(mutation_run.run_tests(root, None, 60), "PASS")  # discover mode
             self.assertEqual(mutation_run.run_tests(root, ["tests.test_ok"], 60), "PASS")  # module mode
-            (root / "tests/test_bad.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_b(self): self.fail()\n")
+            (root / "tests/test_bad.py").write_text("import unittest\nclass T(unittest.TestCase):\n    def test_b(self): self.fail()\n", encoding="utf-8")
             self.assertEqual(mutation_run.run_tests(root, None, 60), "FAIL")
             self.assertEqual(mutation_run.run_tests(root, ["tests.test_bad"], 60), "FAIL")
             self.assertEqual(mutation_run.run_tests(root, ["tests.test_missing_module"], 60), "FAIL")  # import error is a failure

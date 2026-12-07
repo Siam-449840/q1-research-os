@@ -1,6 +1,6 @@
 # Workflow: one prompt per stage
 
-This page is the copy-paste sheet for a whole paper. For each of the 12 stages it gives the prompt to send
+This page is the copy-paste sheet for a whole paper. For each of the 13 stages it gives the prompt to send
 your AI agent, the files you should see afterwards, what `rosctl gate` should say, and what only you can do.
 The agent-facing detail for each stage is in [`skills/q1-pipeline/stages/`](../skills/q1-pipeline/stages/);
 what to check before each approval is in [PLAYBOOK.md](PLAYBOOK.md). বাংলায়: [GUIDE_BN.md](GUIDE_BN.md).
@@ -40,7 +40,7 @@ Three rules matter from day one:
 
 ### The proposal format
 
-`PROPOSAL.md` has 13 sections. Replace every `<placeholder>` and check it with `rosctl lint-proposal`
+`PROPOSAL.md` has 15 sections (0–14). Replace every `<placeholder>` and check it with `rosctl lint-proposal`
 (aim for no blockers and a score of 90+). The full guide with weak-to-strong examples is
 [PROPOSAL_GUIDE.md](PROPOSAL_GUIDE.md); a worked example is
 [examples/agriculture-rice-yield-transfer/PROPOSAL.md](../examples/agriculture-rice-yield-transfer/PROPOSAL.md).
@@ -128,7 +128,7 @@ You do: read the 3 closest papers yourself, then `rosctl approve literature` or 
 ### protocol: Protocol (freezes the plan)
 
 ```
-Stage protocol. Draft protocol/PROTOCOL.md as a pre-registered plan: label every analysis A1, A2, ...,
+Stage protocol. Draft protocol/PROTOCOL.md as a specified and frozen analysis plan: label every analysis A1, A2, ...,
 give each hypothesis its decision rule. Run `rosctl journal discover "<journal>"`, save the guide pages
 (`rosctl journal save <url> --to guide --name <page>`) and >= 2 exemplar articles, then build
 submission/JOURNAL_PROFILE.md and submission/REQUIREMENTS.csv from them (every rule quoted from the guide).
@@ -241,6 +241,23 @@ Expected output:
 - Gate: **NEEDS APPROVAL**
 
 You do: read the reviews, answer the checklist and the random spot-check, then `rosctl approve review`.
+
+### human_review: Human review and final sign-off
+
+```
+Stage human_review. Generate or refresh review/HUMAN_REVIEW_BRIEF.md with `rosctl human-review brief`.
+Do NOT edit manuscript/*.md directly. Wait for my edits, then run `rosctl human-review analyse` so my
+changes are diffed, logged as scrubbed Hermes lessons, and checked by every gate. Write optional
+suggestions ONLY in review/HUMAN_REVIEW_SUGGESTIONS_rN.md. When I am ready, run `rosctl gate human_review`
+and `rosctl packet human_review`, then stop.
+```
+
+Expected output:
+- `review/HUMAN_REVIEW_BRIEF.md` (bilingual EN + BN map of every project output and edit target)
+- `review/HUMAN_REVIEW_ROUNDS.csv` and `review/HUMAN_REVIEW_SUGGESTIONS_rN.md` (AI suggestions-only)
+- Gate: **NEEDS APPROVAL**
+
+You do: read the brief, edit `manuscript/*.md` directly in your own editor across as many rounds as you need, run `rosctl human-review analyse`, then in your own terminal run `rosctl approve human_review` (or `rosctl human-review sign-off`) and type `I ACCEPT FINAL MANUSCRIPT`.
 
 ### submission: Submission
 

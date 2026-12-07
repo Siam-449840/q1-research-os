@@ -34,7 +34,11 @@ SAMPLE = {"stage": "intake", "what": "numbers", "reason": "the requirement chang
           "draft": False, "with_sources": True, "pdf": "", "tool": "Claude Code", "model": "claude", "text": "a lesson",
           "evidence": "manuscript/manuscript.md", "target": "protocol", "folder": "results/run1", "dataset_id": "D1",
           "track": "A", "files": "data/a.csv", "value": "0.42", "results_file": "results/t.csv",
-          "locator": "row=A1:col=estimate", "at": "manuscript/manuscript.md:12", "discipline": "hydrology"}
+          "locator": "row=A1:col=estimate", "at": "manuscript/manuscript.md:12", "discipline": "hydrology",
+          "rule_id": "HLR-1234abcd", "template_id": "elsarticle", "from_path": "", "template": "elsarticle",
+          "compile": False, "check": False, "author_count": "multiple (2)", "language": "English",
+          "english_variant": "UK", "discipline_style": "STEM (IEEE/Vancouver/Nature/Elsevier)",
+          "voice": "journal default", "journal": "Field Crops Research"}
 
 
 def sample(action):
@@ -276,7 +280,7 @@ class TestProjects(ProjectCase):
         studio.settings_save({}, {"key": "unpaywall_email", "value": "me@example.org"})
         keys = {k["key"]: k for k in studio.settings({}, {})[1]["keys"]}
         self.assertTrue(keys["unpaywall_email"]["set"])
-        self.assertFalse(any("me@example.org" in p.read_text(errors="ignore") for p in self.proj.rglob("*") if p.is_file()))
+        self.assertFalse(any("me@example.org" in p.read_text(errors="ignore", encoding="utf-8") for p in self.proj.rglob("*") if p.is_file()))
         with self.assertRaises(ValueError):
             studio.settings_save({}, {"key": "unpaywall_email", "value": "not-an-email"})
 

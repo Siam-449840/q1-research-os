@@ -336,16 +336,40 @@ def _equation_problems(text: str) -> List[str]:
     return out
 
 
+_VECTOR_EXTS = {".svg", ".pdf", ".eps"}
+_RASTER_EXTS = {".png", ".tif", ".tiff", ".jpg", ".jpeg"}
+
+
+def _basename(path: str) -> str:
+    return re.split(r"[/\\]", path)[-1]
+
+
+def _ext(name: str) -> str:
+    return ("." + name.rsplit(".", 1)[1].lower()) if "." in name else ""
+
+
 def check_presentation(text: str, figure_files: Sequence[str]) -> Findings:
     """Every figure embedded with a real caption, every table captioned, every display equation well formed. [C93]"""
     blockers: List[str] = []
-    captions = {path.rsplit("/", 1)[-1]: cap for cap, path in CAPTIONED_IMAGE_RE.findall(text)}
+    captions = {_basename(path): cap for cap, path in CAPTIONED_IMAGE_RE.findall(text)}
+    manifest_stems: Dict[str, set] = {}
     for f in figure_files:
-        name = f.rsplit("/", 1)[-1]
-        if name not in captions:
+        name = _basename(f)
+        if "." in name:
+            manifest_stems.setdefault(name.rsplit(".", 1)[0], set()).add(name)
+    for f in figure_files:
+        name = _basename(f)
+        stem = name.rsplit(".", 1)[0] if "." in name else name
+        ext = _ext(name)
+        paired_embedded = any(
+            sib != name and sib in captions
+            and (({ext, _ext(sib)} & _VECTOR_EXTS) and ({ext, _ext(sib)} & _RASTER_EXTS))
+            for sib in manifest_stems.get(stem, set())
+        )
+        if name not in captions and not paired_embedded:
             blockers.append(f"{f} is not embedded with ![caption](figures/{name}); a figure without a caption cannot be "
                             "submitted, and the Word export would drop it [C93]")
-        elif words(captions[name]) < MIN_FIGURE_CAPTION_WORDS:
+        elif name in captions and words(captions[name]) < MIN_FIGURE_CAPTION_WORDS:
             blockers.append(f"{f}: caption has {words(captions[name])} words (< {MIN_FIGURE_CAPTION_WORDS}); say what is "
                             "shown, the units and what the error bars are [C93]")
     lines = text.splitlines()

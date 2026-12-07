@@ -10,7 +10,8 @@ on:
   pull_request:
     paths:
       - "packaging/**"
-      - "bin/rosdesktop.py"
+      - "apps/**"
+      - "bin/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -18,7 +19,20 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pandoc and poppler for export/render tests
+        run: sudo apt-get update -q && sudo apt-get install -y -q pandoc poppler-utils
+      - name: Run full test suite before building or publishing desktop releases
+        run: python -m unittest discover -s tests -v
+
   build:
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -90,7 +104,7 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

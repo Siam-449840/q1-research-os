@@ -33,7 +33,7 @@ jobs:
           python-version: "3.12"
       - name: Full suite on macOS (export tests skip without pandoc)
         run: python -m unittest discover -s tests
-  windows-smoke:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,5 +50,5 @@ jobs:
           python bin/rosctl.py init "$RUNNER_TEMP/p" | cat
           cd "$RUNNER_TEMP/p" && { python "$GITHUB_WORKSPACE/bin/rosctl.py" gate intake 2>&1 || true; } | tee gate.log
           ! grep -q "Traceback" gate.log
-      - name: Manuscript rules (pure functions) on Windows
-        run: python -m unittest tests.test_v32_manuscript.TestRepetition tests.test_v32_manuscript.TestIdKey tests.test_v32_manuscript.TestScope tests.test_v32_manuscript.TestFlowchart -v
+      - name: Full suite on Windows
+        run: python -m unittest discover -s tests -v

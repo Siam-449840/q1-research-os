@@ -51,7 +51,11 @@ def _opt(flag: str, value: str) -> List[str]:
 
 CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "stats", "splits", "refs", "language",
                "code", "schema", "outputs", "environment", "ai-log", "cleaning", "quotes", "metric-split",
-               "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text"]
+               "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text",
+               "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
+               "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
+               "context", "scope-creep", "analysis-hygiene", "output-hygiene",
+               "academic-language", "writing-profile"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -61,6 +65,15 @@ ACTIONS: List[dict] = [
      "fields": [_f("stage", "Stage", "stage", help_en="Empty = the current stage", help_bn="ফাঁকা = বর্তমান ধাপ",
                    label_bn="ধাপ")],
      "argv": lambda v: ["gate"] + ([v["stage"]] if v.get("stage") else [])},
+    {"id": "context", "group": "everyday", "kind": "job", "label": "Build stage reading manifest",
+     "label_bn": "ধাপের পড়ার তালিকা তৈরি",
+     "help": "Lists every file the AI must read and quote verbatim before editing in this stage (C128).",
+     "help_bn": "এই ধাপে কাজ শুরুর আগে AI-কে যে ফাইলগুলো পড়তে ও উদ্ধৃত করতে হবে তার তালিকা বানায় (C128)।",
+     "fields": [_f("stage", "Stage", "stage", help_en="Empty = the current stage", help_bn="ফাঁকা = বর্তমান ধাপ",
+                   label_bn="ধাপ"),
+                _f("check", "Verify existing summary", "check", label_bn="বিদ্যমান সারাংশ যাচাই")],
+     "argv": lambda v: ["context", *([v["stage"]] if v.get("stage") else []),
+                        *(["--check"] if v.get("check") else [])]},
     {"id": "check", "group": "everyday", "kind": "job", "label": "Run one verifier", "label_bn": "একটি verifier চালান",
      "help": "Runs a single check (numbers, citations, readability, ...) without changing any stage.",
      "help_bn": "কোনো ধাপ না বদলে একটি check চালায় (সংখ্যা, citation, পড়ার সহজতা ...)।",
@@ -98,6 +111,11 @@ ACTIONS: List[dict] = [
      "help": "Suggestions, rounds and whether your approval still matches the file.",
      "help_bn": "পরামর্শ, রাউন্ড, আর আপনার অনুমোদন এখনও ফাইলের সাথে মেলে কি না।", "fields": [],
      "argv": lambda v: ["proposal", "status"]},
+    {"id": "writing-profile-check", "group": "proposal", "kind": "job", "label": "Check writing profile",
+     "label_bn": "লেখার প্রোফাইল যাচাই",
+     "help": "Verifies author count, language, US/UK English variant, discipline style, voice and journal match (C130).",
+     "help_bn": "লেখক সংখ্যা, ভাষা, US/UK বানান, স্টাইল, voice আর জার্নালের সাথে মিল যাচাই করে (C130)।",
+     "fields": [], "argv": lambda v: ["writing-profile", "check"]},
     # ---- literature
     {"id": "search", "group": "literature", "kind": "job", "network": True, "label": "Search the literature",
      "label_bn": "সাহিত্য খুঁজুন", "help": "Searches a database, keeps the raw answer and logs the search.",
@@ -115,13 +133,13 @@ ACTIONS: List[dict] = [
      "help": "Fetches the official record for each DOI, makes a citekey and verifies it.",
      "help_bn": "প্রতিটি DOI-এর অফিসিয়াল রেকর্ড আনে, citekey বানায় আর যাচাই করে।",
      "fields": [_f("dois", "DOIs (space-separated)", required=True, label_bn="DOI (স্পেস দিয়ে আলাদা)")],
-     "argv": lambda v: ["add-ref", *v["dois"].split()]},
+     "argv": lambda v: ["add-ref", *shlex.split(v["dois"])]},
     {"id": "fetch-text", "group": "literature", "kind": "job", "network": True, "label": "Get full texts legally",
      "label_bn": "বৈধভাবে পূর্ণ লেখা আনুন",
      "help": "Tries open-access routes for each citekey and logs every attempt honestly.",
      "help_bn": "প্রতিটি citekey-এর জন্য ওপেন-অ্যাক্সেস পথ চেষ্টা করে আর প্রতিটি চেষ্টা সৎভাবে লগ করে।",
      "fields": [_f("keys", "Citekeys (space-separated)", required=True, label_bn="Citekey (স্পেস দিয়ে আলাদা)")],
-     "argv": lambda v: ["fetch-text", *v["keys"].split()]},
+     "argv": lambda v: ["fetch-text", *shlex.split(v["keys"])]},
     {"id": "verify-refs", "group": "literature", "kind": "job", "network": True, "label": "Verify all references",
      "label_bn": "সব reference যাচাই", "help": "Resolves every DOI and URL in refs.bib against registries.",
      "help_bn": "refs.bib-এর প্রতিটি DOI আর URL registry-তে মিলিয়ে দেখে।", "fields": [],
@@ -191,6 +209,30 @@ ACTIONS: List[dict] = [
                    label_bn="উৎসের ট্যাগ দৃশ্যমান রাখুন (তত্ত্বাবধায়কের জন্য)")],
      "argv": lambda v: ["export-docx", *(["--draft"] if v.get("draft") else []),
                         *(["--with-sources"] if v.get("with_sources") else [])]},
+    {"id": "template-fetch", "group": "writing", "kind": "job", "label": "Install official LaTeX template",
+     "label_bn": "অফিশিয়াল LaTeX টেমপ্লেট ইনস্টল",
+     "help": "Installs an official publisher LaTeX template archive into submission/template/ with SHA-256 provenance.",
+     "help_bn": "SHA-256 প্রমাণসহ প্রকাশকের অফিশিয়াল LaTeX টেমপ্লেট submission/template/-এ ইনস্টল করে।",
+     "fields": [_f("template_id", "Template", "select", True,
+                   ["elsarticle", "sn-jnl", "IEEEtran", "mdpi", "frontiers", "plos", "wiley", "tandf"],
+                   label_bn="টেমপ্লেট"),
+                _f("from_path", "Official archive (.zip/.tar.gz or folder)", "file", label_bn="অফিশিয়াল আর্কাইভ")],
+     "argv": lambda v: ["template", "fetch", v["template_id"], *_opt("--from", v.get("from_path", ""))]},
+    {"id": "export-latex", "group": "writing", "kind": "job", "label": "Build the LaTeX manuscript",
+     "label_bn": "LaTeX পাণ্ডুলিপি তৈরি",
+     "help": "Exports Aries-EM-compliant LaTeX (flat folder, cited-only bib, booktabs, manifest captions) and optionally compiles.",
+     "help_bn": "Aries EM নিয়ম মেনে LaTeX পাণ্ডুলিপি তৈরি করে (এবং চাইলে কম্পাইল করে)।",
+     "fields": [_f("template", "Template (optional)", label_bn="টেমপ্লেট (ঐচ্ছিক)"),
+                _f("compile", "Compile with latexmk/pdflatex", "check", label_bn="LaTeX কম্পাইল করুন"),
+                _f("draft", "Draft even if checks fail", "check", label_bn="check ব্যর্থ হলেও খসড়া")],
+     "argv": lambda v: ["export-latex", *_opt("--template", v.get("template", "")),
+                        *(["--compile"] if v.get("compile") else []),
+                        *(["--draft"] if v.get("draft") else [])]},
+    {"id": "build-pack", "group": "writing", "kind": "job", "label": "Assemble submission pack",
+     "label_bn": "জমা দেওয়ার প্যাকেজ তৈরি",
+     "help": "Builds flat submission/out/pack/ with upload order and human submission playbook. Never submits.",
+     "help_bn": "আপলোড অর্ডার ও প্লেবুকসহ submission/out/pack/ তৈরি করে। কখনো নিজে জমা দেয় না।",
+     "fields": [], "argv": lambda v: ["build-pack"]},
     {"id": "render", "group": "writing", "kind": "job", "label": "Render and check every page",
      "label_bn": "প্রতিটি পাতা তৈরি ও যাচাই", "help": "Word file to PDF to page images, checked against the journal.",
      "help_bn": "Word ফাইল থেকে PDF আর পাতার ছবি বানিয়ে জার্নালের নিয়মে মেলায়।",
@@ -200,7 +242,8 @@ ACTIONS: List[dict] = [
      "label_bn": "রিভিউ প্যাকেট তৈরি",
      "help": "Writes the one-page summary you read before an approval: decision, evidence, risks.",
      "help_bn": "অনুমোদনের আগে পড়ার জন্য এক পাতার সারাংশ লেখে: সিদ্ধান্ত, প্রমাণ, ঝুঁকি।",
-     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "protocol", "review",
+                                                      "human_review", "submission"],
                    label_bn="ধাপ")],
      "argv": lambda v: ["packet", v["stage"]]},
     {"id": "cite-number", "group": "writing", "kind": "job", "label": "Bind a number to its source",
@@ -209,7 +252,7 @@ ACTIONS: List[dict] = [
      "help_bn": "পাণ্ডুলিপির একটি সংখ্যা কোন results ঘর থেকে এসেছে তা locator আর rounding যাচাই করে লেখে।",
      "fields": [_f("value", "Number as written", required=True, label_bn="লেখা সংখ্যা"),
                 _f("results_file", "Results file", required=True, label_bn="Results ফাইল"),
-                _f("locator", "Locator (e.g. row=A1:col=estimate)", required=True, label_bn="Locator"),
+                _f("locator", "Locator (e.g. model=rf:rmse or $.metrics.rmse)", required=True, label_bn="Locator"),
                 _f("at", "Where in the manuscript (e.g. manuscript/manuscript.md:12)", required=True, label_bn="পাণ্ডুলিপির কোথায়"),
                 _f("script", "Script (optional)", label_bn="Script (ঐচ্ছিক)")],
      "argv": lambda v: ["cite-number", v["value"], v["results_file"], v["locator"], "--at", v["at"],
@@ -227,6 +270,23 @@ ACTIONS: List[dict] = [
      "help_bn": "manuscript/flowchart.json থেকে কম লেখার একটি পরিষ্কার flowchart আঁকে (input, design ও control, "
                 "বিশ্লেষণ, যাচাই, output)। প্রথমবার চালালে ফাইলটি তৈরি হয়, আপনি পূরণ করবেন। এটি Methods-এর ঠিক আগে বসে।",
      "fields": [], "argv": lambda v: ["flowchart"]},
+    {"id": "sync-captions", "group": "writing", "kind": "job", "label": "Sync figure captions",
+     "label_bn": "ছবির caption সিঙ্ক করুন",
+     "help": "Renders every figure caption from ledgers/FIGURE_MANIFEST.csv into the manuscript embeds so each caption "
+             "exists in one place only.",
+     "help_bn": "ledgers/FIGURE_MANIFEST.csv থেকে পাণ্ডুলিপির ছবির caption এক জায়গায় সিঙ্ক করে।",
+     "fields": [], "argv": lambda v: ["sync-captions"]},
+    {"id": "human-review-brief", "group": "writing", "kind": "job", "label": "Generate Human Review brief",
+     "label_bn": "হিউম্যান রিভিউ ব্রিফ তৈরি",
+     "help": "Writes review/HUMAN_REVIEW_BRIEF.md (EN + BN) mapping every project output and edit target.",
+     "help_bn": "প্রজেক্টের সব আউটপুট ফোল্ডার ও সম্পাদনার ফাইলসহ review/HUMAN_REVIEW_BRIEF.md (EN + BN) তৈরি করে।",
+     "fields": [], "argv": lambda v: ["human-review", "brief"]},
+    {"id": "human-review-analyse", "group": "writing", "kind": "job", "label": "Analyse my Human Review edits",
+     "label_bn": "আমার সম্পাদনা বিশ্লেষণ করুন",
+     "help": "Diffs your manual edits, teaches Hermes locally (scrubbed), re-runs all gates, and creates "
+             "review/HUMAN_REVIEW_SUGGESTIONS_rN.md for AI suggestions only.",
+     "help_bn": "আপনার সম্পাদনা diff করে, Hermes-কে শেখায়, সব gate চালায় আর AI পরামর্শের ফাইল তৈরি করে।",
+     "fields": [], "argv": lambda v: ["human-review", "analyse"]},
     {"id": "declare-ai", "group": "writing", "kind": "job", "label": "Write the AI declaration",
      "label_bn": "AI ঘোষণা লিখুন",
      "help": "Writes an accurate AI declaration from the AI usage log, worded and placed for your journal's publisher. "
@@ -259,7 +319,8 @@ ACTIONS: List[dict] = [
      "label_bn": "অনুমোদনের checklist-এ যোগ",
      "help": "Adds something you want to verify yourself before approving a stage.",
      "help_bn": "কোনো ধাপ অনুমোদনের আগে নিজে যাচাই করতে চান এমন কিছু যোগ করে।",
-     "fields": [_f("target", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+     "fields": [_f("target", "Stage", "select", True, ["understanding", "literature", "protocol", "review",
+                                                       "human_review", "submission"],
                    label_bn="ধাপ"), _f("text", "Item", required=True, label_bn="বিষয়")],
      "argv": lambda v: ["checklist", "add", v["target"], "--text", v["text"]]},
     {"id": "knowledge-list", "group": "records", "kind": "job", "label": "Knowledge proposals",
@@ -293,11 +354,11 @@ ACTIONS: List[dict] = [
      "help": "Starts a domain pack for a discipline from the registry (pitfalls, datasets, search words).",
      "help_bn": "Registry থেকে একটি বিষয়ের domain pack শুরু করে (ঝুঁকি, ডেটাসেট, খোঁজার শব্দ)।",
      "fields": [_f("discipline", "Discipline id (e.g. hydrology)", required=True, label_bn="বিষয়ের id")],
-     "argv": lambda v: ["domain", "init", v["discipline"]], "no_project": True},
-    {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an old (v1) project",
-     "label_bn": "পুরোনো (v1) প্রজেক্ট আপগ্রেড",
-     "help": "Converts S0-S10 stages to the named stages. The old state is backed up first.",
-     "help_bn": "S0-S10 ধাপগুলোকে নামযুক্ত ধাপে বদলায়। আগে পুরোনো অবস্থার backup রাখে।", "fields": [],
+     "argv": lambda v: ["domain", "init", v["discipline"]]},
+    {"id": "migrate", "group": "setup", "kind": "job", "careful": True, "label": "Upgrade an older (v1–v3) project",
+     "label_bn": "পুরোনো (v1–v3) প্রজেক্ট আপগ্রেড",
+     "help": "Upgrades v1–v3 projects to the v4 13-stage registry (including human_review & captions). Old state is backed up.",
+     "help_bn": "পুরোনো v1–v3 প্রজেক্টকে v4 ১৩-ধাপের কাঠামোতে আপগ্রেড করে। আগে পুরোনো অবস্থার backup রাখে।", "fields": [],
      "argv": lambda v: ["migrate"]},
     {"id": "maintainer", "group": "setup", "kind": "job", "label": "Open the Maintainer app",
      "label_bn": "Maintainer অ্যাপ খুলুন",
@@ -312,8 +373,34 @@ HUMAN_ACTIONS: List[dict] = [
      "help": "Your personal sign-off. You will confirm each checklist item and type one sentence.",
      "help_bn": "আপনার নিজের অনুমোদন। প্রতিটি checklist বিষয় নিশ্চিত করে একটি বাক্য লিখবেন।",
      "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "proposal", "protocol", "review",
-                                                     "submission"], label_bn="ধাপ")],
+                                                     "human_review", "submission"], label_bn="ধাপ")],
      "argv": lambda v: ["approve", v["stage"]]},
+    {"id": "human-review-sign-off", "label": "Sign off final manuscript (human review)",
+     "label_bn": "চূড়ান্ত পাণ্ডুলিপি সাইন-অফ করুন",
+     "help": "Human-only terminal sign-off (`I ACCEPT FINAL MANUSCRIPT`) that freezes the accepted manuscript for submission.",
+     "help_bn": "টার্মিনালে `I ACCEPT FINAL MANUSCRIPT` লিখে চূড়ান্ত পাণ্ডুলিপি submission-এর জন্য স্থির করুন।",
+     "fields": [_f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
+     "argv": lambda v: ["human-review", "sign-off", *_opt("--note", v.get("note", ""))]},
+    {"id": "writing-profile-set", "label": "Set or update writing profile",
+     "label_bn": "লেখার প্রোফাইল সেট বা বদলান",
+     "help": "Researcher-only setting for author count, language, US/UK English, discipline style and voice. Every change is logged.",
+     "help_bn": "গবেষক-নির্ধারিত লেখক সংখ্যা, ভাষা, US/UK ইংরেজি, ডিসিপ্লিন স্টাইল ও voice; প্রতিটি পরিবর্তন লগ হয়।",
+     "fields": [_f("author_count", "Author count", "select", True, ["single (1)", "multiple (2)", "multiple (3+)"],
+                   label_bn="লেখক সংখ্যা"),
+                _f("language", "Manuscript language", "select", True, ["English", "Bangla"], label_bn="পাণ্ডুলিপির ভাষা"),
+                _f("english_variant", "English variant", "select", True, ["US", "UK", "not applicable"],
+                   label_bn="ইংরেজি ধরন (US/UK)"),
+                _f("discipline_style", "Discipline style", "select", True,
+                   ["STEM (IEEE/Vancouver/Nature/Elsevier)", "Social science (APA 7)", "Humanities (MLA/Chicago)", "journal-defined"],
+                   label_bn="ডিসিপ্লিন স্টাইল"),
+                _f("voice", "Voice preference", "select", True,
+                   ["journal default", "mostly passive", 'active "we" allowed'], label_bn="Voice পছন্দ"),
+                _f("journal", "Target journal (optional — auto-syncs if empty)", label_bn="টার্গেট জার্নাল (ঐচ্ছিক)"),
+                _f("reason", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["writing-profile", "set", "--author-count", v["author_count"], "--language", v["language"],
+                        "--english-variant", v["english_variant"], "--discipline-style", v["discipline_style"],
+                        "--voice", v["voice"], *_opt("--journal", v.get("journal", "")),
+                        *_opt("--reason", v.get("reason", ""))]},
     {"id": "retain-run", "label": "Keep a failed run as evidence", "label_bn": "ব্যর্থ রান প্রমাণ হিসেবে রাখুন",
      "help": "Keeps a failed or stopped run's folder unchanged and never cited.",
      "help_bn": "ব্যর্থ বা থামানো রানের ফোল্ডার অপরিবর্তিত রাখে, কখনো উদ্ধৃত হয় না।",
@@ -356,6 +443,28 @@ HUMAN_ACTIONS: List[dict] = [
      "fields": [_f("target", "Item id", required=True, label_bn="বিষয়ের id"),
                 _f("reason", "Why this project may skip it (8+ words)", "longtext", True, label_bn="কারণ (৮+ শব্দ)")],
      "argv": lambda v: ["checklist", "remove", v["target"], "--reason", v["reason"]]},
+    {"id": "hermes-accept-rule", "label": "Accept a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম গ্রহণ",
+     "help": "Human-only acceptance of a proposed Hermes rule into your local active rule set.",
+     "help_bn": "প্রস্তাবিত একটি Hermes নিয়ম আপনার স্থানীয় সক্রিয় নিয়মে যোগ করুন।",
+     "fields": [_f("rule_id", "Proposal id (e.g. HLR-1234abcd)", required=True, label_bn="প্রস্তাবের id"),
+                _f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "accept-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-reject-rule", "label": "Reject a proposed Hermes rule", "label_bn": "প্রস্তাবিত Hermes নিয়ম বাতিল",
+     "help": "Human-only rejection of a proposed Hermes rule.",
+     "help_bn": "প্রস্তাবিত একটি Hermes নিয়ম বাতিল করুন।",
+     "fields": [_f("rule_id", "Proposal id (e.g. HLR-1234abcd)", required=True, label_bn="প্রস্তাবের id"),
+                _f("note", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "reject-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-rollback-rule", "label": "Roll back a learned Hermes rule", "label_bn": "শেখা Hermes নিয়ম ফিরিয়ে নিন",
+     "help": "Human-only rollback of an accepted Hermes rule; stops applying on future runs.",
+     "help_bn": "গৃহীত একটি Hermes নিয়ম ফিরিয়ে নেয়; পরবর্তী রানে আর প্রয়োগ হবে না।",
+     "fields": [_f("rule_id", "Rule id (e.g. HLR-1234abcd)", required=True, label_bn="নিয়মের id"),
+                _f("note", "Reason (optional)", label_bn="কারণ (ঐচ্ছিক)")],
+     "argv": lambda v: ["hermes", "rollback-rule", "--rule-id", v["rule_id"], *_opt("--note", v.get("note", ""))]},
+    {"id": "hermes-pin-rules", "label": "Pin learned Hermes rules", "label_bn": "শেখা Hermes নিয়ম পিন করুন",
+     "help": "Human-only pin of currently accepted Hermes rules to this study so rules never change mid-study.",
+     "help_bn": "বর্তমান গৃহীত Hermes নিয়মগুলো এই প্রজেক্টে পিন করে যাতে গবেষণার মাঝে নিয়ম না বদলায়।",
+     "fields": [], "argv": lambda v: ["hermes", "pin-rules"]},
 ]
 
 SCRIPT_RUNNERS = {"python", "python3", "Rscript", "bash", "sh", "uv", "julia"}
@@ -371,6 +480,9 @@ def _script_argv(command: str) -> List[str]:
 def public_catalog() -> dict:
     strip = lambda a: {k: v for k, v in a.items() if k != "argv"}  # noqa: E731
     return {"actions": [strip(a) for a in ACTIONS], "human": [strip(a) for a in HUMAN_ACTIONS]}
+
+
+MULTI_TOKEN_FIELDS = {"paths", "dois", "keys", "files"}
 
 
 def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]:
@@ -394,6 +506,13 @@ def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]
             raise ValueError(f"'{f['label']}' must be a stage id")
         if val.startswith("-") and f["type"] != "longtext":
             raise ValueError(f"'{f['label']}' may not start with '-'")
+        if val and f["name"] in MULTI_TOKEN_FIELDS:
+            try:
+                toks = shlex.split(val)
+            except ValueError as exc:
+                raise ValueError(f"'{f['label']}' has unmatched quotes") from exc
+            if any(tok.startswith("-") for tok in toks):
+                raise ValueError(f"'{f['label']}' items may not start with '-'")
         clean[f["name"]] = val
     return clean
 
@@ -412,12 +531,13 @@ class Job:
         self.id, self.label, self.argv, self.cwd, self.kind = jid, label, argv, cwd, kind
         self.started, self.ended, self.code = time.time(), None, None
         self.lines: List[str] = []
+        self.offset: int = 0
         self.proc: Optional[subprocess.Popen] = None
         self.on_end: Optional[Callable[["Job"], None]] = None
 
     def summary(self) -> dict:
         return {"id": self.id, "label": self.label, "kind": self.kind, "started": self.started, "ended": self.ended,
-                "code": self.code, "running": self.ended is None, "lines": len(self.lines),
+                "code": self.code, "running": self.ended is None, "lines": self.offset + len(self.lines),
                 "command": display_command(self.argv)}
 
 
@@ -436,13 +556,17 @@ class JobManager:
         self.lock = threading.Lock()
         self.popen = popen
 
-    def busy(self, kind: str) -> Optional[Job]:
+    def _busy_unlocked(self, kind: str) -> Optional[Job]:
         return next((j for j in self.jobs.values() if j.ended is None and j.kind == kind), None)
+
+    def busy(self, kind: str) -> Optional[Job]:
+        with self.lock:
+            return self._busy_unlocked(kind)
 
     def start(self, label: str, argv: List[str], cwd: Optional[Path], kind: str = "os",
               env: Optional[Dict[str, str]] = None, on_end: Optional[Callable[[Job], None]] = None) -> Job:
         with self.lock:
-            running = self.busy(kind)
+            running = self._busy_unlocked(kind)
             if running:
                 raise ValueError(f"'{running.label}' is still running. Wait for it, or stop it in Activity.")
             job = Job(secrets.token_hex(4), label, argv, cwd, kind)
@@ -459,34 +583,50 @@ class JobManager:
 
     def _pump(self, job: Job) -> None:
         assert job.proc is not None and job.proc.stdout is not None
-        for line in job.proc.stdout:
-            job.lines.append(line.rstrip("\n"))
-            if len(job.lines) > MAX_LINES:
-                del job.lines[: len(job.lines) - MAX_LINES]
-        job.proc.stdout.close()
-        job.code = job.proc.wait()
-        if job.on_end:
-            try:
-                job.on_end(job)
-            except Exception as exc:  # the checkpoint must never hide the job's own result
-                job.lines.append(f"[checkpoint could not be saved: {exc}]")
-        job.ended = time.time()
+        try:
+            for line in job.proc.stdout:
+                with self.lock:
+                    job.lines.append(line.rstrip("\n"))
+                    if len(job.lines) > MAX_LINES:
+                        drop = len(job.lines) - MAX_LINES
+                        del job.lines[:drop]
+                        job.offset += drop
+            job.proc.stdout.close()
+            code = job.proc.wait()
+            with self.lock:
+                job.code = code
+        finally:
+            if job.on_end:
+                try:
+                    job.on_end(job)
+                except Exception as exc:  # the checkpoint must never hide the job's own result
+                    with self.lock:
+                        job.lines.append(f"[checkpoint could not be saved: {exc}]")
+            with self.lock:
+                job.ended = time.time()
 
     def stop(self, jid: str) -> None:
-        job = self.jobs.get(jid)
-        if not job or job.ended is not None or job.proc is None:
-            raise ValueError("no running job with that id")
-        job.proc.terminate()
-        job.lines.append("[stopped by you in the Studio]")
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job or job.ended is not None or job.proc is None:
+                raise ValueError("no running job with that id")
+            try:
+                job.proc.terminate()
+            except OSError:
+                pass
+            job.lines.append("[stopped by you in the Studio]")
 
     def listing(self) -> List[dict]:
-        return [self.jobs[j].summary() for j in reversed(self.order) if j in self.jobs]
+        with self.lock:
+            return [self.jobs[j].summary() for j in reversed(self.order) if j in self.jobs]
 
     def output(self, jid: str, since: int) -> dict:
-        job = self.jobs.get(jid)
-        if not job:
-            raise ValueError("no such job")
-        return {**job.summary(), "since": since, "text": job.lines[since:]}
+        with self.lock:
+            job = self.jobs.get(jid)
+            if not job:
+                raise ValueError("no such job")
+            start = max(0, since - job.offset)
+            return {**job.summary(), "since": since, "next_since": job.offset + len(job.lines), "text": list(job.lines[start:])}
 
 
 # --------------------------------------------------------------------------- per-user files (never in a project)
@@ -517,9 +657,13 @@ def load_prefs() -> dict:
 def save_prefs(prefs: dict) -> None:
     path = _studio_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def remember_project(root: Path) -> None:
@@ -540,7 +684,7 @@ def platform_name() -> str:
     return "mac" if sys.platform == "darwin" else ("windows" if os.name == "nt" else "linux")
 
 
-def _write_script(lines: List[str], suffix: str) -> Path:
+def _write_script(lines: List[str], suffix: str, encoding: str = "utf-8") -> Path:
     folder = cache_dir() / "windows"
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob("*"):  # keep the folder small; scripts are single-use
@@ -550,19 +694,33 @@ def _write_script(lines: List[str], suffix: str) -> Path:
         except OSError:
             pass
     path = folder / f"ros-{secrets.token_hex(4)}{suffix}"
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding=encoding)
     path.chmod(0o700)
     return path
+
+
+def _ps_quote(value: object) -> str:
+    s = str(value).replace("'", "''")
+    for cp in (0x2018, 0x2019, 0x201A, 0x201B):  # PowerShell treats Unicode curly quotes as single-quote delimiters
+        ch = chr(cp)
+        if ch in s:
+            s = s.replace(ch, f"' + [char]0x{cp:04X} + '")
+    return f"'{s}'"
 
 
 def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -> Tuple[Path, List[str]]:
     """A single-use script for a new terminal window, and the command that opens it."""
     plat = platform_name()
     if plat == "windows":
-        body = ["@echo off", f"title {title}", f'cd /d "{cwd}"', *[f"echo {b}" for b in banner], "echo.",
-                subprocess.list2cmdline(argv), "echo.", "pause"]
-        path = _write_script(body, ".bat")
-        return path, ["cmd", "/c", "start", "", str(path)]
+        ps_lines = [f"$Host.UI.RawUI.WindowTitle = {_ps_quote(title)}",
+                    f"Set-Location -LiteralPath {_ps_quote(cwd)}",
+                    *[f"Write-Host {_ps_quote(b)}" for b in banner], "Write-Host ''",
+                    "& " + " ".join(_ps_quote(a) for a in argv),
+                    "Write-Host ''", "Read-Host 'Press Enter to close this window' | Out-Null"]
+        ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
+        ps1_bat = str(ps1).replace("%", "%%")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
+        return bat, ["cmd", "/c", "start", "", str(bat)]
     body = ["#!/bin/bash", f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
             "clear", *[f"echo {shlex.quote(b)}" for b in banner], "echo",
             " ".join(shlex.quote(a) for a in argv), "echo", "read -r -p 'Press Enter to close this window. ' _"]
@@ -706,9 +864,13 @@ def save_checkpoint(root: Path, data: dict) -> dict:
     path = checkpoint_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**data, "project": str(root), "updated": time.time()}
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return data
 
 
@@ -729,17 +891,8 @@ def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int
 
 def resume_prompt(cp: dict, task: str) -> str:
     """The same task, plus how to continue from the saved checkpoint without redoing finished work."""
-    tail = "\n".join(cp.get("tail", [])[-25:])
-    why = {"paused_quota": "it ran out of quota or hit a rate limit", "stopped_error": "it stopped with an error",
-           "finished": "it finished", "running": "it was interrupted"}.get(cp.get("status", ""), "it stopped")
-    return "\n".join([
-        f"RESUME FROM CHECKPOINT. A previous session with {cp.get('agent_name', 'another assistant')} worked on stage "
-        f"'{cp.get('stage', '?')}' and {why}" + (f" ({cp['reason']})." if cp.get("reason") else "."),
-        "Do not redo finished work. The project files, ledgers and run log are the record of what is done:",
-        f"1. Run `rosctl gate {cp.get('stage', '')}` and `rosctl next` to see what is still open.",
-        "2. Read the last output of the previous session below and continue from where it stopped.",
-        "3. If a step half-finished (a file partly written, a run without a log entry), check it and redo only that step.",
-        "", "Last output of the previous session:", tail or "(none captured)", "", "The original task:", task])
+    import rosprompts
+    return rosprompts.render_resume_prompt(cp, task)
 
 
 def _mac_app(names: List[str]) -> str:
@@ -765,34 +918,14 @@ def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[
 
 
 def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook: str, blockers: List[str],
-                 extra: str = "") -> str:
-    lines = [
-        f"You are the AI assistant on the Q1 Research OS project at {root}.",
-        f"Current stage: {stage} ({stage_name}).",
-        "",
-        "Before you start, read AGENTS.md (or CLAUDE.md / GEMINI.md) in the project root and follow it exactly.",
-        f"Then read the stage playbook: {playbook}.",
-    ]
-    if guide:
-        lines += ["", f"Goal of this stage: {guide.get('plain', '')}", f"Done when: {guide.get('done', '')}",
-                  "Your part:", *[f"- {x}" for x in guide.get("ai", [])],
-                  "The researcher's part (do NOT do it for them, ask them):", *[f"- {x}" for x in guide.get("you", [])]]
-    if blockers:
-        lines += ["", f"The last check of this stage found {len(blockers)} blocker(s). Fix them first:",
-                  *[f"- {b}" for b in blockers[:25]]]
-        if len(blockers) > 25:
-            lines.append(f"- ... and {len(blockers) - 25} more: run `rosctl next` to see all.")
-    lines += ["", "Rules you must keep:",
-              "- Never approve a stage, never type an approval sentence, never edit .ros/state.json or ledgers/ by hand.",
-              "- Run every analysis script through `rosctl run -- <command>` so it is logged.",
-              "- If a script, download or check fails, stop and report the exact error. Never guess a result.",
-              "- Every number must come from a results file; every reference must be added with `rosctl add-ref`.",
-              f"- When your part is done, run `rosctl gate {stage}` and report the result in plain words.",
-              f"- If the `rosctl` command is not found, use the full path instead: {shim_command()}",
-              "- If the stage needs the researcher's approval, stop and tell the researcher to open the Studio's Approvals page."]
-    if extra.strip():
-        lines += ["", "The researcher adds:", extra.strip()]
-    return "\n".join(lines)
+                 extra: str = "", learned_lessons: Optional[List[str]] = None,
+                 writing_profile: Optional[Dict[str, str]] = None) -> str:
+    import rosprompts
+    return rosprompts.render_stage_task(
+        root, stage, stage_name, guide, playbook, blockers,
+        extra=extra, learned_lessons=learned_lessons,
+        writing_profile=writing_profile, shim_cmd=shim_command(),
+    )
 
 
 def rosctl_shim_dir() -> Path:
@@ -837,10 +970,14 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
     pfile = _write_script([prompt], ".txt")
     flag = agent.get("interactive", [])
     if plat == "windows":
-        ps = (f"$env:Path = '{rosctl_shim_dir()};' + $env:Path; $p = Get-Content -Raw '{pfile}'; "
-              f"Set-Location '{root}'; & {cli} {' '.join(flag)} $p")
-        bat = _write_script(["@echo off", f"title {agent['name']} - Q1 Research OS",
-                             f'powershell -NoProfile -NoExit -Command "{ps}"'], ".bat")
+        ps_lines = [f"$Host.UI.RawUI.WindowTitle = {_ps_quote(agent['name'] + ' - Q1 Research OS')}",
+                    f"$env:Path = {_ps_quote(str(rosctl_shim_dir()) + ';')} + $env:Path",
+                    f"$p = Get-Content -Raw -Encoding UTF8 -LiteralPath {_ps_quote(pfile)}",
+                    f"Set-Location -LiteralPath {_ps_quote(root)}",
+                    "& " + " ".join([_ps_quote(cli), *(_ps_quote(x) for x in flag), "$p"])]
+        ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
+        ps1_bat = str(ps1).replace("%", "%%")
+        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
     inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
              f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
@@ -918,11 +1055,12 @@ class Studio:
 
     def stale(self, state: dict, fresh: bool = False) -> List[str]:
         """stale_stages re-fingerprints the inputs (seconds on a big project): reuse it for 20 s unless asked."""
-        key = json.dumps({k: state.get(k) for k in ("passed", "approvals")}, sort_keys=True, default=str)
+        root = self.need_root()
+        key = json.dumps({"root": str(root), **{k: state.get(k) for k in ("passed", "approvals")}}, sort_keys=True, default=str)
         cached = self._stale
         if not fresh and cached and cached[1] == key and time.time() - cached[0] < 20:
             return cached[2]
-        value = self.ros.stale_stages(self.need_root(), state)
+        value = self.ros.stale_stages(root, state)
         self._stale = (time.time(), key, value)
         return value
 
@@ -931,6 +1069,24 @@ class Studio:
         if not self.root:
             return 200, {"project": None, "platform": platform_name()}
         ros, root = self.ros, self.root
+        try:
+            raw_st = json.loads((root / ros.STATE_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raw_st = {}
+        if int(raw_st.get("version", 1)) < ros.STATE_VERSION:
+            return 200, {
+                "project": str(root), "name": root.name, "domain": raw_st.get("domain"),
+                "current": "intake", "needs_migration": True, "state_version": raw_st.get("version", 1),
+                "platform": platform_name(), "stages": [
+                    {"id": st, "position": pos, "name": ros.STAGE_NAMES[st], "passed": False,
+                     "stale": False, "needs_approval": st in ros.APPROVAL_STAGES, "approved": False}
+                    for pos, st in enumerate(ros.STAGES)
+                ],
+                "items": [{"text": "This project uses an older state version. Run Tools -> Upgrade an older (v1-v3) project (`rosctl migrate`).",
+                           "fix": "rosctl migrate", "check": "migrate"}],
+                "blocked_count": 1, "next_who": "you", "next_step": "fix", "needs_approval": False,
+                "passed_at": {}, "approved_at": {},
+            }
         state = ros.load_state(root)
         stale = self.stale(state, fresh=bool(q.get("fresh")))
         data = {"project": str(root), "domain": state.get("domain"), "current": ros.current_stage(state),
@@ -950,11 +1106,12 @@ class Studio:
             who, step = "you", "approve_or_check"
         else:
             who, step = "ai", "work"
+        prop_ok = bool(state.get("proposal_approval")) and ros.check_proposal_lock(root, state, ros.read_manifest(root)[0]).ok
         data.update({"name": root.name, "track": state.get("track", ""), "platform": platform_name(),
                      "blocked_at": blocked.get("at", "") if blocked.get("stage") == cur else "",
                      "blocked_count": blocked.get("count", len(items)) if blocked.get("stage") == cur else 0,
                      "items": items, "next_who": who, "next_step": step, "needs_approval": needs,
-                     "proposal_approved": bool(state.get("proposal_approval")),
+                     "proposal_approved": prop_ok,
                      "passed_at": {k: v.get("at", "") for k, v in state.get("passed", {}).items()},
                      "approved_at": {k: v.get("at", "") for k, v in state.get("approvals", {}).items()}})
         return 200, data
@@ -970,7 +1127,7 @@ class Studio:
             hits = sorted(root.glob(pattern)) if any(c in pattern for c in "*?[") else [root / pattern]
             hits = [h for h in hits if h.exists()]
             files.append({"pattern": pattern, "count": len(hits), "exists": bool(hits),
-                          "first": str(hits[0].relative_to(root)) if hits else ""})
+                          "first": hits[0].relative_to(root).as_posix() if hits else ""})
         state = ros.load_state(root)
         return 200, {"id": stage, "name": ros.STAGE_NAMES[stage], "playbook": f"skills/q1-pipeline/stages/{row['playbook']}",
                      "needs_approval": stage in ros.APPROVAL_STAGES, "files": files,
@@ -1028,9 +1185,14 @@ class Studio:
                         "checklist": checklists.get(st, []),
                         "packet": ros.packet_rel(st), "packet_exists": packet.is_file(),
                         "command": f"rosctl approve {st}"})
+        prop_was_approved = bool(state.get("proposal_approval"))
+        manifest_entries = ros.read_manifest(root)[0]
+        prop_ok = prop_was_approved and ros.check_proposal_lock(root, state, manifest_entries).ok
         out.insert(2, {"stage": "proposal", "name": "Proposal (the approved text is locked by its fingerprint)",
-                       "approved": bool(state.get("proposal_approval")), "was_approved": bool(state.get("proposal_approval")),
-                       "stale": False, "passed": False, "current": False, "approved_at": (state.get("proposal_approval") or {}).get("at", ""),
+                       "approved": prop_ok, "was_approved": prop_was_approved,
+                       "stale": prop_was_approved and not prop_ok, "passed": prop_ok,
+                       "current": ("literature" in state.get("approvals", {}) and not prop_ok),
+                       "approved_at": (state.get("proposal_approval") or {}).get("at", ""),
                        "checklist": [], "packet": "", "packet_exists": False, "command": "rosctl approve proposal"})
         return 200, {"approvals": out, "note": "Approvals are typed by you in a secure window. The app cannot approve."}
 
@@ -1108,11 +1270,15 @@ class Studio:
 
     def _prompt(self, stage: str, state: dict, extra: str) -> str:
         ros = self.ros
+        root = self.need_root()
         row = next(r for r in ros.read_csv(ros.FRAMEWORK_ROOT / "core" / "STAGES.csv") if r["id"] == stage)
-        return agent_prompt(self.need_root(), stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
+        learned = ros.roshermes.applicable_lessons_prompt(root, stage=stage) if hasattr(ros, "roshermes") else []
+        wp = ros.roslang.effective_writing_profile(root, state) if hasattr(ros, "roslang") else state.get("writing_profile")
+        return agent_prompt(root, stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
                             f"q1-pipeline/stages/{row['playbook']} in the project's skills folder "
                             "(.claude/skills, .agent/skills or .agents/skills)",
-                            self.saved_blockers(state, stage), extra)
+                            self.saved_blockers(state, stage), extra, learned_lessons=learned,
+                            writing_profile=wp)
 
     def agent_task(self, q, b):
         root = self.need_root()
@@ -1120,8 +1286,13 @@ class Studio:
         stage = str(b.get("stage") or self.ros.current_stage(state))
         if stage not in self.ros.STAGES:
             raise ValueError("unknown stage")
+        mpath, manifest = self.ros.roscontext.write_manifest(root, stage, state)
         extra = str(b.get("extra", ""))[:MAX_FIELD]
-        return 200, {"prompt": self._prompt(stage, state, extra)}
+        return 200, {
+            "prompt": self._prompt(stage, state, extra),
+            "context_manifest": mpath.relative_to(root).as_posix(),
+            "manifest_files": [item["path"] for item in manifest.get("files", [])],
+        }
 
     def _agent(self, aid: str) -> dict:
         for a in detect_agents(self.root, self.which):
@@ -1159,7 +1330,7 @@ class Studio:
                                     "task": task, "started": time.time(), "tail": old.get("tail", []),
                                     "history": (old.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
         job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt), root, "agent",
-                              env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, j.lines, j.code))
+                              env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, list(j.lines), j.code))
         return job.summary()
 
     def agent_resume(self, q, b):
@@ -1195,12 +1366,19 @@ class Studio:
             row = {"path": p, "name": path.name, "exists": is_project(path), "current": str(self.root) == p}
             if row["exists"]:
                 try:
-                    st = self.ros.load_state(path)
-                    row.update({"stage": self.ros.current_stage(st), "passed": len(st.get("passed", {}))})
+                    raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
+                    if int(raw_st.get("version", 1)) < self.ros.STATE_VERSION:
+                        row.update({"stage": "needs_migration", "passed": len(raw_st.get("passed", {})),
+                                    "needs_migration": True})
+                    else:
+                        st = self.ros.load_state(path)
+                        row.update({"stage": self.ros.current_stage(st), "passed": len(st.get("passed", {}))})
                 except (OSError, ValueError, SystemExit):
                     row["exists"] = False
             rows.append(row)
-        domains = sorted(d.name for d in (self.ros.FRAMEWORK_ROOT / "domains").iterdir() if d.is_dir())
+        deep = sorted(d.name for d in (self.ros.FRAMEWORK_ROOT / "domains").iterdir() if d.is_dir())
+        reg = sorted(k for k in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT) if k not in deep)
+        domains = [*deep, *reg]
         return 200, {"projects": rows, "current": str(self.root) if self.root else None, "domains": domains,
                      "home": str(Path.home())}
 
@@ -1209,6 +1387,7 @@ class Studio:
         if not is_project(path):
             raise ValueError("that folder is not a Q1 Research OS project (no .ros/state.json). Use 'New project'.")
         self.root = path.resolve()
+        self._stale = None
         remember_project(self.root)
         return 200, {"project": str(self.root)}
 
@@ -1223,7 +1402,9 @@ class Studio:
             raise ValueError("choose track A or B")
         if not parent.is_dir():
             raise ValueError("the parent folder does not exist")
-        if not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir():
+        valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", domain)) and ".." not in domain
+        if not valid_dom or (not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir()
+                             and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT)):
             raise ValueError("unknown domain pack")
         target = parent / name
         if target.exists() and any(target.iterdir()):
@@ -1234,6 +1415,7 @@ class Studio:
         if out.returncode != 0 or not is_project(target):
             raise ValueError((out.stdout + out.stderr).strip()[-1500:] or "init failed")
         self.root = target.resolve()
+        self._stale = None
         remember_project(self.root)
         return 200, {"project": str(self.root), "log": out.stdout[-3000:]}
 
@@ -1325,6 +1507,55 @@ class Studio:
             return 200, {"saved": str(rosapps.save_bundle(bundle))}
         return 200, {"bundle": bundle, "bytes": rosapps.bundle_bytes(bundle)}
 
+    def hermes_learning(self, q, b):
+        rh = self.ros.roshermes
+        store = rh.load_rules_store()
+        pin = rh.read_project_pin(self.root)
+        return 200, {
+            "lessons_dir": str(rh.lessons_dir()),
+            "lessons": rh.load_lessons()[-100:][::-1],
+            "proposals": list(rh.load_proposals().values()),
+            "active_rules": list(store.get("rules", {}).values()),
+            "rule_set_version": store.get("version", 0),
+            "pinned": pin is not None,
+            "pinned_version": (pin or {}).get("rule_set_version") if pin else None,
+        }
+
+    def hermes_learn(self, q, b):
+        rh = self.ros.roshermes
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        lesson = rh.record_lesson(
+            guidance=str(b.get("guidance", "")),
+            before=str(b.get("before", "")),
+            after=str(b.get("after", "")),
+            stage=str(b.get("stage", "*")),
+            file_rel=str(b.get("file", "")),
+            category=str(b.get("category", "")),
+            discipline=str(b.get("discipline", "*")),
+            journal=str(b.get("journal", "*")),
+            pattern=str(b.get("pattern", "")),
+            kind=str(b.get("kind", "lint") or "lint"),
+        )
+        proposals = rh.propose_rules(min_repeats=min_r)
+        return 200, {"lesson": lesson, "proposals": proposals}
+
+    def hermes_propose(self, q, b):
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        return 200, {"proposals": self.ros.roshermes.propose_rules(min_repeats=min_r)}
+
+    def human_review_state(self, q, b):
+        root = self.need_root()
+        rh = self.ros.roshuman
+        state = self.ros.load_state(root)
+        rounds = self.ros.read_csv(root / rh.ROUNDS_REL)
+        return 200, {
+            "brief_exists": (root / rh.BRIEF_REL).is_file(),
+            "brief_path": rh.BRIEF_REL,
+            "rounds": rounds,
+            "freeze": state.get("human_review_freeze"),
+            "sign_off_phrase": rh.SIGN_OFF_PHRASE,
+        }
+
     def routes(self) -> Dict[Tuple[str, str], Callable]:
         # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
         return {
@@ -1347,6 +1578,9 @@ class Studio:
             ("POST", "/api/hermes/switch"): self.hermes_switch, ("GET", "/api/tools"): self.tools,
             ("POST", "/api/hermes/preview"): self.hermes_preview, ("POST", "/api/hermes/save"): self.hermes_save,
             ("POST", "/api/hermes/describe"): self.hermes_describe,
+            ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
+            ("POST", "/api/hermes/propose"): self.hermes_propose,
+            ("GET", "/api/human-review"): self.human_review_state,
         }
 
     def status_compat(self, q, b):

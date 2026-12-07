@@ -58,26 +58,63 @@ def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
     return 0, ""
 
 
+_FIELD_RE = re.compile(r"([A-Za-z_][\w-]*)\s*=\s*")
+_BARE_RE = re.compile(r"[^,\n}]*")
+
+
 def bib_fields(body: str) -> Dict[str, str]:
-    """Parse `name = {value}` / `"value"` / bare value fields, honouring nested braces."""
+    """Parse `name = {value}` / `"value"` / bare value fields, honouring nested braces and ignoring `=` inside values."""
     fields: Dict[str, str] = {}
-    for m in re.finditer(r"(\w+)\s*=\s*", body):
-        name, i = m.group(1).lower(), m.end()
-        if i >= len(body):
+    i, n = 0, len(body)
+    while i < n:
+        while i < n and body[i] in " \t\r\n,":
+            i += 1
+        if i >= n or body[i] == "}":
+            break
+        m = _FIELD_RE.match(body, i)
+        if not m:
+            i += 1
             continue
+        name = m.group(1).lower()
+        i = m.end()
+        if i >= n:
+            break
         if body[i] == "{":
             depth, j = 0, i
-            while j < len(body):
-                depth += {"{": 1, "}": -1}.get(body[j], 0)
-                if depth == 0:
-                    break
+            while j < n:
+                ch = body[j]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
                 j += 1
             value = body[i + 1:j]
+            i = j + 1
         elif body[i] == '"':
-            j = body.find('"', i + 1)
-            value = body[i + 1:j if j > 0 else len(body)]
+            j, qdepth = i + 1, 0
+            while j < n:
+                ch = body[j]
+                if ch == "{":
+                    qdepth += 1
+                elif ch == "}" and qdepth > 0:
+                    qdepth -= 1
+                elif ch == '"' and qdepth == 0:
+                    bs = 0
+                    k = j - 1
+                    while k > i and body[k] == "\\":
+                        bs += 1
+                        k -= 1
+                    if bs % 2 == 0:
+                        break
+                j += 1
+            value = body[i + 1:j]
+            i = j + 1
         else:
-            value = re.match(r"[^,\n}]*", body[i:]).group(0)
+            bare = _BARE_RE.match(body, i)
+            value = bare.group(0) if bare else ""
+            i += len(value)
         fields.setdefault(name, re.sub(r"[{}]", "", value).strip())
     return fields
 
@@ -146,7 +183,7 @@ def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
 
 def first_author(author_field: str) -> str:
     """Family name of the first author from a BibTeX author field ('Family, Given and ...' or 'Given Family')."""
-    first = re.split(r"\s+and\s+", author_field.strip(), maxsplit=1)[0].strip() if author_field.strip() else ""
+    first = re.split(r"\s+and\s+", author_field.strip(), maxsplit=1, flags=re.I)[0].strip() if author_field.strip() else ""
     family = first.split(",")[0] if "," in first else (first.split()[-1] if first.split() else "")
     return norm_title(family).replace(" ", "")
 

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "3.2.0"
+VERSION = "4.0.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
@@ -42,10 +42,28 @@ OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature
 # written by independent re-computation scripts, so a typed audit row cannot pass [E40,E42]
 OUTPUT_FILES = ["ledgers/RECOMPUTATION_AUDIT.csv"]
 METRIC_RE = re.compile(r"\b(R2|R²|r-squared|accuracy|RMSE|MAE|AUC|F1|precision|recall|MAPE|NSE|kappa)\b", re.I)
-TRAIN_RE = re.compile(r"\btrain(ing)?\b(?!ed)", re.I)
-CLAUDE_REQUIRED_DENY = ["Edit(/data/raw/**)", "Edit(/.ros/**)", "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)",
-                        "Edit(/ledgers/RUN_LOG.csv)", "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
-                        "Bash(rosctl ack-injection *)"]
+TRAIN_RE = re.compile(r"(?<![a-z])train(ing)?(?![a-z])", re.I)
+CLAUDE_REQUIRED_DENY = [
+    "Edit(/data/raw/**)", "Write(/data/raw/**)",
+    "Edit(/.ros/**)", "Write(/.ros/**)",
+    "Edit(/ledgers/OUTPUT_MANIFEST.jsonl)", "Write(/ledgers/OUTPUT_MANIFEST.jsonl)",
+    "Edit(/ledgers/STAGE_MANIFEST.jsonl)", "Write(/ledgers/STAGE_MANIFEST.jsonl)",
+    "Edit(/ledgers/RETAINED_RUNS.jsonl)", "Write(/ledgers/RETAINED_RUNS.jsonl)",
+    "Edit(/ledgers/RUN_LOG.csv)", "Write(/ledgers/RUN_LOG.csv)",
+    "Edit(/protocol/OWNER_METHOD.md)", "Write(/protocol/OWNER_METHOD.md)",
+    "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
+    "Bash(rosctl ack-injection *)", "Bash(rosctl checklist remove *)",
+    "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
+    "Bash(rosctl track set *)", "Bash(rosctl knowledge accept *)",
+    "Bash(rosctl knowledge rollback *)",
+    "Edit(/review/HUMAN_REVIEW_ROUNDS.csv)", "Write(/review/HUMAN_REVIEW_ROUNDS.csv)",
+    "Bash(rosctl human-review sign-off)", "Bash(rosctl human-review sign-off *)",
+    "Bash(rosctl human-review brief *--reset-baseline*)",
+    "Bash(rosctl hermes accept-rule *)", "Bash(rosctl hermes reject-rule *)",
+    "Bash(rosctl hermes rollback-rule *)", "Bash(rosctl hermes pin-rules*)",
+    "Bash(rosctl writing-profile set*)",
+    "Edit(/.ros/scope_allowlist.json)", "Write(/.ros/scope_allowlist.json)",
+]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
 AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
@@ -180,7 +198,7 @@ def utf8_stdio() -> None:
 
 def git(args: List[str], cwd: Path) -> str:
     try:
-        out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
@@ -252,8 +270,8 @@ def load_state(root: Path) -> dict:
         raise SystemExit(f"error: {path} not found. Run `rosctl init <dir>` or cd into a project.")
     state = json.loads(path.read_text(encoding="utf-8"))
     if state.get("version", 1) < STATE_VERSION:
-        raise SystemExit("error: this project uses the v1 stage numbering (S0-S10). Run `rosctl migrate` once; it backs "
-                         "up the state and maps each stage to its v2 name.")
+        raise SystemExit("error: this project uses an older state schema. Run `rosctl migrate` once; it backs "
+                         "up the state and upgrades to the v4 stage registry (including `human_review`).")
     return state
 
 
@@ -278,7 +296,7 @@ def protocol_hash(root: Path) -> str:
 
 # --------------------------------------------------------------------------- stage registry (v2)
 
-STATE_VERSION = 2
+STATE_VERSION = 3
 STAGE_REGISTRY = FRAMEWORK_ROOT / "core/STAGES.csv"
 
 

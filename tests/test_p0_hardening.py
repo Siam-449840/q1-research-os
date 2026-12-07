@@ -49,8 +49,8 @@ class TestOwnData(ProjectCase):
         self.src_dir = tempfile.TemporaryDirectory()
         self.src = Path(self.src_dir.name) / "field_trial_2025"
         self.src.mkdir()
-        (self.src / "plots.csv").write_text("plot,yield\nP1,4.1\nP2,3.9\n")
-        (self.src / "weather.csv").write_text("day,rain\n1,0.0\n")
+        (self.src / "plots.csv").write_text("plot,yield\nP1,4.1\nP2,3.9\n", encoding="utf-8")
+        (self.src / "weather.csv").write_text("day,rain\n1,0.0\n", encoding="utf-8")
 
     def tearDown(self):
         self.src_dir.cleanup()
@@ -91,7 +91,7 @@ class TestOwnData(ProjectCase):
         code, out = self.add()
         self.assertEqual(code, 1)
         self.assertIn("never overwritten", out)
-        self.assertIn("1", (self.proj / "ledgers/RUN_LOG.csv").read_text().splitlines()[-1].split(",")[3])
+        self.assertIn("1", (self.proj / "ledgers/RUN_LOG.csv").read_text(encoding="utf-8").splitlines()[-1].split(",")[3])
 
     def test_changed_added_or_removed_file_inside_dataset_folder_fails_s3(self):
         self.assertEqual(self.add()[0], 0)
@@ -101,11 +101,11 @@ class TestOwnData(ProjectCase):
         self.assertNotIn("sha256 mismatch", self.s3())
         plots = folder / "plots.csv"
         plots.chmod(0o644)
-        plots.write_text("plot,yield\nP1,9.9\nP2,3.9\n")
+        plots.write_text("plot,yield\nP1,9.9\nP2,3.9\n", encoding="utf-8")
         self.assertIn("sha256 mismatch", self.s3())
-        plots.write_text("plot,yield\nP1,4.1\nP2,3.9\n")
+        plots.write_text("plot,yield\nP1,4.1\nP2,3.9\n", encoding="utf-8")
         self.assertNotIn("sha256 mismatch", self.s3())
-        (folder / "extra.csv").write_text("x\n1\n")
+        (folder / "extra.csv").write_text("x\n1\n", encoding="utf-8")
         self.assertIn("sha256 mismatch", self.s3())
 
     def test_v1_ledger_gains_new_columns_without_losing_rows(self):

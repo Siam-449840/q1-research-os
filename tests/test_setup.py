@@ -38,7 +38,7 @@ class FakeMachine:
         path = self.tmp / "bin" / name
         path.parent.mkdir(exist_ok=True)
         if not path.exists():
-            path.write_text(f"binary {name}\n")
+            path.write_text(f"binary {name}\n", encoding="utf-8")
         return str(path)
 
     def run(self, argv, timeout):
@@ -79,9 +79,9 @@ class SetupCase(unittest.TestCase):
 
 class TestRegistry(unittest.TestCase):
     def test_every_tool_states_install_size_basis_cost_login_and_verify(self):
-        with (FW / rossetup.SETUP_FILE).open(newline="") as fh:
+        with (FW / rossetup.SETUP_FILE).open(newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
-        lock = json.loads((FW / "tools.lock").read_text())
+        lock = json.loads((FW / "tools.lock").read_text(encoding="utf-8"))
         for r in rows:
             method, _, target = r["install"].partition(":")
             self.assertIn(r["group"], {"core", "literature", "large", "service"}, r["id"])
@@ -124,7 +124,7 @@ class TestPlan(SetupCase):
 
     def test_ram_is_read_from_proc_meminfo_on_linux(self):
         meminfo = self.root / "meminfo"
-        meminfo.write_text("MemFree:  100 kB\nMemTotal:       16384000 kB\n")
+        meminfo.write_text("MemFree:  100 kB\nMemTotal:       16384000 kB\n", encoding="utf-8")
         with mock.patch.object(rossetup.sys, "platform", "linux"), mock.patch.object(rossetup, "MEMINFO", meminfo):
             self.assertEqual(rossetup.ram_bytes(), 16384000 * 1024)
         with mock.patch.object(rossetup.sys, "platform", "linux"), mock.patch.object(rossetup, "MEMINFO", self.root / "none"):
@@ -160,12 +160,12 @@ class TestInstall(SetupCase):
         (self.root / "store/paper-search-mcp/lib.bin").write_bytes(b"x" * (3 * 1024 ** 2))
         code, out = self.setup(m, "--install", "--yes")
         self.assertEqual(code, 0, out)
-        lock = json.loads((self.root / "data" / rossetup.LOCK_NAME).read_text())["tools"]
+        lock = json.loads((self.root / "data" / rossetup.LOCK_NAME).read_text(encoding="utf-8"))["tools"]
         self.assertEqual(lock["pandoc"]["version"], "pandoc 1.0")
         self.assertEqual(lock["paper-search"]["size_mb"], 3)  # measured from the isolated uv environment
         self.assertEqual(len(lock["pandoc"]["sha256"]), 64)
         m.versions["pandoc"] = "2.0"
-        (self.root / "bin/git").write_text("a different git\n")
+        (self.root / "bin/git").write_text("a different git\n", encoding="utf-8")
         m.present.discard("bibvet")
         code, out = self.setup(m, "--verify")
         self.assertIn("pandoc: version changed from 'pandoc 1.0' to 'pandoc 2.0'", out)

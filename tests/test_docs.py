@@ -13,9 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import rosctl  # noqa: E402
 
 FW = rosctl.FRAMEWORK_ROOT
-README = (FW / "README.md").read_text()
-WORKFLOW = (FW / "docs/WORKFLOW.md").read_text()
-GUIDE_BN = (FW / "docs/GUIDE_BN.md").read_text()
+README = (FW / "README.md").read_text(encoding="utf-8")
+WORKFLOW = (FW / "docs/WORKFLOW.md").read_text(encoding="utf-8")
+GUIDE_BN = (FW / "docs/GUIDE_BN.md").read_text(encoding="utf-8")
 DOCS = [FW / "README.md", *sorted((FW / "docs").glob("*.md")), *sorted((FW / "skills").rglob("*.md"))]
 HISTORY = {"AUDIT_v1.4_FORENSIC.md", "GAP_ANALYSIS_v1.5.md", "GAP_ANALYSIS_v1.6.md", "PILOT_2026-11.md"}
 PATH_RE = re.compile(r"`([a-z_]+/[^`\s]+)`")
@@ -37,7 +37,7 @@ def section(text: str, start: str, end: str) -> str:
 
 def stage_sections():
     body = section(WORKFLOW, "## 1. The stages", "## 2. ")
-    return {m.group(1): m.group(0) for m in re.finditer(r"^### ([a-z]+):.*?(?=^### |\Z)", body, re.M | re.S)}
+    return {m.group(1): m.group(0) for m in re.finditer(r"^### ([a-z_]+):.*?(?=^### |\Z)", body, re.M | re.S)}
 
 
 class TestCommandsDocumented(unittest.TestCase):
@@ -56,7 +56,7 @@ class TestCommandsDocumented(unittest.TestCase):
         for path in DOCS:
             if path.name in HISTORY:  # dated audit records describe the commands of their time
                 continue
-            text = path.read_text()
+            text = path.read_text(encoding="utf-8")
             names = inline.findall(text) + [n for block in re.findall(r"```(?:bash|sh|shell)\n(.*?)```", text, re.S)
                                             for n in in_code.findall(block)]
             for name in names:
@@ -79,7 +79,7 @@ class TestWorkflow(unittest.TestCase):
                 self.assertIn(f"`rosctl approve {stage}`", text, stage)
 
     def test_every_promised_file_is_one_the_stage_playbook_produces(self):
-        playbooks = {p.stem.split("_", 1)[1]: p.read_text() for p in (FW / "skills/q1-pipeline/stages").glob("*.md")}
+        playbooks = {p.stem.split("_", 1)[1]: p.read_text(encoding="utf-8") for p in (FW / "skills/q1-pipeline/stages").glob("*.md")}
         for stage, text in stage_sections().items():
             promised = PATH_RE.findall(text.split("Expected output:", 1)[1].split("You do:", 1)[0])
             self.assertTrue(promised, stage)
@@ -107,8 +107,58 @@ class TestBanglaGuide(unittest.TestCase):
         for stage in rosctl.APPROVAL_STAGES:
             self.assertIn(f"rosctl approve {stage}", GUIDE_BN, stage)
         for cmd in ("rosctl checklist remove", "rosctl packet", "rosctl setup", "rosctl add-data", "rosctl fetch",
-                    "rosctl import-proposal", "rosctl change", "rosctl next"):
+                    "rosctl import-proposal", "rosctl change", "rosctl next", "rosctl context", "rosctl writing-profile"):
             self.assertIn(cmd, GUIDE_BN, cmd)
+
+
+class TestReadmeCounts(unittest.TestCase):
+    """Section 4: every README count (stages, approvals, controls, errors, disciplines, skills, prompts, tests, mutants)
+    is verified against live code and CSVs so numbers never go stale."""
+
+    def test_readme_counts_match_live_repository(self):
+        import csv
+        sys.path.insert(0, str(FW / "tests/mutation"))
+        import mutants as mut_mod
+        core = FW / "core"
+        with (core / "STAGES.csv").open(encoding="utf-8") as fh:
+            stages = list(csv.DictReader(fh))
+        with (core / "CONTROLS.csv").open(encoding="utf-8") as fh:
+            controls = list(csv.DictReader(fh))
+        with (core / "ERROR_CONTROLS.csv").open(encoding="utf-8") as fh:
+            errors = list(csv.DictReader(fh))
+        with (core / "DISCIPLINES.csv").open(encoding="utf-8") as fh:
+            disciplines = list(csv.DictReader(fh))
+        n_stages = len(stages)
+        n_approvals = sum(1 for r in stages if r["approval"] == "yes")
+        n_controls = len(controls)
+        n_auto = sum(1 for r in controls if r["kind"] == "auto")
+        n_human = sum(1 for r in controls if r["kind"] == "human")
+        n_errors = len(errors)
+        n_high = sum(1 for r in errors if r["residual_risk"] == "high")
+        n_disc = len(disciplines)
+        n_skills = len(list((FW / "skills").glob("*/SKILL.md")))
+        n_prompts = len(list((FW / "core/prompts").glob("*.md")))
+        n_phases = len(mut_mod.PHASES)
+        n_mutants = sum(len(p["mutants"]) for p in mut_mod.PHASES.values())
+        n_tests = unittest.defaultTestLoader.discover(str(FW / "tests")).countTestCases()
+
+        readme = (FW / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"**{n_stages} stages**", readme)
+        self.assertIn(f"**{n_approvals} stages**", readme)
+        self.assertIn(f"**{n_errors} known failure modes**", readme)
+        self.assertIn(f"**{n_controls} controls**", readme)
+        self.assertIn(f"**{n_auto} automated**", readme)
+        self.assertIn(f"**{n_human} human**", readme)
+        self.assertIn(f"**{n_high} of {n_errors} failure modes keep `high` residual risk**", readme)
+        self.assertIn(f"**{n_disc} disciplines**", readme)
+        self.assertIn(f"**{n_skills} skills**", readme)
+        self.assertIn(f"{n_prompts} versioned brain prompt templates", readme)
+        self.assertIn(f"**{n_mutants} mutants** across **{n_phases} phases**", readme)
+        self.assertIn(f"**{n_tests} tests**", readme)
+        # No unlabelled 90-95% automation claim in README
+        for lineno, line in enumerate(readme.splitlines(), 1):
+            if re.search(r"90\s*[–-]\s*95\s*%", line):
+                self.assertIn("unverified", line.lower(), f"README.md:{lineno} has unlabelled 90-95% claim")
 
 
 if __name__ == "__main__":

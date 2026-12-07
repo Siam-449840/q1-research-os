@@ -6,8 +6,11 @@
 | Observational studies (surveys, panels, census data) | **STROBE** (+ **RECORD** for routinely collected data) | https://www.strobe-statement.org/ ; https://www.record-statement.org/ |
 | Systematic reviews / meta-analyses | **PRISMA 2020** (+ PRISMA-S for searches) | https://www.prisma-statement.org/ |
 | Plant phenotyping data | **MIAPPE** | https://www.miappe.org/ |
-| Agent-based / individual-based models | **ODD protocol** | Grimm et al. (ODD protocol updates); verify the current version |
-| Economic evaluations | **CHEERS 2022** | https://www.equator-network.org/ |
+| Agent-based / individual-based models | **ODD protocol** (Grimm et al. 2020, 2nd update, *JASSS*, DOI `10.18564/jasss.4259`) | https://www.jasss.org/23/2/7.html |
+| Livestock / animal experiments | **ARRIVE 2.0** and **REFLECT** (livestock trials) | https://arriveguidelines.org/ ; https://www.reflect-statement.org/ |
+| Species distribution models (SDMs) | **ODMAP** (Zurell et al. 2020) | https://odmap.wsl.ch/ |
+| Agri-environmental evidence syntheses | **ROSES** (and **PRISMA 2020**) | https://www.roses-reporting.com/ |
+| Agricultural / policy economics | **AEA Data and Code Availability Policy** (note: **CHEERS 2022** applies only to *health* economic evaluations) | https://www.aeaweb.org/journals/data |
 | Life-cycle assessment | **ISO 14040/14044** reporting elements | ISO |
 | Geospatial data / maps | ISO 19115 metadata; area-adjusted accuracy assessment good practice | ISO; remote sensing literature |
 | Any study | **FAIR** data principles; journal data & code policies | https://www.go-fair.org/fair-principles/ |

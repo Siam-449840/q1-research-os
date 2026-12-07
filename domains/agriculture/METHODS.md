@@ -75,7 +75,6 @@ the right validation. "Expected baseline" means a reviewer will likely ask "why 
 
 ## Cross-cutting statistics
 - Effect sizes + 95% CIs; bootstrap (cluster/block bootstrap when data are dependent).
-- Multiple comparisons: Holm or Benjamini–Hochberg; pre-registered primary outcome.
-- Model comparison on the same folds: paired tests (e.g. Diebold–Mariano for forecasts; Wilcoxon on
-  per-fold metrics) with caution about fold dependence.
+- Multiple comparisons: Holm or Benjamini–Hochberg; primary outcome specified and frozen in the protocol.
+- Model comparison across splits: avoid naive Wilcoxon tests on overlapping k-fold CV folds (for 5-fold CV minimum two-sided $p = 0.0625$ and folds are non-independent); use Nadeau–Bengio corrected resampled t-test, 5×2cv F-test, or paired tests / Diebold–Mariano (with Harvey–Leybourne–Newbold correction) across independent outer spatial/temporal units.
 - Explainability: SHAP/permutation importance with correlated-feature caveats; never as causal evidence.

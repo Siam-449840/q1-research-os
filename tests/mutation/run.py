@@ -3,9 +3,9 @@
 
 Each phase runs in its own detached `git worktree` of HEAD. The phase's tests must pass unmutated first (a failing
 baseline would count every mutant as killed). Then each mutant is applied alone, the tests run, and the file is
-restored. Outcomes: KILLED, SURVIVED, TIMEOUT (the tests hung; counted as detected but reported), SKIPPED (the
+restored. Outcomes: KILLED, SURVIVED, TIMEOUT (the tests hung; counted as failure), SKIPPED (the
 target text is not found) and ERROR (ambiguous target, failing baseline, or a worktree left dirty). Any SURVIVED,
-SKIPPED or ERROR makes the exit code 1.
+TIMEOUT, SKIPPED or ERROR makes the exit code 1.
 
 Usage: python3 tests/mutation/run.py [phase ...] [--workers 1|2] [--timeout SECONDS] [--log FILE]
 """
@@ -22,7 +22,7 @@ from mutants import PHASES  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 MAX_WORKERS = 4  # more parallel test processes overheat a laptop and distort timeouts
-BAD = ("SURVIVED", "SKIPPED", "ERROR")
+BAD = ("SURVIVED", "TIMEOUT", "SKIPPED", "ERROR")
 
 
 def git(*args: str, cwd: Path = REPO) -> str:

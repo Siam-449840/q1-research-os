@@ -165,7 +165,10 @@ class TestHashCache(ProjectCase):
         self.write("analysis/01_fit.py", "print(1)\n")
         first = rosctl.fingerprint(self.proj, ["analysis"])
         cache = rosctl.hash_cache_file(self.proj)
-        self.assertTrue(cache.is_file())
+        if rosctl.hash_cache_usable():
+            self.assertTrue(cache.is_file())
+        else:
+            self.assertFalse(cache.is_file())  # Windows st_ctime is creation time: cache must stay off
         self.assertFalse(cache.resolve().is_relative_to(self.proj.resolve()))
         self.assertEqual(rosctl.fingerprint(self.proj, ["analysis"]), first)
 

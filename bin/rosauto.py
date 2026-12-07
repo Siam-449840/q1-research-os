@@ -136,7 +136,7 @@ def add_local_dataset(root: Path, src: Path, dataset_id: str, origin: str, licen
         raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
     row = {"dataset_id": dataset_id, "name": name or src.name, "source_url": source, "origin": origin,
            "version_or_access_date": f"added {today()}", "license": license_, "ethics": ethics,
-           "path": str(target.relative_to(root)), "notes": "added by rosctl add-data"}
+           "path": target.relative_to(root).as_posix(), "notes": "added by rosctl add-data"}
     problems = [m for m in provenance_problems(row, 150) if "COLLECTION_PROTOCOL" not in m]
     if problems:
         raise RuntimeError("; ".join(problems))
@@ -198,7 +198,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         if not exe:
             raise RuntimeError("source needs the paper-search CLI (uv tool install paper-search-mcp); nothing logged")
         cmd = [exe, "search", query, "-n", "25", "-s", source] + (["-y", f"{year_from}-"] if year_from else [])
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         start = out.stdout.find("{")
         if out.returncode != 0 or start < 0:
             raise RuntimeError(f"paper-search failed (exit {out.returncode}); nothing logged")
@@ -207,7 +207,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
     row = {"date": today(), "source": source, "query": query, "filters": f"from {year_from}" if year_from else "",
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
-           "raw_output": str(raw.relative_to(root)), "notes": "logged by rosctl search"}
+           "raw_output": raw.relative_to(root).as_posix(), "notes": "logged by rosctl search"}
     append_row(root / "ledgers/SEARCH_LOG.csv", SEARCH_HEADER, row)
     return row
 
@@ -292,11 +292,13 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
 # ----------------------------------------------------------------------------- data download (E25, E26, E32)
 
 def download_filename(url: str, dataset_id: str) -> str:
-    """Readable file name: URL basename, plus an extension inferred from a `format=` query when missing."""
+    """Readable file name: URL basename, plus a safe extension inferred from a `format=` query when missing."""
     parsed = urllib.parse.urlparse(url)
-    name = Path(parsed.path).name or dataset_id
+    raw_name = Path(urllib.parse.unquote(parsed.path)).name
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", raw_name).strip(".") or dataset_id
     if not Path(name).suffix:
-        fmt = (urllib.parse.parse_qs(parsed.query).get("format") or [""])[0].lower()
+        fmt_raw = (urllib.parse.parse_qs(parsed.query).get("format") or [""])[0].lower()
+        fmt = re.sub(r"[^a-z0-9]", "", fmt_raw)[:12]
         name = f"{dataset_id}_{name}.{fmt or 'dat'}"
     return name
 
@@ -307,15 +309,21 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
         raise RuntimeError("only http(s) sources are accepted")
     if not license_.strip():
         raise RuntimeError("--license is required: read it on the source page; never guess")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", dataset_id):
+        raise RuntimeError("invalid --id (use letters, digits, dots, dashes or underscores)")
     filename = download_filename(url, dataset_id)
-    target = root / "data/raw" / dataset_id / filename
+    root_res = root.resolve()
+    raw_root = (root_res / "data/raw").resolve()
+    target = (raw_root / dataset_id / filename).resolve()
+    if raw_root not in target.parents:
+        raise RuntimeError("refused path outside data/raw/")
     if target.exists():
-        raise RuntimeError(f"{target.relative_to(root)} exists; raw data is never overwritten")
+        raise RuntimeError(f"{target.relative_to(root_res)} exists; raw data is never overwritten")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(fetch_bytes(url))
     row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url, "origin": "public",
            "version_or_access_date": f"accessed {today()}", "license": license_,
-           "path": str(target.relative_to(root)), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
+           "path": target.relative_to(root_res).as_posix(), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
            "notes": "downloaded by rosctl fetch"}
     append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
     target.chmod(0o444)
@@ -328,7 +336,7 @@ def locator_candidates(root: Path, value: str, matches: Callable[[str, str], boo
     """All (results_file, locator) cells whose content correctly rounds to `value`."""
     found: List[Tuple[str, str]] = []
     for f in files:
-        rel = str(f.relative_to(root))
+        rel = f.relative_to(root).as_posix()
         if f.suffix.lower() in {".csv", ".tsv"}:
             found += _csv_candidates(f, rel, value, matches)
         elif f.suffix.lower() == ".json":

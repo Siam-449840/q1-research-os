@@ -1,90 +1,64 @@
-# protocol: Protocol specification and freeze
+# Stage 3 (`protocol`): Proposal Approval, Journal Profile & Protocol Freeze
 
-Before anything else: `rosctl proposal status` must report a valid approval. The protocol gate blocks while PROPOSAL.md (or proposal/SUGGESTIONS.csv) differs by even one byte from what the owner approved with `rosctl approve proposal` [C101].
+## Goal
+Lock the approved proposal (`C101`), ground every journal rule verbatim in the target journal's official author guide (`C72`, `C105`, `C107`), complete the full analysis protocol (`protocol/PROTOCOL.md`) with numbered pre-registered analyses (`A1`, `A2`, ...), and freeze its SHA-256 hash before touching real data (`C23`, `C24`).
 
-**Goal:** fix the confirmatory analysis BEFORE seeing results, so findings cannot be p-hacked or
-HARKed (hypothesising after results are known). Reviewers trust pre-specified analyses.
+## Step-by-Step Procedure (One Action Per Step)
 
-## Steps
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context protocol
+   # Read every manifest file, write notes/ctx_protocol.md with L<n> + verbatim quotes
+   rosctl context protocol --save-from notes/ctx_protocol.md
+   rosctl context protocol --check
+   ```
+   - **If `rosctl context protocol --check` fails:** stop and fix the summary first.
+2. Complete the proposal approval loop before freezing the protocol (`C101`, `C102`, `C103`):
+   - **Track B (owner's proposal):**
+     - If public data is planned, run `rosctl search-data "<query>"` so `ledgers/DATA_SEARCH_LOG.csv` and `data/DATA_CANDIDATES.csv` are populated (`C103`).
+     - Obtain an independent second review writing `proposal/SUGGESTION_REPORT_r1.md` (with sections: already studied, gap check, alternatives, dataset availability, counter-evidence) and `proposal/SUGGESTIONS.csv` (`id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`).
+     - STOP for the researcher to decide every `BLOCKER`/`MAJOR` row and run `rosctl approve proposal` in their terminal.
+   - **Track A (agent-drafted proposal):**
+     - Draft `PROPOSAL.md` with `Proposal track: A`, complete `### Writing Profile`, and verbatim quotes for every gap citation; verify `rosctl lint-proposal` and `rosctl writing-profile check`; STOP for the researcher to run `rosctl approve proposal`.
+3. Discover the target journal and save its official guide pages + >= 2 recent open-access exemplars (`C72`, `C105`, `C107`):
+   ```bash
+   rosctl journal discover "<Exact Primary Target Journal Name>"
+   rosctl journal save <guide_url> --to guide --name author-guidelines
+   rosctl journal save <exemplar1_url> --to exemplar --name exemplar1
+   rosctl journal save <exemplar2_url> --to exemplar --name exemplar2
+   ```
+   This saves readable text under `submission/guide/` (or `submission/GUIDE_FOR_AUTHORS.txt`) and `submission/exemplars/`.
+   - **If `rosctl journal save` returns 403 or login required:** stop and ask the researcher to save the official guide page from their browser into `submission/guide/` or `submission/GUIDE_FOR_AUTHORS.txt`.
+4. Build `submission/JOURNAL_PROFILE.md` (>= 80 words) matching `Primary target journal` in `PROPOSAL.md` (`C72`), and fill `submission/REQUIREMENTS.csv` (`rule_id,element,status,source,quote,evidence,checked_by`) covering all 35 seed elements of `core/SUBMISSION_ELEMENTS.csv` with verbatim >= 3-word quotes from the saved guide (`C105`).
+   - Also check `writing_profile` language rules against the saved guide (`rosctl writing-profile check --strict-guide`). If the primary target journal changed, ask the researcher to update via `rosctl writing-profile set ...` (`C130`).
+5. Write `protocol/PROTOCOL.md` (>= 300 words) containing every required section (`Research Questions`, `Hypotheses`, `Data`, `Variables`, `Primary Analysis`, `Validation Strategy`, `Robustness and Sensitivity`, `Multiple Comparisons and Uncertainty`, `Stopping Rules`, `Success Criteria`, `Deviations`):
+   - Every hypothesis `H1..` MUST have an explicit `Decision rule`.
+   - Label every planned analysis `A1`, `A2`, ... (`C59`).
+   - Include method-conditional details (`C24`: random seeds, grouping/dependence structure, baseline tuning parity, multiplicity control, outlier policy, assumption checks).
+   - If `Method source: own`, explicitly cite and implement `protocol/OWNER_METHOD.md` (`C84`).
+6. Obtain an independent design pre-review at `review/PRE_REVIEW_protocol.md` (`Reviewer: <not in AI_USAGE_LOG>`, `Verdict: proceed`, >= 150 words, `C68`).
+7. Run `rosctl gate protocol` and `rosctl packet protocol`. STOP and hand `review/PACKET_protocol.md` to the researcher to run `rosctl approve protocol` (`H06`–`H09`, which freezes `protocol/PROTOCOL.md` SHA-256).
 
-1. Draft `protocol/PROTOCOL.md` from `PROPOSAL.md` + the literature verdict. Fill every section of the template.
-2. For each hypothesis write the full chain: statement → rival explanation → discriminating prediction →
-   measurement → **Decision rule** → smallest effect size of interest. Label each analysis
-   **confirmatory** or **exploratory**.
-3. Validation design must respect the dependence structure (`.ros/domain/PITFALLS.md`): spatial,
-   temporal, grouped or hierarchical data never get plain random K-fold for the headline result.
-4. Specify: baselines and their tuning budget (equal effort), metrics, uncertainty method, multiplicity
-   control, robustness/ablation list, missing-data rules, stopping rules for tuning, seeds.
-5. Power / precision: if feasible, estimate whether the sample can detect the smallest effect of
-   interest (simulation or analytic). If not feasible, say so and explain.
-6. Pick the reporting guideline now (domain pack `REPORTING.md`) and make sure the protocol collects
-   everything it requires.
-7. Optional but strong: if the K-Dense `hypothesis-generation` skill is installed, run its
-   `generate_preregistration_scaffold.py` / `validate_hypothesis_schema.py` / `check_falsification_controls.py`
-   and fix what they report.
-8. `git add protocol/PROTOCOL.md && git commit -m "protocol: draft for freeze"`, then `rosctl gate protocol`.
+## Worked Example
 
-## Human gate
+```bash
+rosctl proposal status
+rosctl journal discover "Field Crops Research"
+rosctl journal save https://example.org/guide --to guide --name author-guidelines
+rosctl check journal
+rosctl gate protocol
+rosctl packet protocol
+```
 
-Stop. Explain the protocol to the owner in plain language: what will be tested, how, what counts as
-support, and what is exploratory. The owner runs `rosctl approve protocol`. This records the SHA-256 of
-everything above `## Deviations`; any later change there fails every subsequent gate.
+## Common Mistakes (From Real Evidence)
 
-## After the freeze
+- **Editing `PROPOSAL.md` after `rosctl approve proposal` (`C101`):** One changed byte voids approval; use `rosctl change PROPOSAL.md --reason "..."` and re-approve.
+- **Inventing journal limits from memory (`E72`, `C72`, `C105`):** Blocked unless every limit and requirement quotes a saved page under `submission/guide/` or `submission/GUIDE_FOR_AUTHORS.txt`.
+- **Omitting `A1`, `A2` labels (`C59`):** Blocks protocol freeze and prevents execution verification later.
+- **Editing frozen `protocol/PROTOCOL.md` core (`C23`):** After approval, write changes ONLY under `## Deviations`.
 
-Changes go only into `## Deviations` as `YYYY-MM-DD | what | why | impact`, and every deviation is
-reported in the manuscript's Methods.
+## Done When
 
-Label every pre-registered analysis `A1`, `A2`, ... in the protocol (the protocol gate blocks an unfrozen protocol
-without labels). After running them, give each a row in `ledgers/PROTOCOL_EXECUTION.csv`: `done` with the
-results file and exact locator, or `deviation` explained under `## Deviations`. `rosctl check execution` (C59).
-
-## v1.2 method requirements (enforced)
-
-`rosctl` scans the protocol and blocks when a method is named without its safeguard: ANOVA without the
-sum-of-squares type [E116] or assumption checks [E40]; post-hoc tests without error-rate control [E42,E43];
-mixed models without stated fixed and random effects [E117]; log transforms without back-transformation and
-zero handling [E118]; spatial/temporal/repeated data without a dependence strategy [E119]; block or factorial
-designs without the experimental unit [E24,E25] and an interaction plan [E45]; power analysis without the
-effect size and its source [E26]; Likert data without ordinal handling [E121]; human participants without
-ethics/consent [E124]; causal questions without identification [E23,E27]; ML without seeds, repeated runs,
-nested tuning, baselines and imbalance-aware metrics [E53-E57]; public benchmarks without a contamination
-statement [E109]; genomics without pinned genome/annotation versions [E114]; repository mining without
-bot/fork/duplicate filters [E123]. At `rosctl approve protocol` the owner confirms H06-H09.
-
-## v1.5 requirement (enforced)
-
-Before the human gate, get `review/PRE_REVIEW_protocol.md` from an independent reviewer (C68): design versus
-question, validation versus dependence structure, baseline strength and tuning parity, confounders, the
-A# analysis list and the decision rules. `Verdict: proceed` is required; fix and re-review otherwise.
-
-## v1.6 requirement (enforced): fix the journal before writing
-
-The manuscript is written for the primary target journal named in PROPOSAL.md (C67). Before the protocol gate:
-
-1. Run `rosctl journal discover "<exact journal name>"` (C107): ISSN, publisher and homepage from OpenAlex, and
-   recent open-access exemplars of the article type in `submission/EXEMPLARS.csv` (`--type review` for a review).
-   Then save the journal's current guide. It is often several pages (author guidelines, editorial policies, AI
-   policy, artwork); save each from the journal's own site with
-   `rosctl journal save <url> --to guide --name <page>` into `submission/guide/`. A single
-   `submission/GUIDE_FOR_AUTHORS.txt` or `.html` still works. A PDF is accepted, but its rules can be checked only
-   through a text copy (`journal save` makes one with pdftotext). If the site blocks automated download, ask the
-   owner to save the page from their own browser into `submission/guide/`. Save >= 2 exemplar articles too:
-   `rosctl journal save <oa_url> --to exemplar --name <name>`.
-2. Fill `submission/JOURNAL_PROFILE.md` from that guide (C72): word limits, abstract format, section order,
-   reference style and CSL name, reference and display-item limits, keywords, highlights, figure widths in mm
-   and the minimum figure font size in pt (the figures gate measures every figure against them), >= 2 exemplar
-   papers (recent articles in the journal, by DOI) and a house-style summary. Every numeric limit must appear
-   in the saved guide text, so a remembered limit fails the gate.
-3. Read the exemplar papers in full and record their structure and tone in the profile.
-4. Fill `submission/REQUIREMENTS.csv` (C105): one row per element of `core/SUBMISSION_ELEMENTS.csv` (35 elements,
-   a seed checklist), with columns `rule_id,element,status,source,quote,evidence,checked_by`.
-   - `required`, `optional`, `prohibited`: `source` is the saved guide page and `quote` is >= 3 words copied from it
-     verbatim. Exemplars show practice, not rules, so they are never a source.
-   - `not-applicable`: quote the guide where it excludes the element, or set `evidence` to
-     `absent_in_guide_and_exemplars`. The gate then checks that no guide page and no saved exemplar names the
-     element as a heading, a `Term:` label or a policy phrase ("... are required", "provide ..."). If one does,
-     the element is not absent: record what the guide says.
-   - Declarations the journal requires (author contributions with the 14 CRediT role names, AI disclosure, data
-     and code availability, competing interests, funding, ethics) become manuscript sections; the manuscript gate
-     checks them (C108).
+- `rosctl check journal` exits `0`.
+- `rosctl packet protocol` reports `gate PASS (0 blockers)`.
+- Researcher runs `rosctl approve protocol` and `rosctl gate protocol` prints `protocol PASSED`.

@@ -19,7 +19,7 @@ def main() -> None:
     enf = Counter(e["enforcement"] for e in errors)
     risk = Counter(e["residual_risk"] for e in errors)
     lines = [
-        "# 136-Error Control Matrix",
+        f"# {len(errors)}-Error Control Matrix",
         "",
         "Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. "
         "`tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.",

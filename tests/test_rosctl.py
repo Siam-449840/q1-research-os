@@ -61,7 +61,7 @@ class ProjectCase(unittest.TestCase):
         return p
 
     def state(self):
-        return json.loads((self.proj / ".ros/state.json").read_text())
+        return json.loads((self.proj / ".ros/state.json").read_text(encoding="utf-8"))
 
 
 class TestProposalLint(unittest.TestCase):
@@ -75,10 +75,10 @@ class TestProposalLint(unittest.TestCase):
         self.assertTrue(any("placeholder" in b for b in rep.blockers))
 
     def test_hypothesis_without_decision_rule_is_blocked_because_it_cannot_be_falsified(self):
-        text = EXAMPLE.read_text().replace("**Decision rule:**", "**Rule:**")
+        text = EXAMPLE.read_text(encoding="utf-8").replace("**Decision rule:**", "**Rule:**")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "P.md"
-            p.write_text(text)
+            p.write_text(text, encoding="utf-8")
             rep = rosctl.lint_proposal(p)
         self.assertTrue(any("decision rule" in b for b in rep.blockers))
 
@@ -92,24 +92,24 @@ class TestInit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             target = Path(d) / "existing"
             target.mkdir()
-            (target / "CLAUDE.md").write_text("my precious rules")
+            (target / "CLAUDE.md").write_text("my precious rules", encoding="utf-8")
             code, out = quiet(rosctl.main, ["init", str(target), "--domain", "agriculture"])
             self.assertEqual(code, 2)
             self.assertIn("CLAUDE.md", out)
-            self.assertEqual((target / "CLAUDE.md").read_text(), "my precious rules")
+            self.assertEqual((target / "CLAUDE.md").read_text(encoding="utf-8"), "my precious rules")
 
     def test_extra_skills_are_added_but_never_replace_framework_skills(self):
         with tempfile.TemporaryDirectory() as d:
             extra = Path(d) / "extra"
             (extra / "stats-helper").mkdir(parents=True)
-            (extra / "stats-helper/SKILL.md").write_text("---\nname: stats-helper\n---\n")
+            (extra / "stats-helper/SKILL.md").write_text("---\nname: stats-helper\n---\n", encoding="utf-8")
             (extra / "q1-pipeline").mkdir()
-            (extra / "q1-pipeline/SKILL.md").write_text("impostor")
+            (extra / "q1-pipeline/SKILL.md").write_text("impostor", encoding="utf-8")
             target = Path(d) / "p"
             code, out = quiet(rosctl.main, ["init", str(target), "--extra-skills", str(extra)])
             self.assertEqual(code, 0, out)
             self.assertTrue((target / ".agents/skills/stats-helper/SKILL.md").is_file())
-            self.assertNotEqual((target / ".claude/skills/q1-pipeline/SKILL.md").read_text(), "impostor")
+            self.assertNotEqual((target / ".claude/skills/q1-pipeline/SKILL.md").read_text(encoding="utf-8"), "impostor")
 
     def test_init_rejects_unknown_domain(self):
         with tempfile.TemporaryDirectory() as d:
@@ -123,7 +123,7 @@ class TestInit(unittest.TestCase):
 class TestInitLayout(ProjectCase):
     def test_init_installs_constitution_skills_and_domain_for_every_agent(self):
         for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
-            self.assertIn("Absolute rules", (self.proj / name).read_text())
+            self.assertIn("Absolute rules", (self.proj / name).read_text(encoding="utf-8"))
         for d in (".claude/skills", ".agents/skills", ".agent/skills"):
             self.assertTrue((self.proj / d / "q1-pipeline/stages/08_manuscript.md").is_file())
         self.assertTrue((self.proj / ".ros/domain/PITFALLS.md").is_file())
@@ -227,13 +227,13 @@ class TestGatesAndApprovals(ProjectCase):
     def test_gate_s0_fails_on_blank_template_and_passes_on_good_proposal(self):
         code, _ = quiet(rosctl.main, ["gate", "intake"])
         self.assertEqual(code, 1)
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         code, out = quiet(rosctl.main, ["gate", "intake"])
         self.assertEqual(code, 0, out)
         self.assertIn("intake", self.state()["passed"])
 
     def test_failed_gate_clears_its_own_and_all_later_passes_so_status_never_lies(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         quiet(rosctl.main, ["gate", "intake"])
         state = self.state()
         state["passed"]["literature"] = {"at": "x", "commit": "y"}
@@ -244,7 +244,7 @@ class TestGatesAndApprovals(ProjectCase):
         self.assertEqual(self.state()["passed"], {})
 
     def test_later_gate_requires_earlier_owner_approvals(self):
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         code, out = quiet(rosctl.main, ["gate", "data"])
         self.assertEqual(code, 1)
         self.assertIn("rosctl approve understanding", out)
@@ -272,7 +272,7 @@ class TestGatesAndApprovals(ProjectCase):
                    "dataset_id,name,source_url,version_or_access_date,license,path,sha256,size_bytes,notes\n"
                    f"D1,yield,https://x.org,2026-11-14,CC-BY-4.0,data/raw/d1/yield.csv,{sha},8,\n")
         self.assertFalse(any("sha256" in b for b in rosctl.stage_data(self.proj, {}).blockers))
-        f.write_text("a,b\n1,3\n")
+        f.write_text("a,b\n1,3\n", encoding="utf-8")
         self.assertTrue(any("sha256 mismatch" in b for b in rosctl.stage_data(self.proj, {}).blockers))
 
     def test_run_logs_failures_and_propagates_exit_code(self):

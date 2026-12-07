@@ -216,28 +216,31 @@ def flowchart_svg(spec: dict) -> str:
     title = str(spec.get("title", "")).strip()
     top = pad + (34 if title else 0)
     height = top + box_h + pad
+    width_mm = float(spec.get("width_mm") or 190)
+    height_mm = round(width_mm * height / width, 2)
     esc = lambda s: html.escape(str(s), quote=True)  # noqa: E731
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width_mm:g}mm" height="{height_mm:g}mm" '
            f'font-family="Helvetica, Arial, sans-serif">',
            '<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">'
-           '<path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker></defs>',
+           '<path d="M0,0 L10,5 L0,10 z" fill="#444444"/></marker></defs>',
            f'<rect width="{width}" height="{height}" fill="#ffffff"/>']
     if title:
         out.append(f'<text x="{width / 2}" y="{pad + 18}" text-anchor="middle" font-size="17" font-weight="700" '
-                   f'fill="#0f172a">{esc(title)}</text>')
-    fills = ("#eef2ff", "#ecfeff", "#f0fdf4", "#fff7ed", "#fdf2f8", "#f1f5f9", "#fefce8")
+                   f'fill="#111111">{esc(title)}</text>')
+    # Okabe-Ito & Tol colour-blind-safe hues rendered as light tints via fill-opacity so rosfig C92 passes
+    fills = ("#56b4e9", "#009e73", "#e69f00", "#cc79a7", "#88ccee", "#44aa99", "#ddcc77")
     for i, lane in enumerate(lanes):
         x = pad + i * (w + gap)
         out.append(f'<rect x="{x}" y="{top}" width="{w}" height="{box_h}" rx="12" fill="{fills[i % len(fills)]}" '
-                   f'stroke="#94a3b8" stroke-width="1.2"/>')
+                   f'fill-opacity="0.18" stroke="#888888" stroke-width="1.2"/>')
         out.append(f'<text x="{x + w / 2}" y="{top + 30}" text-anchor="middle" font-size="14" font-weight="700" '
-                   f'fill="#1e293b">{esc(lane.get("label", ""))}</text>')
+                   f'fill="#222222">{esc(lane.get("label", ""))}</text>')
         for j, item in enumerate(lane.get("items", [])):
-            out.append(f'<text x="{x + 14}" y="{top + 58 + j * line_h}" font-size="12" fill="#334155">'
+            out.append(f'<text x="{x + 14}" y="{top + 58 + j * line_h}" font-size="12" fill="#333333">'
                        f'• {esc(str(item)[:30])}</text>')
         if i < len(lanes) - 1:
             y = top + box_h / 2
-            out.append(f'<line x1="{x + w + 4}" y1="{y}" x2="{x + w + gap - 4}" y2="{y}" stroke="#475569" '
+            out.append(f'<line x1="{x + w + 4}" y1="{y}" x2="{x + w + gap - 4}" y2="{y}" stroke="#444444" '
                        f'stroke-width="2" marker-end="url(#arr)"/>')
     out.append("</svg>")
     return "\n".join(out) + "\n"
@@ -250,22 +253,38 @@ def default_flow_spec() -> dict:
 
 def load_flow_spec(path: Path) -> dict:
     spec = json.loads(path.read_text(encoding="utf-8"))
-    for lane in spec.get("lanes", []):
+    if not isinstance(spec, dict):
+        raise ValueError(f"{path.name}: flowchart spec must be a JSON object")
+    lanes = spec.get("lanes")
+    if not isinstance(lanes, list) or not 2 <= len(lanes) <= 7:
+        raise ValueError(f"{path.name}: the flowchart needs 2 to 7 lanes")
+    for lane in lanes:
+        if not isinstance(lane, dict) or not isinstance(lane.get("items", []), list):
+            raise ValueError(f"{path.name}: each lane must be an object with an 'items' list")
         if any("<" in str(x) for x in [lane.get("label", ""), *lane.get("items", [])]):
             raise ValueError(f"{path.name}: replace the <placeholders> with your study's own short labels first")
+    if "width_mm" in spec and spec["width_mm"] is not None:
+        try:
+            wmm = float(spec["width_mm"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{path.name}: width_mm must be a positive number") from exc
+        if not (wmm > 0 and wmm < 1000):
+            raise ValueError(f"{path.name}: width_mm must be between 0 and 1000")
     return spec
 
 
 # ----------------------------------------------------------------------------- C117 AI declaration
 
 SELF_SABOTAGE = re.compile(
-    r"\b(written|authored|generated|produced|drafted|created)\s+(entirely|wholly|fully|completely|solely|exclusively|mostly|largely)"
+    r"\b(written|authored|generated|produced|drafted|created|conducted|completed)\s+(entirely|wholly|fully|completely|solely|exclusively|mostly|largely|autonomously|end-to-end)"
     r"\s+(by|with|using)\s+(an?\s+)?(AI|artificial intelligence|LLMs?|large language models?|ChatGPT|Claude|Gemini|Codex|"
     r"GPT-?\d*|the (AI )?(model|assistant|agent))\b"
-    r"|\b(AI|ChatGPT|Claude|Gemini|Codex|the (AI )?(model|assistant|agent))\s+(wrote|drafted|authored|generated)\s+"
-    r"(the |this )?(entire |whole |full )?(manuscript|paper|article|script|study|text)\b"
+    r"|\b(AI|ChatGPT|Claude|Gemini|Codex|the (AI )?(model|assistant|agent))\s+(wrote|drafted|authored|generated|conducted)\s+"
+    r"(the |this )?(entire |whole |full )?(manuscript|paper|article|script|study|text|research)\b"
     r"|\bdrafted the (entire|whole|full) (manuscript|paper|article)\b"
-    r"|\b(the |this )?(entire|whole|full) (manuscript|paper|article|text) was (written|drafted|generated|produced) by\b",
+    r"|\b(the |this )?(entire|whole|full) (manuscript|paper|article|text) was (written|drafted|generated|produced) by\b"
+    r"|\b(?:autonomous\s+AI\s+(?:paper|manuscript|study)|without\s+human\s+(?:involvement|oversight|review|revision)|"
+    r"the\s+(?:researcher|author)s?\s+did\s+nothing|co-?authored\s+by\s+(?:an?\s+)?(?:AI|ChatGPT|Claude|Gemini|Codex|LLM))\b",
     re.I)
 
 
@@ -292,8 +311,8 @@ PLACEMENT = {
     "ieee": ("Acknowledgment", "the acknowledgments section, naming the AI system and the sections it assisted with"),
     "plos": ("Use of AI tools", "the Methods section and/or the acknowledgments"),
     "wiley": ("Use of AI tools", "the Methods or acknowledgments section"),
-    "taylor": ("Use of generative AI", "the Methods or acknowledgments section"),
-    "mdpi": ("Use of generative AI", "the Methods or acknowledgments section"),
+    "taylor": ("Use of generative AI", "the Methods or acknowledgments section (note: Taylor & Francis prohibits AI-generated first drafts)"),
+    "mdpi": ("Use of generative AI", "both the Acknowledgments section (tool names/versions) and Materials and Methods (how tools were used)"),
     "frontiers": ("Generative AI statement", "the Generative AI statement section"),
     "generic": ("Declaration of generative AI use", "the section the journal's guide for authors names"),
 }
@@ -317,9 +336,13 @@ def ai_declaration(rows: List[Dict[str, str]], publisher: str, author_plural: bo
         raise ValueError("ledgers/AI_USAGE_LOG.csv has no rows: log AI use with `rosctl log-ai` first")
     tools = []
     for r in rows:
-        model = r.get("model", "").strip()
-        label = model if model.lower().startswith(r["tool"].lower()) else r["tool"] + (f" ({model})" if model else "")
-        if label not in tools:
+        tool = (r.get("tool") or "").strip()
+        model = (r.get("model") or "").strip()
+        ver = (r.get("model_version") or "").strip()
+        detail = f"{model} {ver}".strip() if ver and ver.lower() not in model.lower() else model
+        label = detail if (detail and tool and detail.lower().startswith(tool.lower())) else (
+            f"{tool} ({detail})" if (tool and detail) else (tool or detail))
+        if label and label not in tools:
             tools.append(label)
     purposes = " ".join(r.get("purpose", "") for r in rows).lower()
     tasks = [text for _, pat, text in TASKS if re.search(pat, purposes)]
@@ -330,12 +353,20 @@ def ai_declaration(rows: List[Dict[str, str]], publisher: str, author_plural: bo
     body = (f"During the preparation of this work {who} used {', '.join(tools)} for {task_text}. "
             f"{who.capitalize()} conceived and designed the study, directed and verified every AI-assisted step, "
             f"checked every number against logged results and every citation against its source, and revised the text "
-            f"in {'their' if author_plural else 'their'} own words. {who.capitalize()} {take} full responsibility for "
+            f"in their own words. {who.capitalize()} {take} full responsibility for "
             f"the content of the publication. No AI tool is listed as an author.")
+    extra = ""
+    if publisher == "taylor" and any("drafting text" in t for t in tasks):
+        extra = ("\n\n> WARNING (Taylor & Francis policy): Taylor & Francis prohibits using generative AI to create a "
+                 "first draft of manuscript text. Confirm that your actual workflow complies with the target journal's "
+                 "current policy before submitting.")
+    elif publisher in {"elsevier", "springer"}:
+        extra = ("\n\n> NOTE: Confirm no raw data-bearing figures or graphical abstracts were generated/altered by "
+                 "generative AI; any permitted AI-assisted schematic must also be disclosed in its figure caption.")
     return (f"# AI declaration (generated from ledgers/AI_USAGE_LOG.csv)\n\n"
             f"Publisher profile: {publisher}. Place it in {where}. Check the journal's current AI policy (the guide for "
             f"authors in submission/) before you paste it; keep it true to what you actually did.\n\n"
-            f"## {heading}\n\n{body}\n")
+            f"## {heading}\n\n{body}{extra}\n")
 
 
 # ----------------------------------------------------------------------------- C118 separated submission files
@@ -397,18 +428,21 @@ def check_separation(root: Path, main_rel: Optional[str], supplements: List[str]
     out = root / "submission/out"
     for p in out.rglob("*") if out.is_dir() else []:
         if p.is_file() and INTERNAL_PREVIEW.search(p.stem) and "internal" not in p.stem.lower():
-            warnings.append(f"submission/out/{p.relative_to(out)}: a combined build must be named INTERNAL_... so it "
+            warnings.append(f"submission/out/{p.relative_to(out).as_posix()}: a combined build must be named INTERNAL_... so it "
                             f"is never uploaded as the manuscript [C118]")
     return blockers, warnings
 
 
 if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`, so the figure is a logged output
     import sys
-    if len(sys.argv) != 4 or sys.argv[1] != "draw":
-        sys.exit("usage: rosmanu.py draw SPEC.json OUT.svg")
+    if len(sys.argv) not in (4, 5) or sys.argv[1] != "draw":
+        sys.exit("usage: rosmanu.py draw SPEC.json OUT.svg [WIDTH_MM]")
     try:
-        svg = flowchart_svg(load_flow_spec(Path(sys.argv[2])))
-    except (ValueError, KeyError, OSError) as exc:
+        spec = load_flow_spec(Path(sys.argv[2]))
+        if len(sys.argv) == 5 and "width_mm" not in spec:
+            spec["width_mm"] = float(sys.argv[4])
+        svg = flowchart_svg(spec)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
         sys.exit(f"BLOCKED: {exc}")
     out = Path(sys.argv[3])
     out.parent.mkdir(parents=True, exist_ok=True)

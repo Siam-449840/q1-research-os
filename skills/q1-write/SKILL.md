@@ -1,118 +1,78 @@
 ---
 name: q1-write
-description: Write and revise the manuscript for ONE target journal - its sections, limits, abstract format, reference style and tone taken from submission/JOURNAL_PROFILE.md and its exemplar papers - with every claim bound to evidence, then a science-aware pass that removes generic LLM prose, then the Word export for the supervisor or the journal. Use in manuscript, when the user says "write the paper", "write the discussion", "make it read like a person wrote it", "humanize", "format for <journal>", "export to Word/docx", or when `rosctl check style` or `rosctl check journal` fails.
+description: Draft and revise evidence-bound manuscripts matching the target journal's profile, Stage 0 writing_profile, academic language rules (English and Bangla), canonical figure captions, and LaTeX-first (or Word-only) export. Use in figures, manuscript, human_review, submission, and revision stages.
 ---
 
-# Journal-targeted writing
+# Journal-Targeted Academic Writing (`figures`, `manuscript`, `submission`)
 
-The constitution (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) overrides this skill. The manuscript playbook
-(`q1-pipeline/stages/08_manuscript.md`) defines the evidence rules; this skill defines how to write well
-within them.
+Follow `AGENTS.md` and `skills/q1-pipeline/stages/08_manuscript.md`. Never fabricate a number or citation, never write outside the researcher-fixed `writing_profile`, and never edit manuscript files during `human_review` (`C126`).
 
-## 1. Before the first sentence
+## Step-by-Step Workflow (One Action Per Step)
 
-Read in full (not skimmed):
+1. Run `rosctl context manuscript`, read every manifest file, save `.ros/context/manuscript_<run>.md`, and confirm `rosctl context manuscript --check` passes (`C128`).
+2. Run `rosctl writing-profile show` and `rosctl writing-profile check`.
+   - **If `writing_profile` is missing or invalid:** STOP immediately, output `UNKNOWN — needs researcher`, and do NOT guess `author_count`, `manuscript_language`, or `english_variant` (`C130`, `E144`, `E146`, `E147`).
+   - Repeat the active `writing_profile` at the top of your drafting notes.
+3. Read `submission/JOURNAL_PROFILE.md`, `submission/REQUIREMENTS.csv`, `ledgers/FIGURE_MANIFEST.csv`, `ledgers/PROTOCOL_EXECUTION.csv`, and any saved `submission/exemplars/*` completely.
+4. Draft ONE section at a time (<= 800 words per chunk) using the exact `##` headings from `submission/JOURNAL_PROFILE.md` (`C73`, `C108`):
+   - Plan every claim as a bullet paired with `[Source: results/...]` or `[@citekey]`; drop any claim without evidence.
+   - Apply all academic language rules (`C130`, `E145`–`E150`):
+     - **Person & voice:** Zero `"you/your"`; zero `"we/our"` if `author_count=single`; zero anthropomorphism (`"the paper believes"` -> `"the study examines"`); passive voice in Methods when procedure matters unless the journal specifies active.
+     - **IMRaD tense:** Abstract (present context/conclusions, past methods/results); Introduction (present for established facts); Literature review (present perfect for lines of work, past for a specific study); Methods (past); Results (past, present for figure/table pointers like `"Figure 2 shows"`); Discussion (present + modals).
+     - **Claim & reporting-verb strength:** Hedge correlational/uncertain findings (`may`, `suggests`, `is associated with`); NEVER use causal verbs (`causes`, `leads to`, `drives`) without a causal/RCT design (`E148`); NEVER boost weak/partial evidence (`demonstrates`, `confirms`) or upgrade tentative `CLAIM_SUPPORT.csv` quotes (`E149`).
+     - **Formal register:** Zero contractions (`don't` -> `do not`); consistent `US` or `UK` spelling matching `writing_profile.english_variant` (`E147`); avoid informal phrasal verbs, vague intensifiers (`very`, `really`, `huge`), stacked nominalizations, and non-person-first bias language.
+     - **Bangla manuscripts (`manuscript_language=Bangla`):** Use standard colloquial প্রমিত চলিত throughout (mixing সাধু and চলিত গুরুচণ্ডালী blocks); impersonal style (`"বর্তমান গবেষণায় পর্যবেক্ষণ করা হয়েছে"`, never `"আমি দেখেছি"`); first-use English technical term in brackets; zero newspaper/literary idioms (`"বলার অপেক্ষা রাখে না"`, `"অকল্পনীয় সাফল্য"`) (`E150`).
+5. Sync figure captions strictly from `ledgers/FIGURE_MANIFEST.csv` (`C120`) — NEVER type a second caption paragraph below the image:
+   ```bash
+   rosctl sync-captions
+   ```
+6. Bind numbers and claims immediately after drafting each section:
+   ```bash
+   rosctl provenance --apply
+   rosctl log-ai --tool "<tool>" --model "<model>" --purpose "drafting <section>" --output-ref manuscript/manuscript.md
+   rosctl declare-ai
+   ```
+7. Run the full writing verifier suite after EVERY section:
+   ```bash
+   rosctl check numbers
+   rosctl check citations
+   rosctl check stats
+   rosctl check stats-rigor
+   rosctl check language
+   rosctl check academic-language
+   rosctl check style
+   rosctl check readability
+   rosctl check captions
+   rosctl check figure-consistency
+   rosctl check ledger-integrity
+   rosctl check journal
+   ```
+   - **If any check blocks:** fix ONLY the cited `file:line` issues; never delete a check or pad text to hide a problem.
+8. Export for submission (LaTeX-first whenever the journal accepts LaTeX; Word-only otherwise, `C76`, `C127`):
+   - **LaTeX-first:** `rosctl template list`, `rosctl template fetch <id> --from <official_archive>`, `rosctl export-latex --compile`, `rosctl build-pack`.
+   - **Word-only (or supervisor draft):** `rosctl export-docx --draft --with-sources` (supervisor copy) or `rosctl export-docx` (final), then `rosctl render`.
+   - **If `pdflatex`/`latexmk` or `soffice` is not installed:** stop and report the exact missing tool message; never claim a compiled PDF passed (`C94`, `C127`).
 
-1. `submission/JOURNAL_PROFILE.md`: section names and order, word limits, abstract format, keywords,
-   highlights, reference style, house style. These are the journal's rules, copied from its guide in protocol.
-2. The exemplar papers listed in the profile (full text in `literature/text/`; fetch them with
-   `rosctl add-ref` + `rosctl fetch-text`). Write down in the profile's "Structure and tone" section how they
-   state the gap, report results and place limitations. Model the manuscript on them, not on a generic
-   template.
-3. `literature/NOVELTY_VERDICT.md`, `protocol/PROTOCOL.md`, `ledgers/PROTOCOL_EXECUTION.csv`, the results
-   files and `ledgers/FIGURE_MANIFEST.csv`.
-4. Optional but the strongest humanising input: `VOICE_SAMPLE.md` in the project root, 500+ words the owner
-   wrote themselves (a thesis chapter or report). Match its sentence length, word choice and transitions.
-   Keep it out of `manuscript/`: it is not part of the paper.
+## Worked Example: Section Check Loop
 
-## 2. Section loop (repeat for every section, in the manuscript writing order)
+```bash
+rosctl writing-profile check
+rosctl sync-captions
+rosctl provenance --apply
+rosctl check academic-language
+rosctl check captions
+rosctl gate manuscript
+```
 
-1. **Plan:** list the section's claims as bullets, each with its source: `[Source: results/...]`,
-   `[@citekey]` or the protocol line. A claim without a source is deleted, not softened.
-2. **Draft** at most about 800 words, using the journal's heading text exactly as in `Section order`.
-3. **Bind:** `rosctl provenance --apply`, add CLAIM_SUPPORT rows, then run
-   `rosctl check numbers`, `check citations`, `check stats`, `check language`, `check style`, `check journal`.
-4. **Revise** with section 4 below, then re-run the checks. Never finish a section with open blockers.
-5. **Embed figures** where the text first cites them: `![Fig. 2. <caption that states the finding>](figures/<file>)`.
-   The Word export shows only embedded figures.
+## Common Mistakes (From Real Evidence)
 
-## 3. Applying the journal profile
+- **Duplicate or thin figure captions (pilot `RC-01`, `RC-02`, `C120`):** Always edit `caption` in `ledgers/FIGURE_MANIFEST.csv` (include metric, units, `n`, panel letters `(a),(b)`, and symbol/error-bar key) and run `rosctl sync-captions`.
+- **Single-author `"we"`, `"you"`, contractions, or US/UK mixing (`E145`–`E147`, `C130`):** Blocked with `file:line`; review warnings in `human_review` instead of letting an agent silently rewrite.
+- **Wrong Holm bound (`p < 1/B` for `m >= 2`, pilot `RC-05`, `C122`):** Holm minimum for `m` hypotheses is `m / (B + 1)`.
+- **Self-sabotaging AI text (`"written entirely by AI"`, `C117`) or workflow leaks (`"Stage 7"`, `"rosctl"`, `C111`):** Use `rosctl declare-ai` and scrub internal workflow IDs (`C109`, `C119`).
+- **Inventing a fake LaTeX `.cls` file (`C127`):** Always install the official publisher template archive via `rosctl template fetch`.
 
-| Profile field | How to apply it |
-|---|---|
-| Section order | Use these headings, in this order, at `##` level; put Limitations where the exemplars put it |
-| Main text / abstract word limit | Stay under the limit; under half the main-text limit usually means missing depth (warning) |
-| Abstract format | Structured: one labelled sentence group per label, labels exactly as listed |
-| Keywords | On a `**Keywords:**` line, `;`-separated, not repeating title words |
-| Highlights | `submission/HIGHLIGHTS.md`, one finding per bullet, within the character limit |
-| Reference style | Keep `[@citekey]` in Markdown; the export renders the journal's style from the CSL name |
-| Max references / display items | Cut the weakest, never merge figures to dodge the count |
-| House style | Spelling, tense (past for what was done, present for established facts), SI units, statements |
+## Done When
 
-## 4. Revision pass: remove generic LLM prose, keep scientific conventions
-
-Adapted for science from humanizer (MIT, see `THIRD_PARTY_NOTICES.md`). Read the section once, mark the
-patterns below, then rewrite whole sentences around their specific claim. Do not patch words one by one.
-
-**Remove (the manuscript gate blocks these):**
-
-- Chatbot residue: "Certainly!", "I hope this helps", "Here is the revised ...", "As an AI ...".
-- Knowledge-limit text: "as of my last training update", "while specific details are limited".
-- Truncation: "omitted for brevity", "the rest remains unchanged", "similarly for the other models", a line
-  that is only "..." (C75). Write the content in full.
-- Staged run-ups: "Let's dive into", "Here's the thing".
-- Stock LLM phrasing at density (>= 4 per 1,000 words): delve, tapestry, testament to, showcase, pivotal,
-  intricate, meticulous, underscore, plays a crucial role, sheds light on, paves the way, opens new avenues,
-  it is worth noting that. Each hit is listed as a warning; replace it with the specific claim.
-
-**Rewrite when you see them (reviewers notice):**
-
-- "Not just X, but Y" contrasts that answer no one: state Y.
-- One-line closers that repeat the paragraph ("This highlights the importance of validation."): cut, or
-  replace with the consequence the reader does not yet know.
-- Inflated significance ("a pivotal moment for food security"): keep the fact, drop the significance.
-- Forced triads: keep three items only when there are three.
-- Em dashes as universal connectors: use a comma, colon, parentheses or a full stop.
-- Unnamed authority ("experts argue"): name and cite the source, or cut the claim.
-- Bold labels on every list item; Title Case headings unless the journal uses them.
-
-**Keep (humanizer would change these; science needs them):**
-
-- "associated with" / "correlated with" for non-causal designs. Replacing them with causal verbs is a
-  reporting error (E48), not a style fix.
-- Passive voice where the actor is irrelevant (Methods); active voice where it is clearer.
-- Hedges matched to the evidence ("suggest", "is consistent with"). Remove only stacked hedges that report
-  no real uncertainty.
-- Technical terms: robust (standard errors, regression), significant (statistical only), key (covariate),
-  en dashes in ranges (2001–2020), minus signs, units.
-- "Table 2 compares ..." and "Fig. 3 shows ...": papers describe their own displays.
-- Signposting the journal expects (structured abstract labels, "In this study we ...").
-
-## 5. Human authorship and AI disclosure (be honest with the owner)
-
-- No tool reliably makes text pass AI detectors, and detectors misclassify human writing too; humanizer's
-  own README says detectors still flag most of its output. Do not promise "undetectable" text.
-- Major publishers' policies (Elsevier, Springer Nature, Wiley, Taylor & Francis, as of 2024-2025) allow
-  AI-assisted writing when it is declared; AI cannot be an author; the authors are responsible for every
-  sentence. Check the target journal's current AI policy (H23); it can be stricter. Undisclosed use and
-  fabricated content are what get papers rejected or retracted.
-- Therefore the goal is: specific, evidence-bound text in the journal's style, revised by the owner, and an
-  accurate AI declaration (`ledgers/AI_USAGE_LOG.csv` → the Generative AI section). At submission the owner confirms
-  H28: they revised every section in their own words and can explain every sentence and number without the AI.
-- Ask the owner to rewrite at least the Introduction's gap paragraph and the Discussion's interpretation in
-  their own words. These parts carry the argument, and reviewers judge expertise from them.
-
-## 6. Effort contract
-
-Follow constitution section 7. In short: read whole files, write whole sections, never trade completeness
-for length, run the checks after every chunk, and paste the gate output instead of claiming success.
-
-## 7. Word export
-
-- Supervisor copy: `rosctl export-docx --draft --with-sources` (marked DRAFT; evidence bindings visible).
-- Final copy: `rosctl export-docx` refuses while the manuscript gate fails. Output: `submission/out/manuscript.docx`.
-- Journal formatting: references use `submission/style.csl` (downloaded automatically from the CSL repository
-  when the profile says `Reference style: ... (CSL: <name>)`); page styles use `submission/reference.docx`
-  if the journal provides a Word template (open it, save it as reference.docx).
-- Check the .docx yourself: figures present, citations rendered, no `@citekey` or `[Source:` left (final
-  copy), headings in the journal's order.
+- `rosctl gate manuscript` exits `0` with `0 blockers` (including `C120`, `C124`, `C130`, `C132`).
+- For submission: `rosctl gate submission` passes all automated checks and waits only for the researcher's `rosctl approve submission`.

@@ -40,6 +40,24 @@ HOW TO USE THIS FILE
 - **Communication language (agent → owner):** <e.g. English | বাংলা>
 - **Deadline / time budget:** <e.g. 10 weeks, 15 h/week>
 
+### Writing Profile
+
+<!-- Required before proposal approval (saved in .ros/state.json as `writing_profile`; human-only edit after approval).
+Language defaults to English unless the target journal requires Bangla or another language.
+Before writing starts, read the target journal's official author guide and quote each language rule below (or write "not specified in guide"). -->
+- **Author count:** <single (1) | multiple (N)>
+- **Manuscript language:** <English | Bangla | other journal-specified>
+- **English variant:** <US | UK | not applicable>
+- **Discipline style:** <STEM (IEEE/Vancouver/Nature/Elsevier) | Social science (APA 7) | Humanities (MLA/Chicago) | journal-defined>
+- **Voice preference:** <journal default | active "we" allowed | mostly passive>
+- **Journal language guide URL:** <official https URL of the primary target journal's author guide>
+- **Guide — language:** <quoted line from guide, or "not specified in guide">
+- **Guide — US/UK English:** <quoted line from guide, or "not specified in guide">
+- **Guide — voice and person:** <quoted line from guide, or "not specified in guide">
+- **Guide — tense:** <quoted line from guide, or "not specified in guide">
+- **Guide — abbreviations:** <quoted line from guide, or "not specified in guide">
+- **Guide — units:** <quoted line from guide, or "not specified in guide">
+
 ## 1. Contribution Statement
 
 <!-- ONE or two sentences, <= 60 words. Pattern: "We show/quantify/develop X for Y using Z, which
@@ -128,7 +146,7 @@ must carry. Also say which result would falsify your hypotheses and what you wou
 
 ## 10. Definition of Done
 
-<!-- Objective conditions. Example: "All rosctl gates intake-submission pass; manuscript <= 8,000 words; all
+<!-- Objective conditions. Example: "All rosctl gate checks intake-submission pass; manuscript <= 8,000 words; all
 figures reproducible with one command; Zenodo-ready archive built." -->
 
 <definition of done>
@@ -142,7 +160,7 @@ tools you must or must not use, institutional access (library, Turnitin). -->
 
 ## 12. Decisions Reserved for the Owner
 
-<!-- What the agent must ALWAYS ask you before doing. Gates literature/protocol/review/submission are always yours. -->
+<!-- What the agent must ALWAYS ask you before doing. Approvals for understanding, literature, proposal, protocol, review and submission are always yours. -->
 
 - <e.g. any download > 2 GB>
 - <e.g. adding a new dataset or changing the primary outcome>

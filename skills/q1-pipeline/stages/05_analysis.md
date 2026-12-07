@@ -1,75 +1,76 @@
-# analysis: Analysis pipeline (tested, logged, leakage-free)
+# Stage 5 (`analysis`): Tested, Logged, Reproducible Analysis Pipeline
 
-**Goal:** production-quality research code that implements the frozen protocol exactly, is tested,
-and regenerates every result with one command.
+## Goal
+Implement and run ONLY the pre-registered analyses (`A1`, `A2`, ...) in pinned environments, with real unit/split tests, fixed random seeds, leakage-free splits, rigorous resampling/multiplicity formulas, zero NaN/mock/secret leaks, and zero scope creep (`C29`–`C36`, `C55`, `C64`, `C91`, `C122`, `C125`, `C129`, `C131`, `C132`).
 
-## Engineering standards
+## Step-by-Step Procedure (One Action Per Step)
 
-- Python via `uv` (`uv init`, `uv add <pkg>`, commit `uv.lock`) or R via `renv` (commit `renv.lock`).
-- Pin versions. Fix seeds (from the protocol) and record them in outputs.
-- Structure: `analysis/00_get_*`, `01_data_audit`, `02_process`, `03_features`, `04_models`,
-  `05_evaluate`, `06_robustness`, `07_figures`, plus `analysis/run_all.sh` (or `Makefile`).
-- Pure functions in a module (e.g. `analysis/lib/`), thin scripts calling them.
-- Config in one file (`analysis/config.yaml` or `.toml`): paths, seeds, hyperparameter grids. No magic numbers.
-- Outputs: machine-readable (`.csv`, `.json`, `.parquet`) in `results/<step>/`, each with the git
-  commit and config hash written alongside. Never hand-edit `results/`.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context analysis
+   # Read every manifest file, write notes/ctx_analysis.md with L<n> + verbatim quotes
+   rosctl context analysis --save-from notes/ctx_analysis.md
+   rosctl context analysis --check
+   ```
+   - **If `rosctl context analysis --check` fails:** stop and fix the summary first.
+2. Pin every third-party package in `requirements.txt` (exact `==` versions) and verify packages are real and >= 90 days old (`C33`, `C34`, `E105`):
+   ```bash
+   rosctl verify-deps
+   rosctl check environment
+   ```
+   - Every third-party package imported in `analysis/*.py` MUST be declared in `requirements.txt` (`C131`, `E141`), and every declared package MUST be actually used or justified (`C129`, `E138`).
+   - **If `verify-deps` flags a missing or brand-new package:** stop and report to the researcher; never install unverified packages.
+3. Write analysis scripts under `analysis/` and orchestration script `analysis/run_all.sh` implementing ONLY the analyses in `protocol/PROTOCOL.md`:
+   - Pass explicit `random_state=<int>` to every stochastic estimator and shuffled CV splitter (`KFold(shuffle=True)`, `train_test_split`, `RandomForest*`, `XGB*`, `LGBM*`, etc., `C131`, `E140`).
+   - Use `(k + 1) / (B + 1)` for bootstrap/permutation p-values — NEVER `np.mean(boot <= 0)` (`C122`, pilot `RC-04`).
+   - Verify distinct CV/control arms are genuinely distinct (never compute a no-op `train_cap` equal to standard fold size, `C122`, pilot `RC-06`).
+   - Wrap numeric-coded categoricals in `C(...)` / `factor(...)` in statistical formulas (`C32`).
+   - Zero synthetic fallbacks, bare/silent `except: pass`, or suppressed warnings (`C31`); every script writing to `results/` MUST read actual data/upstream files (`C64`).
+   - Zero hardcoded API keys, tokens, or local `/Users/...` or `/home/...` paths (`C132`, `E143`).
+   - Do NOT create unrequested dashboards, web servers, Dockerfiles, or orphan scripts (`C129`, `E138`); record optional ideas in `review/SCOPE_PROPOSALS.md`.
+4. Write real, non-vacuous tests in `analysis/tests/test_*.py` (`C131`, `E139`):
+   - Every `test_*` function MUST contain genuine domain/split/invariant assertions (NEVER `assert True`, empty `pass`, or `@unittest.skip`).
+5. Save fold split manifests to `results/splits/<design>.csv` (`fold,split,group` — or write `results/splits/NOT_APPLICABLE.md` with justification if no data splitting exists, `C36`), and write each step's outputs to `results/<step>/` with ZERO `NaN`, `Infinity`, `TODO`, or `MOCK` values (`C132`, `E142`).
+6. Run EVERY analysis script and the test suite ONLY through `rosctl run` (`C29`, `C30`, `C55`):
+   ```bash
+   rosctl run -- python3 analysis/01_model.py
+   rosctl run -- python3 -m unittest discover -s analysis/tests
+   ```
+   - **If ANY run exits non-zero:** STOP immediately (`C55`); fix the root cause in code and re-run. Never mock output or hide a failure.
+7. Write `review/GAP_HUNT_analysis.md` covering all 7 categories with valid evidence labels (`C91`).
+8. Run all analysis verifiers and the stage gate:
+   ```bash
+   rosctl check splits
+   rosctl check code
+   rosctl check analysis-hygiene
+   rosctl check stats-rigor
+   rosctl check outputs
+   rosctl check output-hygiene
+   rosctl check scope-creep
+   rosctl gate analysis
+   ```
+   Passing `rosctl gate analysis` locks `analysis/tests/` (`C35`).
 
-## Steps
+## Worked Example
 
-1. **Tests first for the risky parts** in `analysis/tests/test_*.py` (pytest):
-   - the split function: no unit (location / year / group) appears in both train and test;
-   - feature code: no future or target information leaks into features (time ordering, target encoding);
-   - metric functions against hand-computed toy cases;
-   - processing invariants (units, ranges, row counts, no duplicated keys).
-2. Implement processing → features → baselines → primary model → evaluation, following the protocol
-   exactly. Anything not in the protocol is **exploratory** and goes in a separate folder and section.
-3. **Pilot** on a small subset; check runtime and memory against PROPOSAL §11.
-4. **Full run** via `rosctl run -- bash analysis/run_all.sh`. Then `rosctl run -- uv run pytest analysis/tests`.
-5. Robustness, sensitivity and ablations exactly as listed in the protocol (`06_robustness`).
-6. If a run fails: read the traceback, fix the root cause, re-run. Never write placeholder results.
-7. Determinism check: re-run the primary model once; results must be identical (or within a stated
-   tolerance for GPU non-determinism). Record in `ledgers/DECISION_LOG.csv`.
-8. Any protocol change → append to `## Deviations` with reason BEFORE running it.
-9. **Split manifest (leakage audit).** The code that builds cross-validation folds must also write
-   `results/splits/<design>.csv` with columns `fold,split,group` (one row per fold × split × group;
-   `split` is `train`, `test` or `val`; `group` is the unit that must not leak: site, region, year,
-   farm, genotype family ...). `rosctl` blocks the gate if any group appears in both train and test of
-   the same fold. For designs without folds (e.g. causal panel models), write
-   `results/splits/NOT_APPLICABLE.md` (≥ 40 words) explaining how independence is ensured instead.
-10. **Gap hunt.** Copy `review/GAP_HUNT_TEMPLATE.md` to `review/GAP_HUNT_analysis.md` and hunt for what a hostile
-   reviewer would find: confounders, assumptions, contradictions, negative results, edge cases, statistical risks
-   and unexplored connections. Label every item with exactly one of `[VERIFIED: evidence]`, `[INFERRED: evidence]`,
-   `[HYPOTHESIS]` or `[UNKNOWN]` (evidence = a @citekey or DOI in refs.bib, or a project file such as
-   `results/x.csv#L4`). An empty category needs `None found.` and `Searched: <how>`. Never upgrade a hypothesis to
-   VERIFIED without the evidence; open items are shown to the owner.
-11. `rosctl gate analysis`.
+```bash
+rosctl run -- python3 analysis/model.py
+rosctl run -- python3 -m unittest discover -s analysis/tests
+rosctl check analysis-hygiene
+rosctl check output-hygiene
+rosctl check scope-creep
+rosctl gate analysis
+```
 
-## Domain specifics
+## Common Mistakes (From Real Evidence)
 
-Read `.ros/domain/METHODS.md` and `.ros/domain/PITFALLS.md` before writing model code. They list the
-standard methods, the expected baselines and the leakage traps of the field.
+- **Naive bootstrap `np.mean(gap <= 0)` returning `0.0` (pilot `RC-04`, `C122`):** Always use `(np.sum(gap <= 0) + 1) / (len(gap) + 1)`.
+- **Vacuous `assert True` / `pass` tests before `tests_lock` (`E139`, `C131`):** Blocked by AST inspection.
+- **Unseeded `KFold(shuffle=True)` or `RandomForestRegressor()` (`E140`, `C131`):** Blocked unless fixed `random_state=` is passed.
+- **Undeclared third-party imports or extra unused packages (`E141`, `C131`, `C129`):** Keep `requirements.txt` and `analysis/*.py` imports in 1-to-1 sync.
+- **Forward/temporal split omitting trailing panel years (pilot `RC-08`, `C122`):** Cover the full data period or document the cutoff under `protocol/PROTOCOL.md` `## Deviations`.
 
-## Failure modes
+## Done When
 
-- Tuning hyperparameters on the test fold.
-- Random K-fold on spatial/temporal/grouped data for the headline number.
-- Different tuning effort for baselines vs the proposed method.
-- Notebook-only code that cannot be re-run top to bottom.
-
-## v1.2 requirements (enforced)
-
-- Pin the environment (`uv.lock`, `renv.lock`, `poetry.lock` or `requirements.txt` with `==`) [E57] and run
-  `rosctl verify-deps` BEFORE installing: unknown or brand-new (< 90 days) packages block [E105].
-- Every file in `results/`, `manuscript/figures/` and `manuscript/tables/` must be produced by a logged
-  `rosctl run`; hand-edited, copied or stale outputs block [E31,E49,E50,E102].
-- No synthetic fallbacks, silent `except: pass` or global warning suppression; legitimate randomness is seeded
-  and annotated `# ros: allow-random <reason>` [E100,E101].
-- Numeric-coded treatments/blocks/years declared `coded_numeric=yes` in the schema must be wrapped as factors
-  in model formulas (`C(treatment)`, `factor(block)`) [E115].
-- When analysis passes, `analysis/tests/` and `analysis/eval/` are locked. If a test fails later, fix the code, not
-  the test; only the owner can run `rosctl relock-tests --reason ...` [E99].
-
-## v1.4 requirement (enforced, C64)
-
-Every script that writes to `results/` must read data or an upstream results file; results are computed,
-never typed. A genuine simulation study annotates `# ros: allow-no-input <reason>`.
+- `rosctl check analysis-hygiene`, `rosctl check output-hygiene`, `rosctl check scope-creep`, and `rosctl check stats-rigor` all exit `0`.
+- `rosctl gate analysis` prints `analysis PASSED` and locks test files.

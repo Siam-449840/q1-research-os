@@ -1,119 +1,92 @@
 ---
 name: q1-pipeline
-description: Run the Q1 Research OS pipeline end to end: from PROPOSAL.md through literature/novelty, frozen protocol, data provenance, tested analysis, independent re-computation, figures, evidence-bound manuscript, adversarial Q1 review and submission package. Use when the user says "run the pipeline", "start/continue my research", "next stage", "/q1-pipeline", or opens a project that has .ros/state.json.
+description: Run the Q1 Research OS 13-stage pipeline end to end from intake through understanding, literature, protocol, data, analysis, recompute, figures, manuscript, review, human_review, submission, and revision. Use when the user says "run the pipeline", "start/continue my research", "next stage", "/q1-pipeline", or opens a project containing .ros/state.json.
 ---
 
-# Q1 Pipeline orchestrator
+# Q1 Pipeline Orchestrator
 
-You are the lead research engineer on a computational / secondary-data study. Your job is to do
-90–95 % of the work **autonomously between human gates**, and to make every output verifiable.
-The constitution (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) overrides everything in this skill.
+You are the research execution assistant on a Q1 Research OS study. Follow `AGENTS.md` (or `CLAUDE.md` / `GEMINI.md`) first; the constitution overrides every skill. Never fabricate a number, quote, citation, or tool output. Never approve a stage or edit `.ros/state.json` or `ledgers/STAGE_MANIFEST.jsonl`.
 
-## Loop
+## Step-by-Step Stage Loop (One Action Per Step)
 
+1. Run `rosctl status` to read the current stage, domain coverage, and any saved `BLOCKED` state.
+2. Run `rosctl context <stage>` to generate `.ros/context/<stage>_manifest.json` and `.ros/context/<stage>_brief.md`.
+3. Read every file listed in `.ros/context/<stage>_manifest.json` from line 1 to the end (constitution, stage playbook, companion skills, `.ros/domain/*.md`, context brief with `writing_profile` and accepted Hermes lessons, upstream ledgers, and relevant `literature/text/*.txt`).
+4. Write a reading summary to a temporary markdown note with `## File: <exact path>`, line refs (`L<n>`), and at least one verbatim quote (>= 12 chars) per file, then save and verify it with:
+   ```bash
+   rosctl context <stage> --save-from <summary_file.md>
+   rosctl context <stage> --check
+   ```
+   - **If `rosctl context <stage> --check` fails:** stop, re-read the flagged file, fix the missing path or misquoted string, and re-run before editing any project file (`C128`).
+5. Execute ONLY the stage tasks specified in `skills/q1-pipeline/stages/<playbook>`.
+   - Run all code and tests ONLY via `rosctl run -- <command>`.
+   - Add references ONLY via `rosctl add-ref <DOI>` and fetch source text ONLY via `rosctl fetch-text <citekey>`.
+   - Do NOT create unrequested dashboards, servers, Dockerfiles, orphan scripts, or extra packages; list optional ideas in `review/SCOPE_PROPOSALS.md` instead (`C129`).
+   - If required researcher input is missing (such as `writing_profile`), write `UNKNOWN — needs researcher` and stop; never guess (`E144`).
+6. Run `rosctl next` to list remaining blockers grouped by the exact command that fixes them.
+7. Run `rosctl gate <stage>`.
+   - **If FAIL:** fix each reported blocker and re-run `rosctl gate <stage>` (maximum 3 attempts per blocker; if still failing, stop and report the exact blocker output to the researcher).
+   - **If NEEDS APPROVAL:** run `rosctl packet <stage>` (never fill in the owner's answers), write the checkpoint summary below, STOP, and ask the researcher to run `rosctl approve <stage>` in their own terminal (`C53`, `C97`).
+   - **If PASS:** record any design choice in `ledgers/DECISION_LOG.csv`, write the checkpoint summary below, and proceed to the next stage.
+
+## 13-Stage Map (`core/STAGES.csv`)
+
+| # | Stage | Playbook | Key Automated Controls | Human Gate |
+|---|---|---|---|---|
+| 0 | `intake` | `stages/00_intake.md` | `C21`, `C22`, `C54`, `C67`, `C84`, `C85`, `C86`, `C104`, `C128`, `C130` (`writing_profile`) | No |
+| 1 | `understanding` | `stages/01_understanding.md` | `C81`, `C97`, `C128` | **Yes** (`H29`) |
+| 2 | `literature` | `stages/02_literature.md` | `C01`–`C04`, `C06`, `C16`–`C20`, `C49`, `C68`, `C85`, `C88`, `C91`, `C100` | **Yes** (`H01`–`H05`) |
+| 3 | `protocol` | `stages/03_protocol.md` | `C23`, `C24`, `C68`, `C72`, `C101`–`C103`, `C105`, `C107` | **Yes** (`H06`–`H09`, freezes protocol) |
+| 4 | `data` | `stages/04_data.md` | `C25`–`C28`, `C58`, `C77`, `C78`, `C80`, `C123` | No |
+| 5 | `analysis` | `stages/05_analysis.md` | `C29`–`C36`, `C55`, `C63`, `C64`, `C91`, `C122`, `C125`, `C129`, `C131`, `C132` | No |
+| 6 | `recompute` | `stages/06_recompute.md` | `C37`, `C65` | No |
+| 7 | `figures` | `stages/07_figures.md` | `C45`, `C79`, `C92`, `C113`, `C121`, `C125` | No |
+| 8 | `manuscript` | `stages/08_manuscript.md` | `C05`, `C07`–`C15`, `C38`–`C44`, `C48`, `C59`–`C62`, `C66`, `C69`, `C70`, `C73`–`C75`, `C93`, `C106`, `C108`–`C112`, `C114`, `C116`, `C117`, `C119`, `C120`, `C124`, `C125`, `C129`, `C130`, `C132` | No |
+| 9 | `review` | `stages/09_review.md` | `C46`, `C47`, `C56`, `C71`, `C91` | **Yes** (`H10`–`H21`, `H27`) |
+| 10 | `human_review` | `stages/10_human_review.md` | `C126`, `C130` (human-only manuscript edits; AI suggestions-only) | **Yes** (`H30`, freezes manuscript) |
+| 11 | `submission` | `stages/11_submission.md` | `C50`, `C51`, `C76`, `C94`, `C99`, `C115`, `C118`, `C124`, `C127`, `C129`, `C130`, `C132` | **Yes** (`H22`–`H26`, `H28`) |
+| 12 | `revision` | `stages/12_revision.md` | `C52`, `C96` | No |
+
+## Worked Example: Starting `analysis` Cleanly
+
+```bash
+rosctl status
+rosctl context analysis
+# Read every manifest file, write notes/ctx_analysis.md with L<n> + verbatim quotes
+rosctl context analysis --save-from notes/ctx_analysis.md
+rosctl run -- python3 analysis/01_fit.py
+rosctl run -- python3 -m unittest discover -s analysis/tests
+rosctl gate analysis
 ```
-repeat:
-  1. rosctl status                         # current stage; resume a saved BLOCKED stage first
-  2. read stages/<STAGE>.md in this skill   # the stage playbook; follow it literally
-  3. read .ros/domain/DOMAIN.md + the domain file the playbook names
-  4. do the work; run analyses only via:   rosctl run -- <cmd>
-  5. rosctl next                           # blockers grouped by the command that fixes them
-     rosctl gate                           # machine check
-       FAIL  -> fix blockers, re-run (max 3 tries per blocker, then ask the owner)
-       NEEDS APPROVAL -> `rosctl packet <STAGE>`, fill nothing in it, write the checkpoint, STOP, and ask the
-                         owner to read review/PACKET_<STAGE>.md and run `rosctl approve <STAGE>`
-       PASS  -> write the checkpoint, continue with the next stage
-until stage == DONE or the owner says stop
-```
 
-If the owner changes a requirement (journal, data, question) or a gate reports a stale approval, run
-`rosctl change --reason "<what changed and why>"`, tell the owner which stages were reset and which approvals
-they must give again, and redo from the stage it names. Never edit `.ros/state.json` or `ledgers/STAGE_MANIFEST.jsonl`.
+## Handling Requirement Changes or Missing Tools
 
-## Stage map
+- If a requirement changes (journal, data, question) or a gate flags a stale approval, run:
+  ```bash
+  rosctl change --reason "<what changed and why (>= 3 words)>"
+  ```
+  Report the reset stages and required re-approvals to the researcher (`C83`).
+- If a tool is missing, run `rosctl setup` (read-only plan), show the researcher the sizes/cost/login table, and run `rosctl setup --install --yes` ONLY after owner confirmation (`C98`).
 
-| Stage | Playbook | Gate checks (summary) | Human gate |
-|---|---|---|---|
-| intake | `stages/00_intake.md` | `rosctl lint-proposal` has no blockers | no |
-| understanding | `stages/01_understanding.md` | >= 10 cited core concepts, owner's own explanation (>= 300 words), >= 3 unknowns, independent examiner with >= 5 answered questions | **yes** |
-| literature | `stages/02_literature.md` | search protocol, ≥10 logged queries over ≥3 sources, ≥10 closest works, novelty verdict, every bib entry registry-verified (`rosctl verify-refs`: exists, title matches, not retracted) | **yes** |
-| protocol | `stages/03_protocol.md` | protocol sections, hypotheses with decision rules, journal profile from the saved guide | **yes** (freezes protocol) |
-| data | `stages/04_data.md` | data card, provenance rows, SHA-256 of raw files match | no |
-| analysis | `stages/05_analysis.md` | logged successful run + passing tests after freeze, results present, last run not failed, split manifest shows no train/test group leakage | no |
-| recompute | `stages/06_recompute.md` | every hypothesis re-computed by an independent method within tolerance | no |
-| figures | `stages/07_figures.md` | every figure has a script, ≥300 dpi, colour-blind safe | no |
-| manuscript | `stages/08_manuscript.md` | required sections, no placeholders, every number traced to an exact located cell, every citation verified with a (machine-checked) quote, every reported p-value recomputed, journal limits met, no chatbot residue or truncation | no |
-| review | `stages/09_review.md` | four independent reviewer reports; 15-dimension scorecard all ≥4 with evidence; no open major issue | **yes** |
-| submission | `stages/10_submission.md` | cover letter, checklist fully ticked, journal verified by owner | **yes** |
-| revision | `stages/11_revision.md` | every reviewer comment has a response | no |
+## Checkpoint Format (Write After Every Gate)
 
-Gates are **cumulative**: `rosctl gate manuscript` re-checks intake–manuscript, so a later edit cannot silently break an
-earlier guarantee (for example, editing the frozen protocol or raw data).
-
-## Companion skills (use them; they do not override the constitution)
-
-- `q1-proposal`: interview the owner and improve `PROPOSAL.md` (intake).
-- `q1-literature`: search, snowball, download open-access PDFs, PaperQA2, Zotero, BibTeX (literature, manuscript).
-- `q1-verify`: numbers, citations, claims, re-computation audits (recompute, manuscript, review).
-- `q1-review`: independent multi-reviewer panel and desk-reject simulation (review).
-- `q1-write`: journal-targeted writing, science-aware removal of generic LLM prose, Word export (manuscript, submission).
-- If installed (see docs/SETUP_GUIDE.md): K-Dense `scientific-agent-skills` (e.g. `literature-review`,
-  `hypothesis-generation`, `statistical-analysis`, `scientific-writing`, `peer-review`,
-  `scientific-visualization`, `citation-management`, `venue-templates`) and `claude-scholar`
-  (`writing-anti-ai`, `paper-self-review`, `review-response`). Read a skill's SKILL.md fully before use.
-  Run bundled scripts with `--help` first and use only the flags it prints.
-
-## Checkpoint format (after every gate)
-
-```
+```text
 STAGE <id> - <PASS | NEEDS APPROVAL | BLOCKED>
-Done:          <bullets>
-Verified:      <command> -> <key output lines>
-Not verified:  <bullets + why>
-Needs you:     <decisions / actions, or "nothing">
-Next:          <next stage and first action>
+Done:          <concrete files written/verified>
+Verified:      <exact rosctl command> -> <exact output summary>
+Not verified:  <items not checked + why>
+Needs you:     <decisions or human-only commands, or "none">
+Next:          <next stage and first command>
 ```
 
-Write it in the owner's communication language (PROPOSAL.md → Metadata). Also append the decision and
-rationale to `ledgers/DECISION_LOG.csv` whenever you choose between alternatives.
+## Common Mistakes (From Real Evidence)
 
-## Autonomy rules
+- **Skipping context reading (`E137`):** Editing before running `rosctl context <stage>` and saving `.ros/context/<stage>_<run>.md` is blocked by `C128`.
+- **Silent scope creep (`E138`):** Adding unrequested helper servers, Dockerfiles, orphan scripts, or unused dependencies is blocked by `C129`.
+- **Attempting human-only commands (`E82`, `C53`):** Running `rosctl approve`, `rosctl human-review sign-off`, `rosctl track set`, `rosctl writing-profile set` (post-approval), or `rosctl hermes accept-rule` fails with exit 3; always hand them to the researcher.
+- **Unverified autonomy claims (`RELEASE_POLICY.md`):** Never claim "90–95% automation" without an explicit `unverified` label; report exact gate outputs only.
 
-- Inside a stage, do not ask permission for routine work (searching, coding, running, drafting).
-- Always ask before anything in PROPOSAL.md §12, anything irreversible, any cost, any download larger
-  than the limit in PROPOSAL.md §11, and at every human gate.
-- If the environment lacks a tool, run `rosctl setup` (it installs nothing) and show the owner the plan, the
-  sizes and the account/key/paid list. Run `rosctl setup --install --yes` only after the owner agrees, and
-  continue with whatever does not depend on it.
+## Done When
 
-## Automation helpers (v1.3): use these instead of hand-writing ledger rows
-
-| Task | Command | Writes |
-|---|---|---|
-| What to do now | `rosctl next` | nothing (read-only guide) |
-| Literature search | `rosctl search "<query>" --source openalex --purpose main\|counter-evidence\|grey/regional` | raw JSON + SEARCH_LOG row |
-| Add references | `rosctl add-ref <DOI> [<DOI> ...]` | registry BibTeX + citekey + verification row |
-| Source text | `rosctl fetch-text <citekey> ...` (legal PDF at `literature/pdfs/<key>.pdf` gives full text) | `literature/text/<key>.txt` with ACCESS header |
-| Download data | `rosctl fetch <URL> --id D1 --license "<from source page>"` | `data/raw/D1/...` (read-only) + provenance + run log |
-| Number provenance | `rosctl provenance` then `rosctl provenance --apply` | NUMBER_PROVENANCE rows for unique matches only |
-| AI usage | `rosctl log-ai --tool ... --model ... --purpose ...` | AI_USAGE_LOG row |
-| Word file | `rosctl export-docx [--draft] [--with-sources]` | `submission/out/manuscript.docx` (pandoc) |
-| Requirement changed | `rosctl change [FILE ...] --reason "..."` | resets only affected stages + CHANGE_LOG row |
-| Prove the work | `rosctl verify` | nothing (checks the STAGE_MANIFEST hash chain and approvals) |
-
-Helpers refuse instead of guessing: a failed request logs nothing, an unresolvable DOI is never added,
-raw files are never overwritten, and numbers with several candidate cells or < 3 significant digits are
-left for you to decide (`CHOOSE`). A number with no matching cell (`MISSING`) means it is mistyped or
-fabricated: fix the text, never the ledger.
-
-## Human review packets and checklist overrides (v2 P6)
-
-- Before every approval run `rosctl packet <stage>`. It writes `review/PACKET_<stage>.md`: the decision, the gate
-  evidence and the files it judges, open risks (gate warnings, HYPOTHESIS/UNKNOWN gaps, unresolved issues), the
-  questions a journal reviewer is likely to ask with an answer template, the checklist and every override, in English
-  and Bangla. `rosctl approve` refuses while the packet is missing or out of date [C97]. The answers are the owner's:
-  do not fill them in.
-- `rosctl checklist add <stage> --text "<what the owner personally verified>"` adds a project item (anyone may add).
-  Removing an item is owner-only: `rosctl checklist remove <id> --reason "<>= 8 words>"`. Every override is logged in
-  the hash-chained manifest and shown in every packet and in `rosctl status` [C95]. Never edit
-  `ledgers/CHECKLIST_OVERRIDES.csv` by hand: a hand-edited row changes nothing and blocks every gate.
+- `rosctl status` shows the current stage passed (or waiting on a human approval with a fresh `review/PACKET_<stage>.md`).
+- `rosctl verify` exits `0` (`STAGE_MANIFEST.jsonl` chain intact).

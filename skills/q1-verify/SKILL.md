@@ -1,68 +1,97 @@
 ---
 name: q1-verify
-description: Verification toolkit for Q1 Research OS - number provenance, citation/claim support, independent re-computation audits, reference existence checks and reproducibility re-runs. Use in recompute, manuscript and review, whenever a number or citation is added to the manuscript, or when the user asks "check everything" / "is this traceable?".
+description: Run all machine-checked scientific verification audits for Q1 Research OS (references, numbers, citations, stats rigor, cleaning truth, analysis/output hygiene, academic language, captions, ledger integrity, independent recomputation, and LaTeX compliance). Use in data, analysis, recompute, figures, manuscript, review, and submission stages.
 ---
 
-# Verification toolkit
+# Scientific Verification Toolkit (`data` -> `submission`)
 
-Verification is done by **scripts and second sources**, never by re-reading and agreeing with yourself.
+Verification is performed ONLY by deterministic scripts, independent second implementations, and registry checks — never by re-reading your own prose and declaring it correct (`E76`, `E89`).
 
-## 1. Built-in checks (rosctl)
+## Step-by-Step Verification Runbook (One Action Per Step)
 
-```bash
-rosctl verify-refs        # NETWORK: resolve every DOI at doi.org, title match, OpenAlex retraction -> ledger
-rosctl check refs         # offline: every bib entry verified (not_found / title_mismatch / retracted block)
-rosctl check numbers      # every manuscript number ↔ NUMBER_PROVENANCE.csv ↔ exact located cell
-rosctl check citations    # every [@key] verified + CLAIM_SUPPORT row; quotes checked against literature/text/
-rosctl check stats        # recompute p from t/F/chi2/r/z + df; flags inconsistencies and decision errors
-rosctl check splits       # results/splits/*.csv: no group in train and test of the same fold
-rosctl check recompute    # RECOMPUTATION_AUDIT within tolerance; every hypothesis covered; methods differ
-rosctl check manuscript   # required sections, no placeholders, abstract length
-rosctl check review       # scorecard complete, all >= 4, four independent reviewer reports, no open major
-```
+1. Run `rosctl context <stage>`, read the manifest files, save `.ros/context/<stage>_<run>.md`, and confirm `rosctl context <stage> --check` passes (`C128`).
+2. Run the stage-relevant verifiers individually to isolate defects cleanly:
+   ```bash
+   # Literature & references
+   rosctl verify-refs                    # NETWORK: resolves DOIs/URLs -> REFERENCE_VERIFICATION.csv
+   rosctl check refs                     # C01-C04, C06
+   rosctl check citations                # C05, C07, C08, C62, C69
 
-How `check numbers` decides: it extracts decimals, percentages and integers > 10 (except years and
-anything inside `code spans`, `[@...]`, `[Source: ...]`, URLs, or figure/table/section labels) and
-requires a matching `value` in `ledgers/NUMBER_PROVENANCE.csv`. Each row's `locator` must resolve to
-exactly one place (`keycol=keyval:column` or `column` in CSV, `$.path.0` in JSON, `line:N` in text),
-and the manuscript value must be a correct rounding of that exact cell (fraction ↔ percent allowed).
+   # Data & analysis integrity
+   rosctl check schema                   # C27
+   rosctl check cleaning                 # C58
+   rosctl check cleaning-truth           # C123 (dict collisions + exact row counts)
+   rosctl check code                     # C31, C32, C64
+   rosctl check analysis-hygiene         # C131 (vacuous tests, unseeded ML, undeclared imports)
+   rosctl check splits                   # C36
+   rosctl check environment              # C33, C34
+   rosctl check outputs                  # C30, C63, C65
+   rosctl check output-hygiene           # C132 (NaN/mock outputs, secrets/home paths, UNKNOWN markers)
+   rosctl check scope-creep              # C129 (unrequested boilerplate, orphan scripts, unused deps)
+   rosctl check stats-rigor              # C122 (bootstrap (k+1)/(B+1), Holm, CV, outliers, CIs)
+   rosctl check recompute                # C37
 
-## 2. Re-computation comparison script (template)
+   # Figures, manuscript & submission
+   rosctl check figure-text              # C113
+   rosctl check captions                 # C120
+   rosctl check figure-consistency       # C121
+   rosctl check numbers                  # C39, C60, C61
+   rosctl check metric-split             # C40
+   rosctl check execution                # C59
+   rosctl check stats                    # C38
+   rosctl check language                 # C09-C15
+   rosctl check academic-language        # C130 (writing_profile + EN/BN academic rules)
+   rosctl check style                    # C74, C75
+   rosctl check readability              # C109, C112, C114, C119
+   rosctl check ledger-integrity         # C124 (unique IDs, exact CLAIM_SUPPORT line match)
+   rosctl check ref-completeness         # C124 (rendered References, uncited bib, dangling [Source:])
+   rosctl check journal                  # C72, C73, C105
+   rosctl check ai-log                   # C43
+   rosctl check hermes-rules             # C125
+   rosctl check human-review-lock        # C126
+   rosctl check latex-submission         # C127
+   rosctl check permissions              # C54
+   ```
+   - **If ANY check fails:** stop, inspect the exact `file:line` blocker, fix the root cause in code/data/manuscript (NEVER weaken a test or hand-edit a ledger to silence a check), and re-run.
+3. For independent recomputation (`recompute` stage, `C37`, `C65`), run a separate script under `analysis/recompute/` via `rosctl run -- python3 analysis/recompute/compare.py` that overwrites `ledgers/RECOMPUTATION_AUDIT.csv` with exact columns:
+   `stat_id,hypothesis_id,description,primary_value,primary_method,independent_value,independent_method,abs_tolerance,rel_tolerance,status`
+   - **If `status` is `MISMATCH`:** stop immediately and debug the mathematical discrepancy; never widen tolerance to hide a bug.
+4. Run `rosctl verify` to confirm `ledgers/STAGE_MANIFEST.jsonl` has an unbroken hash chain (`C82`).
+5. Optional external citation audit (when installed; run `--help` first):
+   ```bash
+   bibvet refs/refs.bib
+   academic-refchecker --paper manuscript/manuscript.md
+   ```
+   Save outputs to `review/refcheck_report.txt`.
 
-Write `analysis/recompute/compare.py` that loads both values and appends rows to
-`ledgers/RECOMPUTATION_AUDIT.csv`; never type the values by hand:
+## Worked Example: Independent Recomputation Writer
 
 ```python
-import csv, json, math
+import csv, math
 from pathlib import Path
 
-def record(stat_id, hyp, desc, primary, p_method, independent, i_method, atol=1e-6, rtol=1e-3):
-    ok = math.isclose(primary, independent, rel_tol=rtol, abs_tol=atol)
-    with Path("ledgers/RECOMPUTATION_AUDIT.csv").open("a", newline="") as fh:
-        csv.writer(fh).writerow([stat_id, hyp, desc, primary, p_method, independent, i_method,
-                                 atol, rtol, "match" if ok else "MISMATCH"])
-    return ok
+HEADER = ["stat_id", "hypothesis_id", "description", "primary_value", "primary_method",
+          "independent_value", "independent_method", "abs_tolerance", "rel_tolerance", "status"]
+
+def make_row(stat_id, hyp, desc, p_val, p_meth, i_val, i_meth, atol=1e-6, rtol=1e-3):
+    ok = math.isclose(p_val, i_val, rel_tol=rtol, abs_tol=atol)
+    return [stat_id, hyp, desc, p_val, p_meth, i_val, i_meth, atol, rtol, "match" if ok else "MISMATCH"]
+
+with Path("ledgers/RECOMPUTATION_AUDIT.csv").open("w", newline="", encoding="utf-8") as fh:
+    w = csv.writer(fh, lineterminator="\n")
+    w.writerow(HEADER)
+    w.writerow(make_row("s1", "H1", "LZO RMSE", 0.412, "sklearn OLS", 0.412, "numpy lstsq"))
 ```
 
-## 3. Claim–evidence audit
+## Common Mistakes (From Real Evidence)
 
-For every sentence with a citation, confirm: (a) the cited work says it (quote + location recorded),
-(b) the strength matches ("shows" vs "suggests"), (c) the scope matches (crop, region, period),
-(d) the citation is not a secondary citation of someone else's finding (cite the original).
-Optional: K-Dense `scientific-writing/scripts/audit_claims.py` and
-`peer-review/scripts/validate_claim_evidence.py` (run with `--help` first).
+- **Typing `RECOMPUTATION_AUDIT.csv` by hand (`C65`):** Blocked because `OUTPUT_MANIFEST.jsonl` requires a logged `rosctl run` script to write it.
+- **Writing `assert True` or empty `pass` tests (`E139`, `C131`):** Blocked by AST test-quality inspection before `tests_lock`.
+- **Leaving `NaN` or `TODO` inside `results/*.json` or `manuscript/tables/*.csv` (`E142`, `C132`):** Blocked by `check_output_hygiene`.
+- **Duplicate `number_id` or off-by-one `CLAIM_SUPPORT.csv` lines (pilot `RC-10`, `C124`):** Blocked by `check_ledger_integrity`.
 
-## 4. Reference existence audit
+## Done When
 
-```bash
-bibvet refs/refs.bib
-academic-refchecker --paper manuscript/manuscript.md
-```
-
-Save outputs to `review/refcheck_<date>.txt`. Any unresolved reference is a blocker for review.
-
-## 5. Reproducibility re-run (review auditor)
-
-From a clean clone: create the environment from the lock file, run `analysis/run_all.sh`, then
-diff `results/` against the committed versions (byte-identical or within stated tolerances). Report
-any difference as a major issue.
+- Every applicable `rosctl check <name>` exits `0`.
+- `rosctl verify` exits `0` with `chain intact`.
+- `rosctl gate <stage>` passes with `0 blockers`.

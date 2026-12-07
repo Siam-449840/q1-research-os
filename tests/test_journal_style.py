@@ -67,7 +67,7 @@ CLEAN_SCIENCE = (
 class TestJournalProfile(ProjectCase):
     def setUp(self):
         super().setUp()
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.write("submission/JOURNAL_PROFILE.md", PROFILE)
         self.write("submission/GUIDE_FOR_AUTHORS.txt", GUIDE + REQ_GUIDE)
         self.write("submission/REQUIREMENTS.csv", REQ_CSV)
@@ -102,7 +102,7 @@ class TestJournalProfile(ProjectCase):
         self.assertIn("submission/JOURNAL_PROFILE.md missing", " ".join(rosctl.stage_protocol(self.proj, {}).blockers))
 
     def test_primary_journal_with_guide_url_is_required(self):
-        text = EXAMPLE.read_text()
+        text = EXAMPLE.read_text(encoding="utf-8")
         start = text.index("- **Primary target journal:**")
         stripped = text[:start] + text[text.index("\n", start) + 1:]
         p = self.write("PROPOSAL_NOJOURNAL.md", stripped)

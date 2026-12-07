@@ -36,13 +36,19 @@ from rosstages import _check_search_log  # noqa: E402,F401  (used by tests throu
 from rospacket import *  # noqa: E402,F401,F403
 import rossetup  # noqa: E402
 import rosapps  # noqa: E402
+import roshermes  # noqa: E402
+import roshuman  # noqa: E402
+import roslatex  # noqa: E402
+import roscontext  # noqa: E402
+import rosscope  # noqa: E402
+import roslang  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
 
 # --------------------------------------------------------------------------- commands
 SUBMIT_YOURSELF = ("Package ready. You submit it yourself, in your own browser. The agent will not submit. "
-                   "Stage 11 (revision) starts only when a decision letter arrives (owner decision 2026-12-05).")
+                   "Stage 12 (revision) starts only when a decision letter arrives (owner decision 2026-12-05).")
 
 
 def find_root(start: Path) -> Path:
@@ -89,9 +95,10 @@ def copy_extra_skills(source: str, dest: Path) -> None:
 
 def cmd_init(args: argparse.Namespace) -> int:
     target = Path(args.dir).resolve()
-    domain_src = FRAMEWORK_ROOT / "domains" / args.domain
+    valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", args.domain)) and ".." not in args.domain
+    domain_src = (FRAMEWORK_ROOT / "domains" / args.domain) if valid_dom else Path("/nonexistent")
     registry = load_disciplines(FRAMEWORK_ROOT)
-    if not domain_src.is_dir() and args.domain not in registry:
+    if not valid_dom or (not domain_src.is_dir() and args.domain not in registry):
         print(unknown_discipline(FRAMEWORK_ROOT, args.domain))
         return 2
     if (target / STATE_FILE).exists():
@@ -237,28 +244,88 @@ PRE_REVIEW_RENAMES = {"PRE_REVIEW_S1.md": "PRE_REVIEW_literature.md", "PRE_REVIE
 
 
 def migrate_state(state: dict) -> dict:
-    """v1 (S0-S10) -> v2 (named stages). Passes and approvals keep their records under the new name; the new
-    understanding stage starts open, so every later gate waits for it."""
+    """v1 (S0-S10) or v2/v3.x (12 stages) -> v4 (13 named stages incl. human_review). Passes and approvals keep
+    their records under canonical names; any new stage starts open."""
     new = dict(state)
     for key in ("passed", "approvals"):
         new[key] = {LEGACY_STAGE_IDS.get(k, k): v for k, v in state.get(key, {}).items()}
         unknown = [k for k in new[key] if k not in STAGES]
         if unknown:
             raise SystemExit(f"error: cannot migrate unknown stage keys {unknown}; fix .ros/state.json by hand")
+    if isinstance(new.get("blocked"), dict) and new["blocked"].get("stage"):
+        old_b = str(new["blocked"]["stage"])
+        new["blocked"] = {**new["blocked"], "stage": LEGACY_STAGE_IDS.get(old_b, old_b)}
     new.update(version=STATE_VERSION, framework_version=VERSION, modes=state.get("modes") or ["quantitative"],
                migrated_from=state.get("framework_version", "1.x"), migrated_at=now_utc())
     return new
+
+
+def _upgrade_figure_manifest_caption(root: Path) -> bool:
+    """Atomically add `caption` column to ledgers/FIGURE_MANIFEST.csv and backfill from existing manuscript embeds."""
+    path = root / "ledgers/FIGURE_MANIFEST.csv"
+    if not path.is_file():
+        return False
+    rows = read_csv(path)
+    with path.open(encoding="utf-8", newline="") as fh:
+        header = [c.strip() for c in next(csv.reader(fh), []) if c.strip()]
+    if not header or "caption" in header:
+        return False
+    # Backfill captions from existing ![caption](...) embeds so existing v1-v3 projects don't break on C120
+    embed_caps: Dict[str, str] = {}
+    for mf in manuscript_files(root):
+        for m in rosjournal.CAPTIONED_IMAGE_RE.finditer(read_text(mf)):
+            embed_caps[Path(m.group(2)).name] = " ".join(m.group(1).split())
+    new_header = [*header, "caption"]
+    tmp = path.with_suffix(".mig.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=new_header, lineterminator="\n")
+            w.writeheader()
+            for r in rows:
+                row_out = {k: r.get(k, "") for k in new_header}
+                fname = Path(row_out.get("figure_file", "")).name
+                if fname and fname in embed_caps:
+                    row_out["caption"] = embed_caps[fname]
+                w.writerow(row_out)
+        os.replace(tmp, path)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+    return True
+
+
+def _upgrade_claude_settings_deny(root: Path) -> bool:
+    """Non-destructively append newly required v4 deny rules to .claude/settings.json."""
+    path = root / ".claude/settings.json"
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    deny = data.setdefault("permissions", {}).setdefault("deny", [])
+    added = [r for r in CLAUDE_REQUIRED_DENY if r not in deny]
+    if not added:
+        return False
+    deny.extend(added)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return True
 
 
 def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
     state = json.loads(path.read_text(encoding="utf-8"))
-    if state.get("version", 1) >= STATE_VERSION:
-        print("Already on the v2 stage registry; nothing to do.")
+    raw_ver = state.get("version", 1)
+    try:
+        old_ver = int(raw_ver)
+    except (TypeError, ValueError):
+        raise SystemExit(f"error: malformed state version {raw_ver!r} in {STATE_FILE}")
+    if old_ver >= STATE_VERSION:
+        print(f"Already on the latest v4 stage registry (state v{STATE_VERSION}); nothing to do.")
         return 0
     new = migrate_state(state)
-    backup = path.with_name("state.v1.json")
+    backup = path.with_name(f"state.v{old_ver}.json")
     if not backup.exists():
         backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     for old, newname in PRE_REVIEW_RENAMES.items():
@@ -266,13 +333,29 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         if src.exists() and not dst.exists():
             src.rename(dst)
             print(f"renamed review/{old} -> review/{newname}")
+    if _upgrade_figure_manifest_caption(root):
+        print("upgraded ledgers/FIGURE_MANIFEST.csv header with 'caption' column")
+    if _upgrade_claude_settings_deny(root):
+        print("upgraded .claude/settings.json with v4 human-review & Hermes deny rules")
+    if not new.get("writing_profile"):
+        parsed_wp = roslang.parse_writing_profile(read_text(root / "PROPOSAL.md"))
+        if parsed_wp:
+            new["writing_profile"] = parsed_wp
+            print("backfilled writing_profile from PROPOSAL.md")
+    for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
+        if (root / sdir).is_dir():
+            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
     shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
     save_state(root, new)
-    print(f"Migrated to v2 (backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
-    print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
-    if new.get("approvals"):
-        print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
-              "`rosctl approve` for each once.")
+    print(f"Migrated to v4 (state v{STATE_VERSION}; backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
+    if old_ver == 1:
+        print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
+        if new.get("approvals"):
+            print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
+                  "`rosctl approve` for each once.")
+    if ("submission" in new.get("passed", {}) or "submission" in new.get("approvals", {})) and "human_review" not in new.get("approvals", {}):
+        print("Note: pre-v4 'submission' state was grandfathered; run `rosctl human-review brief` before any new submission.")
+    print("New stage 'human_review' sits between 'review' and 'submission' (see the 10_human_review playbook).")
     print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
     print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
     return 0
@@ -440,6 +523,8 @@ def cmd_change(args: argparse.Namespace) -> int:
         state["passed"].pop(s)
     for s in approvals:
         state["approvals"].pop(s)  # the protocol freeze (protocol_hash) stays: core edits still go under Deviations
+    if "human_review" in passes or "human_review" in approvals:
+        state.pop("human_review_freeze", None)  # unfreeze manuscript so the researcher can revise & re-sign off
     files = sorted(changed)
     h = append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
                         approvals_reset=approvals)
@@ -552,7 +637,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         if input("    Open the source yourself. Type 'checked' if it is correct: ").strip().lower() != "checked":
             print("Not approved: spot-check failed or skipped. Fix the item and re-run.")
             return 1
-    phrase = f"I APPROVE {stage}"
+    phrase = roshuman.SIGN_OFF_PHRASE if stage == "human_review" else f"I APPROVE {stage}"
     if input(f"You are the accountable researcher. Type exactly '{phrase}': ").strip() != phrase:
         print(f"Not approved: the final confirmation must be the exact sentence '{phrase}'. Nothing was recorded.")
         return 1
@@ -574,6 +659,7 @@ def approve_proposal(args: argparse.Namespace) -> int:
         print("Cannot approve the proposal before the literature stage is approved: the suggestions rest on it.")
         return 1
     rep, pending = rosloop.proposal_findings(root, state, read_manifest(root)[0])
+    rep.extend(check_writing_profile(root, state))
     rep.print()
     if not rep.ok:
         print("Cannot approve: fix the blockers (`rosctl proposal status`).")
@@ -608,12 +694,16 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
         rosloop.acknowledge_minor(root, minor_ids, rnd)
     proposal, suggestions = rosloop.lock_shas(root)
     report = rosloop.latest_report(root)
-    report_rel = str(report.relative_to(root)) if report else ""
+    report_rel = report.relative_to(root).as_posix() if report else ""
+    wp = roslang.effective_writing_profile(root, state)
     h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
-                        round=rnd, report=report_rel, minor_acknowledged=minor_ids)
+                        round=rnd, report=report_rel, minor_acknowledged=minor_ids,
+                        **({"writing_profile": wp} if wp else {}))
     rosloop.append_round(root, rnd, "approve", note, report_rel)
     state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
                                   "suggestions_sha256": suggestions, "note": note, "manifest": h}
+    if wp:
+        state["writing_profile"] = wp
     save_state(root, state)
     return rnd
 
@@ -666,13 +756,23 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
                     checklist: Optional[List[str]] = None, spots: Optional[List[str]] = None) -> None:
     record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
               "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
+    extra_manifest: Dict[str, object] = {}
+    if stage == "human_review":
+        freeze = roshuman.freeze_manuscript(root, state)
+        state["human_review_freeze"] = freeze
+        extra_manifest["freeze_sha"] = freeze["bundle_sha256"]
+        print(f"Manuscript frozen as submission candidate (sha256 {str(freeze['bundle_sha256'])[:16]}).")
     record["manifest"] = append_manifest(root, "approve", stage, inputs=fingerprint(root, approval_window(stage)),
-                                         checklist=record["checklist"], spot_checks=record["spot_checks"])
+                                         checklist=record["checklist"], spot_checks=record["spot_checks"],
+                                         **extra_manifest)
     state.setdefault("approvals", {})[stage] = record
     if stage == "protocol":
         state["protocol_hash"] = protocol_hash(root)
         state["protocol_frozen_at"] = now_utc()
         print("Protocol frozen. Future changes go ONLY under '## Deviations'.")
+    elif stage == "review":
+        brief = roshuman.write_brief(root, state)
+        print(f"Human review brief ready: {brief.relative_to(root)} (stage `human_review` starts now; only you edit manuscript files).")
     save_state(root, state)
 
 
@@ -737,6 +837,14 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     return 0
 
 
+def _snapshot_outputs(root: Path) -> Dict[str, str]:
+    """Snapshot tracked analysis/figure outputs PLUS manuscript/*.md so C126 catches scripted prose edits."""
+    snap = tracked_outputs(root)
+    for mf in manuscript_files(root):
+        snap[mf.relative_to(root).as_posix()] = sha256_file(mf)
+    return snap
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -744,7 +852,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("usage: rosctl run -- <command> [args...]")
         return 2
     start = time.time()
-    before = tracked_outputs(root)
+    before = _snapshot_outputs(root)
     started_ns = time.time_ns()
     try:
         code = subprocess.run(cmd, cwd=root).returncode
@@ -753,6 +861,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         code = 127
     if code == 0:
         record_outputs(root, cmd, before, started_ns)
+    else:
+        # Even if a script fails, still record any manuscript/*.md mutations so C126 cannot be bypassed
+        record_outputs(root, cmd, before, started_ns, manuscript_only=True)
     log = root / "ledgers/RUN_LOG.csv"
     new = not log.exists() or log.stat().st_size == 0
     with log.open("a", newline="", encoding="utf-8") as fh:
@@ -765,12 +876,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     return code
 
 
-def record_outputs(root: Path, cmd: List[str], before: Dict[str, str], started_ns: int = 0) -> None:
+def record_outputs(root: Path, cmd: List[str], before: Dict[str, str], started_ns: int = 0,
+                   manuscript_only: bool = False) -> None:
     """Append the files this run created, changed or rewrote, with the analysis code they came from. [E31,E49,E102]"""
-    after = tracked_outputs(root)
+    after = _snapshot_outputs(root)
     # a deterministic re-run after a code edit rewrites identical bytes; it must still refresh the record
-    changed = {p: sha for p, sha in after.items()
+    changed = {p.replace("\\", "/"): sha for p, sha in after.items()
                if before.get(p) != sha or (started_ns and (root / p).stat().st_mtime_ns >= started_ns)}
+    if manuscript_only:
+        changed = {p: sha for p, sha in changed.items() if p.startswith("manuscript/") and p.lower().endswith(".md")}
     if not changed:
         return
     entry = {"at": now_utc(), "command": " ".join(cmd), "commit": git_commit(root), "outputs": changed,
@@ -811,10 +925,11 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
     if _human_guard():
         return 3
     f = (Path.cwd() / args.file).resolve()
+    rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
-    state.setdefault("injection_acks", {})[str(f.relative_to(root))] = sha256_file(f)
+    state.setdefault("injection_acks", {})[rel] = sha256_file(f)
     save_state(root, state)
-    print(f"Acknowledged {f.relative_to(root)} (re-flagged automatically if the file changes).")
+    print(f"Acknowledged {rel} (re-flagged automatically if the file changes).")
     return 0
 
 
@@ -871,7 +986,7 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
         return 2
     folder_path = (Path.cwd() / args.folder).resolve()
     try:
-        folder = folder_path.relative_to(root).as_posix()
+        folder = folder_path.relative_to(root.resolve()).as_posix()
     except ValueError:
         print(f"error: {args.folder} is outside the project")
         return 2
@@ -922,7 +1037,7 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
 
 def _git(path: Path, *cmd: str) -> subprocess.CompletedProcess:
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}  # never rewrite .git/index while checking
-    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, env=env, timeout=600)
+    return subprocess.run(["git", "-C", str(path), *cmd], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=600)
 
 
 def cmd_rehash_data(args: argparse.Namespace) -> int:
@@ -1090,7 +1205,7 @@ def cmd_add_ref(args: argparse.Namespace) -> int:
 def cmd_fetch_text(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     rc = 0
-    before, started_ns = tracked_outputs(root), time.time_ns()
+    before, started_ns = _snapshot_outputs(root), time.time_ns()
     for key in args.keys:
         try:
             level = rosauto.fetch_text(root, key, rosrefs.http_fetch, rosaccess.http_get_bytes)
@@ -1127,6 +1242,7 @@ def cmd_track(args: argparse.Namespace) -> int:
     old = rosloop.project_track(state)
     reset = sorted(set(state.get("passed", {})) | set(state.get("approvals", {})), key=STAGES.index)
     state["passed"], state["approvals"], state["track"] = {}, {}, args.track
+    state.pop("human_review_freeze", None)
     state.pop("proposal_approval", None)
     append_manifest(root, rosloop.TRACK_EVENT, "intake", track=args.track, previous=old, reason=args.reason,
                     reset=reset)
@@ -1271,7 +1387,7 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
     rows = read_csv(path)
     slots: Dict[Tuple[str, float], List[int]] = {}  # (file, numeric value) -> lines holding it, as number_matches
     for mf in manuscript_files(root):
-        rel = str(mf.relative_to(root))
+        rel = mf.relative_to(root).as_posix()
         for ln, tok in manuscript_numbers(read_text(mf)):
             if to_float(tok) is not None:
                 slots.setdefault((rel, to_float(tok)), []).append(ln)
@@ -1336,7 +1452,7 @@ def cmd_provenance(args: argparse.Namespace) -> int:
             if any(number_matches(tok, v) for v in values):
                 continue
             cands = rosauto.locator_candidates(root, tok, value_matches_cell, files)
-            loc = f"{mf.relative_to(root)}:{ln}"
+            loc = f"{mf.relative_to(root).as_posix()}:{ln}"
             script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
             if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:
                 rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER,
@@ -1393,8 +1509,13 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
     """Study flowchart (inputs -> design/controls -> analysis -> verification -> outputs) as a vector SVG, drawn
     through a logged `rosctl run` so it is a traceable output like every other figure. [C116]"""
     root = find_root(Path.cwd())
-    spec_rel = args.spec or "manuscript/flowchart.json"
-    spec_path = root / spec_rel
+    root_res = root.resolve()
+    spec_arg = args.spec or "manuscript/flowchart.json"
+    spec_path = (root_res / spec_arg).resolve()
+    if root_res not in spec_path.parents:
+        print(f"BLOCKED: {spec_arg!r} must be inside the project")
+        return 1
+    spec_rel = spec_path.relative_to(root_res).as_posix()
     if not spec_path.is_file():
         spec_path.parent.mkdir(parents=True, exist_ok=True)
         spec_path.write_text(json.dumps(rosmanu.default_flow_spec(), indent=2) + "\n", encoding="utf-8")
@@ -1402,14 +1523,41 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
               f"then run `rosctl flowchart` again")
         return 1
     try:
-        rosmanu.load_flow_spec(spec_path)
-    except (ValueError, KeyError) as exc:
+        spec = rosmanu.load_flow_spec(spec_path)
+    except (ValueError, KeyError, TypeError) as exc:
         print(f"BLOCKED: {exc}")
         return 1
-    out_rel = args.out or "manuscript/figures/Figure_1_study_flowchart.svg"
-    code = cmd_run(argparse.Namespace(command=[sys.executable, str(Path(rosmanu.__file__).resolve()), "draw", spec_rel,
-                                               out_rel], note="study flowchart [C116]"))
+    out_arg = args.out or "manuscript/figures/Figure_1_study_flowchart.svg"
+    out_path = (root_res / out_arg).resolve()
+    if root_res not in out_path.parents:
+        print(f"BLOCKED: {out_arg!r} must be inside the project")
+        return 1
+    out_rel = out_path.relative_to(root_res).as_posix()
+    if out_path.suffix.lower() != ".svg" or out_rel.startswith((".ros/", "data/raw/")):
+        print(f"BLOCKED: flowchart output {out_rel!r} must be an .svg file outside .ros/ and data/raw/")
+        return 1
+    draw_cmd = [sys.executable, str(Path(rosmanu.__file__).resolve()), "draw", spec_rel, out_rel]
+    if "width_mm" not in spec:
+        try:
+            prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
+            widths = rosjournal.parse_widths(prof.get("figure widths (mm)", "none"))
+            if widths:
+                draw_cmd.append(f"{max(widths):g}")
+        except ValueError:
+            pass
+    code = cmd_run(argparse.Namespace(command=draw_cmd, note="study flowchart [C116]"))
     if code == 0:
+        man_path = root / "ledgers/FIGURE_MANIFEST.csv"
+        existing = read_csv(man_path)
+        if not any(r.get("figure_file", "").strip() == out_rel for r in existing):
+            flow_cap = "Study flowchart: inputs, design and controls, analysis, verification and outputs."
+            rosauto.append_row(
+                man_path,
+                ["figure_file", "script", "data_inputs", "message", "colorblind_safe", "dpi", "error_bars", "caption"],
+                {"figure_file": out_rel, "script": spec_rel, "data_inputs": "protocol/PROTOCOL.md",
+                 "message": "study flowchart generated by rosctl flowchart [C116]", "colorblind_safe": "yes",
+                 "dpi": "vector", "error_bars": "none", "caption": flow_cap},
+            )
         rel = out_rel[len("manuscript/"):] if out_rel.startswith("manuscript/") else out_rel
         print(f"wrote {out_rel} (logged). Place it right before the Methods heading:\n"
               f"![Study flowchart: inputs, design and controls, analysis, verification and outputs.]({rel})")
@@ -1471,7 +1619,8 @@ def cmd_brain(args: argparse.Namespace) -> int:
     full = {**next(a for a in rosstudio.AGENTS if a["id"] == aid), **agent}
     cp = rosstudio.save_checkpoint(root, {**cp, "agent": aid, "agent_name": agent["name"], "status": "running"})
     proc = subprocess.run(rosstudio.agent_background_argv(full, prompt), cwd=str(root), stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+                          env={**os.environ, **rosstudio.agent_env()},
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout)
     cp = rosstudio.finish_checkpoint(root, cp, proc.stdout.splitlines(), proc.returncode)
     print(f"brain status: {cp['status']}")
@@ -1483,7 +1632,10 @@ def cmd_hash(args: argparse.Namespace) -> int:
     w = csv.writer(sys.stdout, lineterminator="\n")
     for p in args.paths:
         path = Path(p).resolve()  # a folder gives ONE row: the folder hash that DATA_PROVENANCE needs
-        w.writerow([str(path.relative_to(root)), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
+        if root.resolve() not in path.parents and path != root.resolve():
+            print(f"error: {p} is outside the project ({root})", file=sys.stderr)
+            return 2
+        w.writerow([path.relative_to(root.resolve()).as_posix(), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
     return 0
 
 
@@ -1510,6 +1662,51 @@ def cmd_add_data(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_human_review(args: argparse.Namespace) -> int:
+    """Manage stage `human_review`: brief (EN+BN), multi-round analyse (diff+Hermes+gates), status, or TTY sign-off."""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    if args.action == "brief":
+        reset = bool(getattr(args, "reset_baseline", False))
+        if reset and _human_guard():
+            print("AI agents: STOP here; only the human researcher may run `--reset-baseline`.")
+            return 3
+        brief = roshuman.write_brief(root, state, reset_baseline=reset)
+        print(f"wrote {brief.relative_to(root)} (baseline: {roshuman.BASELINE_REL})")
+        return 0
+    if args.action == "analyse":
+        res = roshuman.analyse_round(root, state, lambda r, s: stage_manuscript(r, s))
+        print(f"Round {res['round']} analysed: {len(res['files_changed'])} file(s) changed "
+              f"(+{res['lines_added']}/-{res['lines_removed']}), {res['lessons_recorded']} Hermes lesson(s) recorded, "
+              f"gate={'PASS' if res['gate_ok'] else 'FAIL'} ({len(res['blockers'])} blockers, {len(res['warnings'])} warnings).")
+        print(f"AI suggestions workspace (suggestions-only): {res['suggestions_file']}")
+        return 0 if res["gate_ok"] else 1
+    if args.action == "status":
+        rounds = read_csv(root / roshuman.ROUNDS_REL)
+        freeze = state.get("human_review_freeze")
+        print(f"Brief: {'present' if (root / roshuman.BRIEF_REL).is_file() else 'missing'} ({roshuman.BRIEF_REL})")
+        print(f"Rounds analysed: {len(rounds)} ({roshuman.ROUNDS_REL})")
+        if freeze:
+            print(f"Frozen manuscript sha256: {str(freeze.get('bundle_sha256', ''))[:16]} at {freeze.get('at', '')}")
+        else:
+            print("Not yet signed off. Run `rosctl approve human_review` or `rosctl human-review sign-off` in your terminal.")
+        return 0
+    # sign-off -> canonical human-only TTY approval path with exact phrase `I ACCEPT FINAL MANUSCRIPT`
+    args.stage = "human_review"
+    return cmd_approve(args)
+
+
+def cmd_sync_captions(args: argparse.Namespace) -> int:
+    """Render canonical captions from ledgers/FIGURE_MANIFEST.csv into manuscript ![caption](...) embeds. [C120]"""
+    root = find_root(Path.cwd())
+    changed, touched = sync_captions(root)
+    if changed:
+        print(f"synced {changed} figure caption(s) in: {', '.join(touched)}")
+    else:
+        print("all manuscript figure captions already match ledgers/FIGURE_MANIFEST.csv")
+    return 0
+
+
 CHECKS: Dict[str, Callable[[Path], Report]] = {
     "numbers": check_numbers, "citations": check_citations, "recompute": check_recompute,
     "review": check_review, "manuscript": check_manuscript_structure, "stats": check_stats,
@@ -1520,6 +1717,19 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "execution": lambda root: check_execution(root, load_state(root)),
     "journal": lambda root: _merge(check_journal_profile(root), check_journal_conformance(root)), "style": check_style,
     "readability": check_readability, "figure-text": check_figure_text,
+    "captions": check_captions, "figure-consistency": lambda root: check_figure_consistency(root, supplement_key(root)),
+    "stats-rigor": lambda root: check_stats_rigor(root, strict_ci=True),
+    "cleaning-truth": check_cleaning_truth, "ledger-integrity": check_ledger_integrity,
+    "ref-completeness": lambda root: check_reference_completeness(root, strict_unused_bib=False),
+    "hermes-rules": check_hermes_rules,
+    "human-review-lock": lambda root: check_human_review_lock(root, load_state(root)),
+    "latex-submission": check_latex_submission,
+    "context": lambda root: check_context_summary(root, current_stage(load_state(root)) if current_stage(load_state(root)) in STAGES else STAGES[-1], require_if_no_manifest=True),
+    "scope-creep": check_scope_creep,
+    "analysis-hygiene": check_analysis_hygiene,
+    "output-hygiene": check_output_hygiene,
+    "academic-language": lambda root: check_academic_language(root, load_state(root)),
+    "writing-profile": lambda root: check_writing_profile(root, load_state(root)),
 }
 
 
@@ -1726,6 +1936,9 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     if not files:
         print("no manuscript/*.md to export")
         return 1
+    supp = set(supplement_files(root))
+    main_files = [p for p in files if p not in supp]
+    export_files = main_files or files  # keep supplementary/appendix files separate from manuscript.docx [C118]
     rep = run_stage_checks(root, load_state(root), "manuscript")
     if not rep.ok and not args.draft:
         rep.print()
@@ -1740,11 +1953,18 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
         print(f"refusing to export: the final audit fails on {', '.join(n for n, _ in audit)}. Fix them (`rosctl report` "
               "lists everything), or use --draft for a marked review copy.")
         return 1
-    banner = f"DRAFT: the manuscript gate reports {len(rep.blockers)} blocker(s); not for submission." if not rep.ok else ""
+    draft_reasons = []
+    if not rep.ok:
+        draft_reasons.append(f"the manuscript gate reports {len(rep.blockers)} blocker(s)")
+    if audit:
+        draft_reasons.append(f"the final audit fails on {', '.join(n for n, _ in audit)}")
+    if args.draft and not draft_reasons:
+        draft_reasons.append("exported with --draft")
+    banner = f"DRAFT: {'; '.join(draft_reasons)}; not for submission." if draft_reasons else ""
     out_dir = root / "submission/out"
     out_dir.mkdir(parents=True, exist_ok=True)
     src = out_dir / "_export.md"
-    src.write_text(rosjournal.export_markdown("\n\n".join(read_text(p) for p in files), args.with_sources, banner),
+    src.write_text(rosjournal.export_markdown("\n\n".join(read_text(p) for p in export_files), args.with_sources, banner),
                    encoding="utf-8")
     out = out_dir / ("manuscript_DRAFT.docx" if banner else "manuscript.docx")
     bib = root / "refs/refs.bib"
@@ -1753,16 +1973,90 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     cmd = rosjournal.pandoc_command(pandoc, str(src), str(out), str(bib) if bib.is_file() else None,
                                     str(csl) if csl else None, str(ref_doc) if ref_doc.is_file() else None,
                                     os.pathsep.join([str(root / "manuscript"), str(root)]))
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     src.unlink()
     if proc.returncode != 0:
         print(f"pandoc failed ({proc.returncode}):\n{proc.stderr.strip()}")
         return 1
     for line in proc.stderr.strip().splitlines():
         print(f"pandoc: {line}")
+    want_ln = roslatex.journal_wants_line_numbers(root)
+    roslatex.polish_docx(out, line_numbers=want_ln)
     print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'manuscript gate passed'})")
     print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
-          f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}")
+          f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}; "
+          f"line numbers: {'on' if want_ln else 'off'}")
+    return 0
+
+
+def cmd_template(args: argparse.Namespace) -> int:
+    """Official publisher LaTeX template registry: list, fetch (from official archive/cache), or verify SHA-256. [C127]"""
+    if args.action == "list":
+        for tid, meta in sorted(roslatex.TEMPLATE_CATALOG.items()):
+            print(f"  {tid:<12} {meta['publisher']:<18} class={meta['doc_class']:<14} {meta['source_url']}")
+        return 0
+    root = find_root(Path.cwd())
+    if args.action == "verify":
+        rep = roslatex.verify_template_source(root)
+        rep.print()
+        return 0 if rep.ok else 1
+    if not args.template_id:
+        print(f"error: `rosctl template fetch` needs a template id ({', '.join(sorted(roslatex.TEMPLATE_CATALOG))})")
+        return 2
+    from_p = Path(args.from_path).expanduser().resolve() if args.from_path else None
+    try:
+        rows = roslatex.install_template(
+            root, args.template_id, from_path=from_p, source_url=args.url or "", version=args.version or "",
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"error: {exc}")
+        return 2
+    print(f"installed {len(rows)} official template file(s) into submission/template/ and recorded {roslatex.TEMPLATE_SOURCE_REL}")
+    return 0
+
+
+def cmd_export_latex(args: argparse.Namespace) -> int:
+    """Export checked main Markdown manuscript to official-template, Aries-EM-compliant LaTeX (+ optional compile). [C127]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    rep = run_stage_checks(root, state, "manuscript")
+    if (not rep.ok) and (not args.draft):
+        rep.print()
+        print(f"refusing to export LaTeX: manuscript gate has {len(rep.blockers)} blocker(s). Fix them or pass --draft.")
+        return 1
+    audit = [(name, r) for name, r in final_audit(root, state) if not r.ok]
+    if audit and (not args.draft):
+        for name, r in audit:
+            for b in r.blockers:
+                print(f"  final audit {name}: {b}")
+        print(f"refusing to export LaTeX: the final audit fails on {', '.join(n for n, _ in audit)}. Fix them or pass --draft.")
+        return 1
+    try:
+        info = roslatex.export_latex(
+            root, template_id=args.template or "", exclude_files=supplement_files(root), draft=bool(args.draft)
+        )
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
+    print(f"wrote {info['tex']} (template={info['template_id']}, bib_entries={info['bib_entries']}, "
+          f"figures={len(info['figures'])}, upload_order={info['upload_order']})")
+    em_rep = roslatex.check_em_compliance(root / "submission/out")
+    if not em_rep.ok:
+        em_rep.print()
+        return 1
+    if args.compile:
+        code, log_rep, _ = roslatex.compile_latex(root / info["tex"])
+        log_rep.print()
+        return code
+    return 0
+
+
+def cmd_build_pack(args: argparse.Namespace) -> int:
+    """Assemble the complete flat submission pack under submission/out/pack/ (NEVER submits). [C127]"""
+    root = find_root(Path.cwd())
+    info = roslatex.build_submission_pack(root)
+    print(f"built {info['pack_dir']}/ ({len(info['files'])} files, format={info['format']}: {info['note']})")
+    print("Remember: Q1 Research OS never submits. Review submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md and upload yourself.")
     return 0
 
 
@@ -1825,8 +2119,14 @@ def cmd_maintainer(args: argparse.Namespace) -> int:
 def hermes_routes() -> Dict[Tuple[str, str], Callable]:
     """Describe a problem in your own words, see the scrubbed bundle, save it to the local outbox."""
     def state(q, b):
+        bundles = []
+        for p in rosapps.outbox()[-50:]:
+            try:
+                bundles.append(json.loads(p.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
         return 200, {"enabled": rosapps.hermes_enabled(), "outbox": str(rosapps.hermes_dir() / "outbox"),
-                     "bundles": [json.loads(p.read_text(encoding="utf-8")) for p in rosapps.outbox()[-50:]][::-1]}
+                     "bundles": bundles[::-1]}
 
     def build(b):
         return rosapps.make_bundle(version=VERSION, command=str(b.get("command", ""))[:300],
@@ -1842,11 +2142,46 @@ def hermes_routes() -> Dict[Tuple[str, str], Callable]:
             raise ValueError("the text changed after the preview; preview again")
         return 200, {"saved": str(rosapps.save_bundle(bundle))}
 
-    return {("GET", "/api/state"): state, ("POST", "/api/preview"): preview, ("POST", "/api/save"): save}
+    def learning_state(q, b):
+        store = roshermes.load_rules_store()
+        return 200, {
+            "lessons_dir": str(roshermes.lessons_dir()),
+            "lessons": roshermes.load_lessons()[-100:][::-1],
+            "proposals": list(roshermes.load_proposals().values()),
+            "active_rules": list(store.get("rules", {}).values()),
+            "rule_set_version": store.get("version", 0),
+        }
+
+    def learn(q, b):
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        lesson = roshermes.record_lesson(
+            guidance=str(b.get("guidance", "")),
+            before=str(b.get("before", "")),
+            after=str(b.get("after", "")),
+            stage=str(b.get("stage", "*")),
+            file_rel=str(b.get("file", "")),
+            category=str(b.get("category", "")),
+            discipline=str(b.get("discipline", "*")),
+            journal=str(b.get("journal", "*")),
+            pattern=str(b.get("pattern", "")),
+            kind=str(b.get("kind", "lint") or "lint"),
+        )
+        proposals = roshermes.propose_rules(min_repeats=min_r)
+        return 200, {"lesson": lesson, "proposals": proposals}
+
+    def propose(q, b):
+        min_r = max(1, int(b.get("min_repeats", 2) or 2))
+        return 200, {"proposals": roshermes.propose_rules(min_repeats=min_r)}
+
+    return {
+        ("GET", "/api/state"): state, ("POST", "/api/preview"): preview, ("POST", "/api/save"): save,
+        ("GET", "/api/learning"): learning_state, ("POST", "/api/learn"): learn,
+        ("POST", "/api/propose"): propose,
+    }
 
 
 def cmd_hermes(args: argparse.Namespace) -> int:
-    """Opt-in friction capture. Off by default; nothing leaves this computer."""
+    """Opt-in friction outbox + always-on local learning store. Nothing leaves this computer."""
     if args.action == "enable":
         print(f"Hermes is on ({rosapps.set_hermes(True)}). Bundles are scrubbed, previewed and kept in the local outbox; "
               f"nothing is sent anywhere.")
@@ -1856,14 +2191,82 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         print("Hermes is off.")
         return 0
     if args.action == "status":
+        rules_n = len(roshermes.load_rules_store().get("rules", {}))
+        lessons_n = len(roshermes.load_lessons())
         print(f"Hermes: {'on' if rosapps.hermes_enabled() else 'off'}; outbox {rosapps.hermes_dir() / 'outbox'} "
-              f"({len(rosapps.outbox())} bundles)")
+              f"({len(rosapps.outbox())} bundles); local learning: {lessons_n} lessons, {rules_n} active rules "
+              f"({roshermes.lessons_dir()})")
         return 0
     if args.action == "ui":
         return rosapps.serve(rosapps.AppServer(args.port, "hermes", hermes_routes()), not args.no_browser)
     if args.action == "list":
         for p in rosapps.outbox():
             print(p)
+        return 0
+    if args.action == "lessons":
+        items = roshermes.load_lessons()
+        for it in items:
+            print(f"{it['id']} [{it['category']}/{it['stage']}] {it['guidance']}")
+        print(f"{len(items)} local lesson(s) in {roshermes.lessons_dir()}")
+        return 0
+    if args.action == "learn":
+        try:
+            lesson = roshermes.record_lesson(
+                guidance=args.guidance or args.message or "",
+                before=args.before or "",
+                after=args.after or "",
+                stage=args.stage or "*",
+                file_rel=args.file or "",
+                category=args.category or "",
+                discipline=args.discipline or "*",
+                journal=args.journal or "*",
+                pattern=args.pattern or "",
+                kind=args.kind or "lint",
+            )
+            props = roshermes.propose_rules(min_repeats=args.min_repeats)
+        except ValueError as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        pending = [p for p in props if p.get("status") == "pending"]
+        print(f"recorded local lesson {lesson['id']} (category={lesson['category']}, sig={lesson['signature']}); "
+              f"{len(pending)} pending proposal(s)")
+        return 0
+    if args.action == "proposals":
+        props = roshermes.propose_rules(min_repeats=args.min_repeats)
+        for p in props:
+            print(f"{p['id']} v{p['version']} [{p['status']}] ({p['kind']}/{p['category']}, repeats={p['repeat_count']}) "
+                  f"{p['guidance']}")
+        print(f"{len(props)} proposal(s) total")
+        return 0
+    if args.action in {"accept-rule", "reject-rule", "rollback-rule"}:
+        refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
+        if refusal:
+            print(f"REFUSED: {refusal}")
+            print(f"AI agents: STOP here; only the human researcher may run `rosctl hermes {args.action}`.")
+            return 3
+        rid = (args.rule_id or args.id or "").strip()
+        if not rid:
+            print(f"error: `rosctl hermes {args.action}` requires --rule-id <HLR-...>")
+            return 2
+        try:
+            if args.action == "accept-rule":
+                res = roshermes.accept_rule(rid, note=args.note or "")
+            elif args.action == "reject-rule":
+                res = roshermes.reject_rule(rid, reason=args.note or "")
+            else:
+                res = roshermes.rollback_rule(rid, reason=args.note or "")
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        print(f"{args.action}: {res['id']} -> {res['status']}")
+        return 0
+    if args.action == "pin-rules":
+        if _human_guard():
+            print("AI agents: STOP here; only the human researcher may pin project Hermes rules.")
+            return 3
+        root = find_root(Path.cwd())
+        p = roshermes.pin_project_rules(root)
+        print(f"pinned active Hermes rules to {p.relative_to(root)}")
         return 0
     if args.message:
         bundles = [rosapps.make_bundle(version=VERSION, command=args.command or "", message=args.message)]
@@ -1887,6 +2290,117 @@ def cmd_hermes(args: argparse.Namespace) -> int:
     except (PermissionError, ValueError) as exc:
         print(str(exc))
         return 1
+    return 0
+
+
+def cmd_context(args: argparse.Namespace) -> int:
+    """Produce a stage reading manifest, save a context summary, or check C128 verbatim coverage. [C128, E137]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    cur = current_stage(state)
+    stage = stage_id(args.stage or (cur if cur in STAGES else STAGES[-1]))
+    if args.save_from:
+        if args.save_from == "-":
+            content = sys.stdin.read()
+        else:
+            src = Path(args.save_from).expanduser()
+            if not src.is_file():
+                print(f"error: summary file not found: {src}")
+                return 2
+            content = src.read_text(encoding="utf-8")
+        try:
+            saved = roscontext.save_context_summary(root, stage, content, run_id=args.run or "")
+        except ValueError as exc:
+            print(f"error: {exc}")
+            return 2
+        if not roscontext.manifest_path(root, stage).is_file():
+            roscontext.write_manifest(root, stage, state)
+        rep = check_context_summary(root, stage, require_if_no_manifest=True)
+        if getattr(args, "json", False):
+            emit_json({"command": "context", "stage": stage, "saved": saved.relative_to(root).as_posix(),
+                       "report": report_dict(rep)})
+        else:
+            print(f"Saved context summary: {saved.relative_to(root).as_posix()}")
+            rep.print()
+        return 0 if rep.ok else 1
+    if args.check:
+        rep = check_context_summary(root, stage, require_if_no_manifest=True)
+        if getattr(args, "json", False):
+            emit_json({"command": "context", "stage": stage, "report": report_dict(rep)})
+        else:
+            rep.print()
+        return 0 if rep.ok else 1
+    mpath, manifest = roscontext.write_manifest(root, stage, state)
+    if getattr(args, "json", False):
+        emit_json({"command": "context", "stage": stage, "manifest_path": mpath.relative_to(root).as_posix(),
+                   "manifest": manifest})
+    else:
+        print(f"Wrote {mpath.relative_to(root).as_posix()}")
+        print(roscontext.format_manifest_text(manifest))
+    return 0
+
+
+def cmd_writing_profile(args: argparse.Namespace) -> int:
+    """Show, check, or (human-only after proposal approval) update writing_profile in state. [C130, E146, E147]"""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    if args.action == "show":
+        wp = roslang.effective_writing_profile(root, state)
+        if getattr(args, "json", False):
+            emit_json({"command": "writing-profile", "writing_profile": wp})
+            return 0
+        if not wp:
+            print("writing_profile: UNKNOWN — needs researcher (fill PROPOSAL.md or run `rosctl writing-profile set ...`)")
+            return 0
+        for k in (*roslang.REQUIRED_PROFILE_FIELDS, "journal", "guide_url", *roslang.GUIDE_AUDIT_FIELDS):
+            if wp.get(k):
+                print(f"  {k:<24} {wp[k]}")
+        return 0
+    if args.action == "check":
+        rep = check_writing_profile(root, state, require_guide_audit=bool(args.strict_guide))
+        if getattr(args, "json", False):
+            emit_json({"command": "writing-profile", "report": report_dict(rep)})
+        else:
+            rep.print()
+        return 0 if rep.ok else 1
+    # action == "set": human-only after proposal approval; always logged in STAGE_MANIFEST
+    if state.get("proposal_approval"):
+        if _human_guard():
+            return 3
+    cur = roslang.effective_writing_profile(root, state)
+    updates = {
+        "author_count": args.author_count,
+        "manuscript_language": args.language,
+        "english_variant": args.english_variant,
+        "discipline_style": args.discipline_style,
+        "voice_preference": args.voice,
+        "journal": args.journal,
+        "guide_url": args.guide_url,
+        "guide_language": args.guide_language,
+        "guide_english_variant": args.guide_english_variant,
+        "guide_voice_person": args.guide_voice_person,
+        "guide_tense": args.guide_tense,
+        "guide_abbreviations": args.guide_abbreviations,
+        "guide_units": args.guide_units,
+    }
+    merged = dict(cur)
+    for k, v in updates.items():
+        if v:
+            merged[k] = v.strip()
+    if not args.journal:
+        jname = roslang.current_target_journal(root)
+        if jname:
+            merged["journal"] = jname
+    errs = roslang.validate_writing_profile(merged, require_guide_audit=False)
+    if errs:
+        for e in errs:
+            print(f"error: {e}")
+        return 2
+    h = append_manifest(root, "writing-profile", "intake", writing_profile=merged,
+                        previous=cur, reason=(args.reason or "").strip())
+    state["writing_profile"] = merged
+    save_state(root, state)
+    print(f"Saved writing_profile to {STATE_FILE} (logged in {MANIFEST}, hash {h[:12]}).")
     return 0
 
 
@@ -2069,21 +2583,36 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     s.set_defaults(fn=cmd_studio)
-    s = sub.add_parser("hermes", help="app 2: opt-in friction capture: status|enable|disable|preview|save|list|ui "
-                                      "(scrubbed, previewed, local outbox only)")
-    s.add_argument("action", choices=["status", "enable", "disable", "preview", "save", "list", "ui"])
+    s = sub.add_parser("hermes", help="app 2: friction outbox + always-on local learning: status|enable|disable|preview|"
+                                      "save|list|ui|learn|lessons|proposals|accept-rule|reject-rule|rollback-rule|pin-rules")
+    s.add_argument("action", choices=["status", "enable", "disable", "preview", "save", "list", "ui",
+                                      "learn", "lessons", "proposals", "accept-rule", "reject-rule",
+                                      "rollback-rule", "pin-rules"])
     s.add_argument("--id", default="")
+    s.add_argument("--rule-id", default="", help="Hermes rule proposal id (HLR-...) for accept/reject/rollback")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     s.add_argument("--message", default="", help="describe a problem instead of using the saved BLOCKED state")
     s.add_argument("--command", default="", help="the command that failed (with --message)")
+    s.add_argument("--guidance", default="", help="imperative lesson text for `hermes learn`")
+    s.add_argument("--before", default="", help="snippet before human edit (`hermes learn`)")
+    s.add_argument("--after", default="", help="snippet after human edit (`hermes learn`)")
+    s.add_argument("--stage", default="*", help="stage scope (default *)")
+    s.add_argument("--file", default="", help="edited file relative path (area only stored)")
+    s.add_argument("--category", default="", help="lesson category (caption, figure, stats, cleaning, latex, prose, ...)")
+    s.add_argument("--discipline", default="*", help="discipline scope (default *)")
+    s.add_argument("--journal", default="*", help="journal scope (default *)")
+    s.add_argument("--pattern", default="", help="optional safe regex anti-pattern for lint/gate rules")
+    s.add_argument("--kind", default="lint", choices=list(roshermes.RULE_KINDS), help="rule type: lint|gate|playbook|template")
+    s.add_argument("--min-repeats", type=int, default=2, help="repeat count needed to propose a rule (default 2)")
+    s.add_argument("--note", default="", help="note/reason for accept-rule, reject-rule or rollback-rule")
     s.set_defaults(fn=cmd_hermes)
     s = sub.add_parser("maintainer", help="app 3: cluster Hermes bundles, draft regression-test stubs, track triage")
     s.add_argument("--inbox", default="", help="folder of bundles (default: your Hermes outbox)")
     s.add_argument("--port", type=int, default=0)
     s.add_argument("--no-browser", action="store_true")
     s.set_defaults(fn=cmd_maintainer)
-    sub.add_parser("migrate", help="convert a v1 project (S0-S10) to the v2 named stages; backs up the state").set_defaults(
+    sub.add_parser("migrate", help="convert a v1/v2/v3 project to the v4 13-stage registry (backs up old state)").set_defaults(
         fn=cmd_migrate)
     s = sub.add_parser("export-docx", help="build submission/out/manuscript.docx from the checked manuscript (pandoc)")
     s.add_argument("--draft", action="store_true", help="export even if the manuscript gate fails; the file is marked DRAFT")
@@ -2110,6 +2639,51 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("render", help="DOCX -> PDF -> page images; check every page and the journal requirements")
     s.add_argument("--pdf", help="a PDF saved from Word (use when LibreOffice is not installed)")
     s.set_defaults(fn=cmd_render)
+    sub.add_parser("sync-captions", help="render canonical captions from FIGURE_MANIFEST.csv into manuscript embeds [C120]").set_defaults(
+        fn=cmd_sync_captions)
+    s = sub.add_parser("human-review", help="stage `human_review`: brief|analyse|status|sign-off (sign-off is HUMAN ONLY)")
+    s.add_argument("action", choices=["brief", "analyse", "status", "sign-off"])
+    s.add_argument("--note", default="", help="optional note for sign-off")
+    s.add_argument("--reset-baseline", action="store_true", help="reset diff baseline when regenerating brief")
+    s.set_defaults(fn=cmd_human_review)
+    s = sub.add_parser("template", help="official publisher LaTeX templates: list|fetch|verify (SHA-256 provenance) [C127]")
+    s.add_argument("action", choices=["list", "fetch", "verify"])
+    s.add_argument("template_id", nargs="?", default="", help="template id (elsarticle, sn-jnl, IEEEtran, mdpi, frontiers, plos, wiley, tandf)")
+    s.add_argument("--from", dest="from_path", default="", help="official local archive (.zip/.tar.gz) or folder")
+    s.add_argument("--url", default="", help="official publisher URL (overrides catalog default)")
+    s.add_argument("--version", default="", help="official template version label")
+    s.set_defaults(fn=cmd_template)
+    s = sub.add_parser("export-latex", help="build submission/out/manuscript.tex in official publisher template (Aries EM 2025 compliant) [C127]")
+    s.add_argument("--template", default="", help="official template id (default: auto-detected from JOURNAL_PROFILE.md)")
+    s.add_argument("--compile", action="store_true", help="compile with latexmk/pdflatex/xelatex and audit the .log")
+    s.add_argument("--draft", action="store_true", help="export even if manuscript gate has blockers")
+    s.set_defaults(fn=cmd_export_latex)
+    sub.add_parser("build-pack", help="assemble flat submission/out/pack/ with upload order & human playbook (never submits) [C127]").set_defaults(
+        fn=cmd_build_pack)
+    s = sub.add_parser("context", help="produce a stage reading manifest, save summary, or verify verbatim reading [C128]")
+    s.add_argument("stage", nargs="?", help="stage id (default: current stage)")
+    s.add_argument("--check", action="store_true", help="verify .ros/context/<stage>_<run>.md covers the manifest verbatim")
+    s.add_argument("--save-from", default="", help="save a markdown summary file (or '-' for stdin) to .ros/context/<stage>_<run>.md")
+    s.add_argument("--run", default="", help="optional run id for --save-from")
+    s.set_defaults(fn=cmd_context)
+    s = sub.add_parser("writing-profile", help="show, check, or set researcher-fixed manuscript writing_profile [C130]")
+    s.add_argument("action", choices=["show", "set", "check"])
+    s.add_argument("--author-count", default="", help="single (1) | multiple (N)")
+    s.add_argument("--language", default="", help="default English; Bangla or other if journal requires")
+    s.add_argument("--english-variant", default="", help="US | UK | not applicable")
+    s.add_argument("--discipline-style", default="", help="STEM | Social science | Humanities | journal-defined")
+    s.add_argument("--voice", default="", help="journal default | active \"we\" allowed | mostly passive")
+    s.add_argument("--journal", default="", help="primary target journal name bound to this profile")
+    s.add_argument("--guide-url", default="", help="official https URL of the target journal author guide")
+    s.add_argument("--guide-language", default="", help="quoted guide line for language or 'not specified in guide'")
+    s.add_argument("--guide-english-variant", default="", help="quoted guide line for US/UK English or 'not specified in guide'")
+    s.add_argument("--guide-voice-person", default="", help="quoted guide line for voice/person or 'not specified in guide'")
+    s.add_argument("--guide-tense", default="", help="quoted guide line for tense or 'not specified in guide'")
+    s.add_argument("--guide-abbreviations", default="", help="quoted guide line for abbreviations or 'not specified in guide'")
+    s.add_argument("--guide-units", default="", help="quoted guide line for units or 'not specified in guide'")
+    s.add_argument("--reason", default="", help="reason for changing writing_profile (logged)")
+    s.add_argument("--strict-guide", action="store_true", help="require all 6 journal-guide quotes on check")
+    s.set_defaults(fn=cmd_writing_profile)
     return p
 
 

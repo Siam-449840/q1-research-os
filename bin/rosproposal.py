@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
+import roslang  # noqa: E402
 # --------------------------------------------------------------------------- proposal lint
 
 def lint_proposal(path: Path) -> Report:
@@ -36,7 +37,7 @@ def lint_proposal(path: Path) -> Report:
             rep.block(f"section '{label}' has {words(body)} words (< {min_words}); be specific")
     for ph in placeholders(text):
         rep.block(f"placeholder text left: {ph!r}")
-    _lint_contribution(sections, rep)
+    _lint_contribution(sections, rep, path=path)
     _lint_gap(sections, rep)
     _lint_hypotheses(sections, rep)
     _lint_paths(sections, rep)
@@ -47,7 +48,7 @@ def lint_proposal(path: Path) -> Report:
     return rep
 
 
-def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
+def _lint_contribution(sections: Dict[str, str], rep: Report, path: Optional[Path] = None) -> None:
     body = find_section(sections, "contribution") or ""
     if words(body) > 80:
         rep.warn("contribution statement > 80 words; a Q1 editor must grasp it in one breath")
@@ -62,6 +63,13 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
     if not re.search(r"proposal track:\**\s*[AB]\b", meta, re.I):
         rep.block("Metadata must say 'Proposal track: A' (no proposal yet: the agent drafts it from the literature) or "
                   "'Proposal track: B' (your own proposal: an independent review suggests changes) [C102]")
+    wp = roslang.parse_writing_profile(meta)
+    if path is not None and (path.parent / STATE_FILE).is_file():
+        saved_wp = load_state(path.parent).get("writing_profile")
+        if isinstance(saved_wp, dict) and saved_wp:
+            wp = {**wp, **{k: v for k, v in saved_wp.items() if v != ""}}
+    for err in roslang.validate_writing_profile(wp, require_guide_audit=False):
+        rep.block(err)
 
 
 PRIMARY_JOURNAL_RE = re.compile(r"primary target journal[^\n]*https?://\S+", re.I)
@@ -217,11 +225,11 @@ def convert_proposal(src: Path) -> Tuple[str, str]:
     if not shutil.which(tool):
         raise SystemExit(f"error: {tool} is needed to read {suffix} files and is not installed: {INSTALL_HINT[tool]}")
     cmd = [tool, "-t", "gfm", "--wrap=none", str(src)] if tool == "pandoc" else [tool, "-layout", "-enc", "UTF-8", str(src), "-"]
-    run = subprocess.run(cmd, capture_output=True, text=True, timeout=TOOL_TIMEOUT_S)
+    run = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TOOL_TIMEOUT_S)
     if run.returncode != 0 or not run.stdout.strip():
         raise SystemExit(f"error: {tool} could not read {src.name} (exit {run.returncode}): {run.stderr.strip()[:300] or 'no text'}"
                          + (". A scanned PDF has no text layer: export the original document instead." if tool == "pdftotext" else ""))
-    ver = subprocess.run([tool, "-v" if tool == "pdftotext" else "--version"], capture_output=True, text=True, timeout=30)
+    ver = subprocess.run([tool, "-v" if tool == "pdftotext" else "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     first = ((ver.stdout or ver.stderr).strip().splitlines() or [tool])[0]
     return run.stdout, first
 

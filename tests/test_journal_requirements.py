@@ -59,7 +59,7 @@ class TestGuidePages(RequirementsCase):
         self.write("submission/guide/ai-policy.html", "<html><h2>Generative AI</h2><p>" + "Declare AI use. " * 20 + "</p></html>")
         self.write("submission/guide/author-guidelines.txt", POLICY)
         self.write("submission/guide/SOURCES.csv", "file,url\nx,y\n" * 40)
-        rels = [str(p.relative_to(self.proj)) for p in rosreq.guide_files(self.proj)]
+        rels = [p.relative_to(self.proj).as_posix() for p in rosreq.guide_files(self.proj)]
         self.assertEqual(rels, ["submission/guide/ai-policy.html", "submission/guide/author-guidelines.txt"])
         texts = rosreq.readable_texts(self.proj, rosreq.guide_files(self.proj))
         self.assertIn("# Generative AI", texts["submission/guide/ai-policy.html"])  # <h2> kept as a heading line
@@ -162,7 +162,7 @@ class TestRequirementsGate(RequirementsCase):
         # the profile check (protocol gate) runs the requirements check
         from test_journal_style import PROFILE
         from test_rosctl import EXAMPLE
-        self.write("PROPOSAL.md", EXAMPLE.read_text())
+        self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.write("submission/JOURNAL_PROFILE.md", PROFILE)
         self.assertNotIn("[C105]", blockers(rosctl.check_journal_profile(self.proj)))
         self.write("submission/REQUIREMENTS.csv", HEAD)
@@ -204,7 +204,7 @@ class TestGuidelineRegistry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "GUIDELINES.csv"
             path.write_text("guideline,current,supersedes,scope,official_url,evidence_url,evidence,verified_on\n"
-                            "X,X 1,,s,http://x.org,https://x.org,quote,2026-01-01\n")
+                            "X,X 1,,s,http://x.org,https://x.org,quote,2026-01-01\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "https official URL"):
                 rosreq.load_guidelines(path)
 
@@ -294,7 +294,7 @@ class TestDiscovery(ProjectCase):
         with self.assertRaisesRegex(RuntimeError, "HTTP 403.*open it yourself"):
             rosreq.save_page(self.proj, "https://journal.example/g2", "guide", "g2", lambda u, h: (403, b""))
         txt = rosreq.save_page(self.proj, "https://repo.example/a", "exemplar", "paper-a", lambda u, h: (200, b"plain " * 80))
-        self.assertEqual(str(txt[0].relative_to(self.proj)), "submission/exemplars/paper-a.txt")
+        self.assertEqual(txt[0].relative_to(self.proj).as_posix(), "submission/exemplars/paper-a.txt")
         self.assertIn("paper-a", rosreq.exemplar_texts(self.proj).__repr__())
 
     def test_save_refuses_shadow_libraries_bad_names_and_non_http_urls(self):

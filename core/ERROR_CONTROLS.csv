@@ -3,7 +3,7 @@ error_id,category,error,controls,enforcement,residual_risk
 2,Literature,"Chimera citation (real DOI, other paper)",C02;C03,fail-closed gate,low
 3,Literature,"Wrong metadata (year, authors, volume, pages)",C03,fail-closed gate,medium
 4,Literature,Real citation that does not support the claim,C08;C07;H05;H10;C63;C102,fail-closed gate + human gate,high
-5,Literature,Overstating a paper's findings,C11;H11,fail-closed gate + human gate,high
+5,Literature,Overstating a paper's findings,C11;C130;H11,fail-closed gate + human gate,medium
 6,Literature,Retracted paper used as valid source,C04,fail-closed gate,medium
 7,Literature,Summarising a whole paper from its abstract,C08;H01;H05;C69;C100,fail-closed gate + human gate,medium
 8,Literature,Pretending to have read the PDF,C08,fail-closed gate,low
@@ -32,21 +32,21 @@ error_id,category,error,controls,enforcement,residual_risk
 31,Dataset,Fabricating data,C31;C30;C25;C64;C78,fail-closed gate,low
 32,Dataset,Non-existent dataset,C25;C26;C77;C103,fail-closed gate,low
 33,Dataset,Misread units or codebook,C27,fail-closed gate,medium
-34,Dataset,Silent data cleaning,C58;H13,fail-closed gate + human gate,medium
+34,Dataset,Silent data cleaning,C58;C123;H13,fail-closed gate + human gate,medium
 35,Dataset,Data leakage,C36;C24,fail-closed gate,medium
 36,Dataset,Assuming representativeness,H11,mandatory human gate,high
 37,Dataset,Ignoring license and privacy,C26;C28;H22;C77;C80,fail-closed gate + human gate,medium
 38,Statistics,Mental arithmetic instead of code,C39;C29;C65,fail-closed gate,low
-39,Statistics,Text numbers differ from code output,C39;C60;C61;C66,fail-closed gate,low
+39,Statistics,Text numbers differ from code output,C39;C60;C61;C66;C124,fail-closed gate,low
 40,Statistics,Unchecked test assumptions,C24;H09,fail-closed gate + human gate,medium
 41,Statistics,p-value misinterpretation,C11,fail-closed gate,medium
-42,Statistics,No multiple-comparison correction,C24;C23;H09,fail-closed gate + human gate,medium
+42,Statistics,No multiple-comparison correction,C24;C23;C122;H09,fail-closed gate + human gate,medium
 43,Statistics,Wrong post-hoc test,C24;H09,fail-closed gate + human gate,medium
 44,Statistics,SD/SE/CI confusion,C12;C45,fail-closed gate,medium
 45,Statistics,Ignoring interactions,C24;H09,fail-closed gate + human gate,medium
 46,Statistics,"Inconsistent df, statistic and p-value",C38;C61,fail-closed gate,low
 47,Statistics,Training-set R2/accuracy reported as performance,C40;C36,fail-closed gate,medium
-48,Statistics,Correlation reported as causation,C24;H11,fail-closed gate + human gate,high
+48,Statistics,Correlation reported as causation,C24;C130;H11,fail-closed gate + human gate,medium
 49,ML,Fabricating results when code fails,C29;C30;C55;C64,fail-closed gate,low
 50,ML,Claiming to have run code,C29;C30,fail-closed gate,low
 51,ML,Silent bugs in running code,C37;C29;C35,fail-closed gate,medium
@@ -55,7 +55,7 @@ error_id,category,error,controls,enforcement,residual_risk
 54,ML,Single-seed results,C24,fail-closed gate,medium
 55,ML,Wrong metric (accuracy on imbalanced data),C24,fail-closed gate,medium
 56,ML,Hyperparameter tuning on the test set,C24;C36,fail-closed gate,medium
-57,ML,"Not reproducible (no pins, seeds, environment)",C33;C25;C29;C70,fail-closed gate,low
+57,ML,"Not reproducible (no pins, seeds, environment)",C33;C25;C29;C70;C131,fail-closed gate,low
 58,Interpretation,Over-generalisation,H11,mandatory human gate,high
 59,Interpretation,Untested mechanism as explanation,H11,mandatory human gate,high
 60,Interpretation,Hiding or spinning negative results,C41;C59;C11;H16,fail-closed gate + human gate,medium
@@ -64,13 +64,13 @@ error_id,category,error,controls,enforcement,residual_risk
 63,Interpretation,Changing position under pressure,C23;H21,fail-closed gate + human gate,medium
 64,Manuscript,Claims without citation,C09;C07;H10;C62;C66,fail-closed gate + human gate,high
 65,Manuscript,Internal inconsistency (abstract vs results),C39;C115,fail-closed gate,medium
-66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94;C113;C116;C118;C119,fail-closed gate + human gate,medium
+66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94;C113;C116;C118;C119;C120;C121,fail-closed gate + human gate,medium
 67,Manuscript,Methods describe work not done,C59;H13;H27;C29,fail-closed gate + human gate,medium
 68,Manuscript,Fabricated administrative statements,C44;H22;C108;C110;C111,fail-closed gate + human gate,medium
 69,Manuscript,Subtle terminology errors,H15;C109;C112;C114;C119,mandatory human gate,high
 70,Manuscript,Bangla-English mistranslation of terms,H15,mandatory human gate,high
 71,Manuscript,Close paraphrase / tortured phrases,C14;H24,fail-closed gate + human gate,medium
-72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107,fail-closed gate + human gate,low
+72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107;C127,fail-closed gate + human gate,low
 73,Submission,Fabricated journal facts,C50;H23;C107,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
 75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99;C117,fail-closed gate + human gate,low
@@ -78,7 +78,7 @@ error_id,category,error,controls,enforcement,residual_risk
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
 78,Agent,Not separating assumption from fact,C44;H11;C88;C91,fail-closed gate + human gate,high
 79,Agent,Forgetting earlier decisions in long sessions,C23;C57;C83;C90,fail-closed gate,medium
-80,Agent,Silently changing scope or method,C23;C41;C59;C83;C84;C89,fail-closed gate,low
+80,Agent,Silently changing scope or method,C23;C41;C59;C83;C84;C89;C129,fail-closed gate,low
 81,Agent,Fabricated or misreported tool output,C19;C64;C65;C82,fail-closed gate,medium
 82,Agent,Pretending to follow the rules,C57;C53;C75;C82,fail-closed gate,low
 83,Reasoning,Accepting a false premise,C22;C81,fail-closed gate,medium
@@ -126,12 +126,26 @@ error_id,category,error,controls,enforcement,residual_risk
 125,Domain,Subtle equation errors,H15;C93,mandatory human gate,high
 126,Domain,Misleading figures,C45;H12;C79;C92;C93,fail-closed gate + human gate,medium
 127,Publication,False claims in the rebuttal,C52;C96,fail-closed gate,low
-128,Publication,Manuscript and analysis versions differ,C30;C39;C76;C94,fail-closed gate,low
+128,Publication,Manuscript and analysis versions differ,C30;C39;C76;C94;C127,fail-closed gate,low
 129,Publication,Supplement differs from main text,C39;H12,fail-closed gate + human gate,medium
-130,Publication,Leaking confidential material to AI,H25,mandatory human gate,high
+130,Publication,Leaking confidential material to AI,C132;H25,fail-closed gate + human gate,medium
 131,Publication,Copyright infringement,C45;H24,fail-closed gate + human gate,medium
-132,Human,Fluency mistaken for quality,H21;H10;C74;H28;C81,fail-closed gate + human gate,high
-133,Human,Automation bias,C56;H10;C95;C97;C101;C104,fail-closed gate + human gate,medium
-134,Human,Blind trust in checking tools,H26;C97,mandatory human gate,high
+132,Human,Fluency mistaken for quality,H21;H10;C74;H28;C81;C126;H30,fail-closed gate + human gate,high
+133,Human,Automation bias,C56;H10;C95;C97;C101;C104;C125;C126;H30,fail-closed gate + human gate,medium
+134,Human,Blind trust in checking tools,H26;C97;C125,mandatory human gate,high
 135,Human,Circular verification (AI checks AI),C47;H20,fail-closed gate + human gate,medium
-136,Human,Loss of own expertise,H21;H28;C81;H29,fail-closed gate + human gate,high
+136,Human,Loss of own expertise,H21;H28;C81;H29;H30,fail-closed gate + human gate,high
+137,Agent behaviour,Editing without loading stage context or fabricating quotes from unread files,C128,fail-closed gate,low
+138,Agent behaviour,"Silent scope creep / over-engineering (unrequested files, features, boilerplate or unused dependencies)",C129,fail-closed gate,low
+139,Agent behaviour,"Vacuous, empty, skipped or assertion-free tests written before tests_lock",C131;C35,fail-closed gate,low
+140,ML,"Unseeded stochastic ML estimators or shuffled CV splitters missing random_state=",C131;C24,fail-closed gate,low
+141,ML,"Undeclared third-party imports in analysis/*.py absent from requirements.txt / pyproject.toml",C131;C33,fail-closed gate,low
+142,Statistics,"Mock, placeholder (TODO/TBD/MOCK) or non-finite (NaN/Inf) values left in results/ or manuscript/tables/",C132;C31,fail-closed gate,low
+143,Publication,"Leaked secrets, API keys, private keys or local home paths in analysis/, manuscript/, proposal or submission/",C132;H25,fail-closed gate + human gate,low
+144,Agent behaviour,"Guessing missing researcher inputs or leaving unresolved 'UNKNOWN — needs researcher' markers in gated files",C132;H30,fail-closed gate + human gate,medium
+145,Manuscript,"Second-person 'you/your', informal contractions or anthropomorphism in academic prose",C130,fail-closed gate,low
+146,Manuscript,"First-person plural 'we' in a single-author manuscript or missing/unapproved Stage 0 writing_profile",C130,fail-closed gate,low
+147,Manuscript,"Inconsistent US/UK English spelling mixing or unverified journal language conventions",C130;C72,fail-closed gate,low
+148,Interpretation,"Causal verbs on non-causal/observational designs or boosted claims over weak/partial evidence",C130;C24;H11,fail-closed gate + human gate,medium
+149,Literature,"Reporting-verb stance upgrade contradicting CLAIM_SUPPORT.csv (tentative/partial source cited as demonstrated/proved)",C130;C08;H05;H10,fail-closed gate + human gate,medium
+150,Manuscript,"Bangla academic register violations (সাধু/চলিত গুরুচণ্ডালী mixing, personal 'আমি দেখেছি', literary/newspaper idioms)",C130;H15,fail-closed gate + human gate,low

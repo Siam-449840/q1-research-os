@@ -192,7 +192,7 @@ class TestRehashData(ProjectCase):
 
     def prov(self):
         import csv
-        return list(csv.DictReader((self.proj / "ledgers/DATA_PROVENANCE.csv").open()))
+        return list(csv.DictReader((self.proj / "ledgers/DATA_PROVENANCE.csv").open(encoding="utf-8")))
 
     def test_agent_is_refused(self):
         code, out = quiet(rosctl.main, ["rehash-data", "D3", "--reason", "git status rewrote the index file"])
@@ -242,7 +242,7 @@ class TestRehashData(ProjectCase):
         self.assertEqual(code, 0, out)
 
     def test_non_git_dataset_is_refused(self):
-        with (self.proj / "ledgers/DATA_PROVENANCE.csv").open("a") as fh:
+        with (self.proj / "ledgers/DATA_PROVENANCE.csv").open("a", encoding="utf-8") as fh:
             fh.write(f"D9,plain,https://example.org/p.csv,2026-12-01,CC0,data/raw/plain.csv,{self.old},1,\n")
         with HUMAN:
             code, out = quiet(rosctl.main, ["rehash-data", "D9", "--reason", "content changed after the download"])
@@ -292,7 +292,7 @@ class TestRetainRun(ProjectCase):
     def test_owner_retain_downgrades_to_warning_with_run_log_reference(self):
         code, out = self.retain()
         self.assertEqual(code, 0, out)
-        entry = json.loads((self.proj / "ledgers/RETAINED_RUNS.jsonl").read_text().splitlines()[0])
+        entry = json.loads((self.proj / "ledgers/RETAINED_RUNS.jsonl").read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual(entry["run_log"]["exit_code"], "1")  # started 13:43:35 = folder stamp
         self.assertEqual(sorted(entry["files"]), [f"{self.FOLDER}/a/out.csv", f"{self.FOLDER}/environment.json"])
         self.assertEqual(entry["files"][f"{self.FOLDER}/a/out.csv"],
@@ -333,12 +333,12 @@ class TestRetainRun(ProjectCase):
     def test_hand_written_or_edited_ledger_blocks(self):
         self.retain()
         path = self.proj / "ledgers/RETAINED_RUNS.jsonl"
-        entry = json.loads(path.read_text())
+        entry = json.loads(path.read_text(encoding="utf-8"))
         entry["reason"] = "edited by hand to change the reason text"
-        path.write_text(json.dumps(entry) + "\n")
+        path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
         self.assertTrue(any("hash chain" in b for b in rosctl.check_outputs(self.proj).blockers))
         entry["hash"] = rosctl.retained_entry_hash(entry)  # recomputed, but not chained into STAGE_MANIFEST
-        path.write_text(json.dumps(entry) + "\n")
+        path.write_text(json.dumps(entry) + "\n", encoding="utf-8")
         self.assertTrue(any("no 'retain-run' entry" in b for b in rosctl.check_outputs(self.proj).blockers))
 
     def test_no_run_log_match_needs_explicit_reference(self):

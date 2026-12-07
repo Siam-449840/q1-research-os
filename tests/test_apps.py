@@ -90,7 +90,7 @@ class TestBundle(unittest.TestCase):
         rosapps.set_hermes(True, self.env)
         p = rosapps.save_bundle(self.bundle(), self.env)
         self.assertTrue(p.is_relative_to(Path(self.tmp.name)))
-        self.assertEqual(json.loads(p.read_text())["codes"], ["C110"])
+        self.assertEqual(json.loads(p.read_text(encoding="utf-8"))["codes"], ["C110"])
 
     def test_extra_fields_or_residual_secrets_are_refused(self):
         rosapps.set_hermes(True, self.env)
@@ -111,10 +111,10 @@ class TestMaintainer(unittest.TestCase):
             for i, line in enumerate([13, 30, 64]):
                 b = rosapps.make_bundle(version="1.6.0", stage="manuscript", check="readability",
                                         message=f"[manuscript] [readability] m.md:{line} pre-registered but no registry [C110]")
-                (inbox / f"{i}.json").write_text(json.dumps(b))
+                (inbox / f"{i}.json").write_text(json.dumps(b), encoding="utf-8")
             other = rosapps.make_bundle(version="1.6.0", stage="figures", message="figure leaks [C113]")
-            (inbox / "x.json").write_text(json.dumps({**other, "manuscript": "must be ignored"}))
-            (inbox / "junk.json").write_text("not json")
+            (inbox / "x.json").write_text(json.dumps({**other, "manuscript": "must be ignored"}), encoding="utf-8")
+            (inbox / "junk.json").write_text("not json", encoding="utf-8")
             cl = rosapps.clusters(rosapps.load_bundles(inbox))
             self.assertEqual(sorted(c["count"] for c in cl), [1, 3])
             big = next(c for c in cl if c["count"] == 3)
@@ -218,7 +218,7 @@ class TestMaintainerServer(ServerCase):
         inbox = Path(self.tmp.name) / "inbox"
         inbox.mkdir()
         b = rosapps.make_bundle(version="1.6.0", stage="figures", check="figure text", message="leak [C113]")
-        (inbox / "a.json").write_text(json.dumps(b))
+        (inbox / "a.json").write_text(json.dumps(b), encoding="utf-8")
         base = self.start("maintainer", rosctl.maintainer_routes(inbox))
         h = {"X-Ros-Token": "t0ken-for-tests"}
         d = json.loads(self.get(base + "/api/clusters", h)[1])

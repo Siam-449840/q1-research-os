@@ -95,7 +95,7 @@ def guide_files(root: Path) -> List[Path]:
 
 
 def readable_texts(root: Path, files: Sequence[Path]) -> Dict[str, str]:
-    return {str(p.relative_to(root)): page_text(p) for p in files if p.suffix.lower() in READABLE}
+    return {p.relative_to(root).as_posix(): page_text(p) for p in files if p.suffix.lower() in READABLE}
 
 
 def exemplar_texts(root: Path) -> Dict[str, str]:
@@ -270,11 +270,13 @@ _ROLE_KEYS = {_role_key(r) for r in CREDIT_ROLES}
 def credit_problems(section: str) -> List[str]:
     """Contribution items that are not one of the 14 CRediT roles ('Name: Role, Role' or 'Role: names'). [C108]"""
     out = []
+    structured = False
     for line in section.splitlines():
         line = re.sub(r"^\s*[-*+]\s*", "", line).strip()
         for seg in re.split(r";\s*(?=[^;:]*:)", line):
             if ":" not in seg:
                 continue
+            structured = True
             left, right = seg.split(":", 1)
             if _role_key(left) in _ROLE_KEYS:
                 continue
@@ -282,6 +284,9 @@ def credit_problems(section: str) -> List[str]:
                 item = re.sub(r"^\s*and\s+", "", item.strip()).rstrip(". ").strip()
                 if item and _role_key(item) not in _ROLE_KEYS:
                     out.append(f"'{item}' is not a CRediT role (use: {'; '.join(CREDIT_ROLES)}) [C108]")
+    if not structured:
+        out.append(f"author contributions must list official CRediT roles in 'Author: Role, Role' or 'Role: Authors' form "
+                   f"(roles: {'; '.join(CREDIT_ROLES)}) [C108]")
     return out
 
 
@@ -335,7 +340,7 @@ def _keep_raw(root: Path, stamp: str, name: str, data: dict) -> str:
     raw = root / DISCOVERY_RAW / f"{stamp}_{name}.json"
     raw.parent.mkdir(parents=True, exist_ok=True)
     raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    return str(raw.relative_to(root))
+    return raw.relative_to(root).as_posix()
 
 
 def _pick_source(data: dict, journal: str) -> dict:
@@ -412,17 +417,19 @@ def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes)
     head = data[:2048].lower()
     ext = ".pdf" if data.startswith(b"%PDF-") else ".html" if (b"<html" in head or b"<!doctype" in head) else ".txt"
     target = root / folder / f"{name}{ext}"
+    sidecar = target.with_suffix(".txt") if ext == ".pdf" else None
     if target.exists():
-        raise ValueError(f"{target.relative_to(root)} exists; choose another --name (saved pages are never overwritten)")
+        raise ValueError(f"{target.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
+    if sidecar is not None and sidecar.exists():
+        raise ValueError(f"{sidecar.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(data)
     written = [target]
     if ext == ".pdf":
         text = rosaccess.pdf_to_text(data)
-        if text.strip():
-            copy = target.with_suffix(".txt")
-            copy.write_text(text, encoding="utf-8")
-            written.append(copy)
+        if text.strip() and sidecar is not None:
+            sidecar.write_text(text, encoding="utf-8")
+            written.append(sidecar)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     for p in written:
         rosauto.append_row(root / folder / SOURCES_NAME, SOURCES_HEADER, {

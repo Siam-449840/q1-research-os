@@ -1,48 +1,60 @@
-# review: Adversarial Q1 review
+# Stage 9 (`review`): Independent Adversarial Q1 Review Panel
 
-**Goal:** find every reason a Q1 journal could reject the paper, and fix it before submission.
+## Goal
+Subject the manuscript to four independent adversarial reviewers (`editor`, `methods`, `domain`, `reproducibility`) with model/human diversity, strict 15-dimension scorecard grounding (`>= 4` on every dimension), zero unresolved major issues, a review-stage gap hunt, and human random spot-checks (`C46`, `C47`, `C56`, `C71`, `C91`, `H10`–`H21`, `H27`).
 
-## Steps
+## Step-by-Step Procedure (One Action Per Step)
 
-1. Run the `q1-review` skill. It must use **fresh, independent reviewers** that did not write the
-   paper: a new agent session, a subagent with no drafting history, or a different model. Reviewers get
-   only: `manuscript/`, figures, `refs/refs.bib`, `.ros/core/Q1_RUBRIC.md`, the domain reporting
-   checklist and the target journal's scope.
-2. Panel: (a) methods/statistics expert, (b) domain expert, (c) handling editor (runs the desk-reject
-   simulation first), (d) reproducibility auditor (tries to rerun `analysis/run_all.sh` from a clean
-   clone and checks NUMBER_PROVENANCE by script).
-3. Each reviewer writes major and minor issues to `review/ISSUES.csv` and a report (≥ 150 words) to
-   `review/REVIEW_editor_vN.md`, `REVIEW_methods_vN.md`, `REVIEW_domain_vN.md`,
-   `REVIEW_reproducibility_vN.md`. The gate requires all four.
-4. The editor consolidates scores into `review/Q1_SCORECARD.csv` (every dimension, score 1–5, evidence,
-   and the `reviewer` role that gave it; `self`/`author` are rejected as not independent).
-5. Run the literature audit tools (see `q1-verify`): `academic-refchecker`, `bibvet`, and an
-   adversarial PaperQA2 query "What evidence contradicts our main claims?" if allowed.
-6. Fix loop: address each major issue (new analysis → back to analysis/recompute/figures with deviations logged; text →
-   manuscript). Mark `resolved` with a note, or `justified` with a written argument. Re-review the changed parts
-   with a fresh reviewer.
-7. **Gap hunt.** Copy `review/GAP_HUNT_TEMPLATE.md` to `review/GAP_HUNT_review.md` and hunt for what a hostile
-   reviewer would find: confounders, assumptions, contradictions, negative results, edge cases, statistical risks
-   and unexplored connections. Label every item with exactly one of `[VERIFIED: evidence]`, `[INFERRED: evidence]`,
-   `[HYPOTHESIS]` or `[UNKNOWN]` (evidence = a @citekey or DOI in refs.bib, or a project file such as
-   `results/x.csv#L4`). An empty category needs `None found.` and `Searched: <how>`. Never upgrade a hypothesis to
-   VERIFIED without the evidence; open items are shown to the owner.
-8. Repeat until every dimension ≥ 4 and no major issue is open. Then `rosctl gate review`.
+1. Generate and verify the stage reading manifest (`C128`):
+   ```bash
+   rosctl context review
+   # Read every manifest file, write notes/ctx_review.md with L<n> + verbatim quotes
+   rosctl context review --save-from notes/ctx_review.md
+   rosctl context review --check
+   ```
+   - **If `rosctl context review --check` fails:** stop and fix the summary first.
+2. Run four independent reviews in fresh contexts (giving ONLY `manuscript/`, `manuscript/figures/`, `refs/refs.bib`, `.ros/core/Q1_RUBRIC.md`, `.ros/domain/REPORTING.md`, `.ros/domain/PITFALLS.md`, and `submission/JOURNAL_PROFILE.md`) and write (>= 150 words each):
+   - `review/REVIEW_editor_vN.md` (with `SCORE|<dimension>|<1-5>|<file:line evidence>` for all 15 dimensions)
+   - `review/REVIEW_methods_vN.md`
+   - `review/REVIEW_domain_vN.md`
+   - `review/REVIEW_reproducibility_vN.md`
+   - Every file MUST begin with `Reviewer: <model id or human: name>` (never `self`/`author`/`drafting agent`), and >= 1 reviewer MUST be a human or a model family absent from `ledgers/AI_USAGE_LOG.csv` (`C47`).
+   - **If no independent reviewer model or human is available:** stop and ask the researcher; never fake a different reviewer name.
+3. Build `review/ISSUES.csv` with exact header:
+   `issue_id,reviewer,severity,location,issue,action,status,resolution_note`
+   - Resolve every `major` issue by fixing the underlying code/manuscript, re-running affected gates, and updating `status` (`resolved` or `justified`) with concrete evidence.
+4. Populate `review/Q1_SCORECARD.csv` with exact header:
+   `dimension,score,evidence,reviewer`
+   - Copy each score strictly from the reviewers' `SCORE|...|` lines (NEVER raise any score above the lowest reviewer score, `C71`).
+   - All 15 dimensions MUST be >= `4` to pass `review`; if any dimension is < `4`, fix the paper and obtain a fresh independent review.
+5. Write `review/GAP_HUNT_review.md` covering all 7 hidden-gap categories (`C91`).
+6. Run the review verifiers, stage gate, and review packet generator (`C97`):
+   ```bash
+   rosctl check review
+   rosctl check reviewers
+   rosctl gate review
+   rosctl packet review
+   ```
+7. STOP and hand `review/PACKET_review.md` to the researcher. The researcher personally performs the random number/claim spot-checks (`C56`), confirms `H10`–`H21` + `H27`, and runs `rosctl approve review` in their terminal.
 
-## Human gate
+## Worked Example
 
-The owner reads the reviews, the scorecard and the diff of changes, and runs `rosctl approve review`.
-Honest note for the owner: this is an internal standard; real reviewers may still disagree.
+```bash
+rosctl check review
+rosctl check reviewers
+rosctl gate review
+rosctl packet review
+```
+(Researcher runs `rosctl approve review`, then `rosctl gate review` prints `review PASSED`.)
 
-## v1.2 requirements (enforced)
+## Common Mistakes (From Real Evidence)
 
-Each `REVIEW_*.md` contains `Reviewer: <model id or human name>`; at least one reviewer must be a human or a
-model other than the drafting model in `AI_USAGE_LOG.csv` [E89,E135]. At `rosctl approve review` the owner answers
-checklist items H10-H21 and personally verifies a random sample of 3 numbers and 3 claims [E133].
+- **Self-review by the drafting model (`C47`, `E89`):** Blocked because `check_reviewer_diversity` compares `Reviewer:` against `ledgers/AI_USAGE_LOG.csv`.
+- **Raising `Q1_SCORECARD.csv` above the lowest `SCORE` line (`C71`, `E77`):** Blocked fail-closed.
+- **Marking a `major` issue `resolved` without re-running affected gates:** Cumulative gates (`C57`) re-verify `intake` through `review` automatically.
 
-## v1.5 requirements (enforced)
+## Done When
 
-- Each reviewer writes `SCORE|<dimension>|<1-5>|<evidence>` lines for the rubric dimensions they assess.
-  Copy them into `review/Q1_SCORECARD.csv`; a scorecard value above the lowest reviewer score for that
-  dimension, or a dimension no reviewer scored, blocks review (C71).
-- Remind the owner of H27: open the code for each `PROTOCOL_EXECUTION` row before approving.
+- `rosctl check review` and `rosctl check reviewers` exit `0`.
+- `rosctl packet review` reports `gate PASS (0 blockers)`.
+- Researcher runs `rosctl approve review` and `rosctl gate review` prints `review PASSED`.

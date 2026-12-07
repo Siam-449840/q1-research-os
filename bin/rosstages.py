@@ -26,7 +26,33 @@ from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
+import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
+import roshermes  # noqa: E402  (v4.0 local learning agent)
+import roshuman  # noqa: E402  (v4.0 human_review stage & deep revision loop)
+import roslatex  # noqa: E402  (v4.0 LaTeX-first submission & Aries EM 2025 compliance)
+import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verbatim summary gate)
+import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
+import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roslatex import check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roscontext import check_context_summary  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roslang import check_academic_language, check_writing_profile  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosscope import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
+    check_analysis_hygiene,
+    check_output_hygiene,
+    check_scope_creep,
+)
+from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
+    check_captions,
+    check_cleaning_truth,
+    check_figure_consistency,
+    check_ledger_integrity,
+    check_reference_completeness,
+    check_stats_rigor,
+    sync_captions,
+)
 # --------------------------------------------------------------------------- stage checks
 
 def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
@@ -237,8 +263,8 @@ def check_journal_requirements(root: Path) -> Report:
     rep = Report("journal requirements")
     guides = rosreq.guide_files(root)
     readable = rosreq.readable_texts(root, guides)
-    unreadable = [str(g.relative_to(root)) for g in guides if str(g.relative_to(root)) not in readable
-                  and not any(str(g.with_suffix(s).relative_to(root)) in readable for s in rosreq.READABLE)]
+    unreadable = [g.relative_to(root).as_posix() for g in guides if g.relative_to(root).as_posix() not in readable
+                  and not any(g.with_suffix(s).relative_to(root).as_posix() in readable for s in rosreq.READABLE)]
     for msg in rosreq.check_requirements(read_csv(root / rosreq.REQUIREMENTS), readable, unreadable,
                                          rosreq.exemplar_texts(root), rosreq.load_elements()):
         rep.block(msg)
@@ -262,6 +288,14 @@ def check_guideline_versions(root: Path, rel: str, text: str) -> Report:
     return rep
 
 
+def main_manuscript_text(root: Path) -> str:
+    """Main-body manuscript text (excluding supplement/appendix files), stripped of code/comments/references."""
+    supp = set(supplement_files(root))
+    main_files = [p for p in manuscript_files(root) if p not in supp]
+    files = main_files or manuscript_files(root)
+    return "\n".join(strip_code(body_without_references(read_text(p))) for p in files)
+
+
 def check_journal_conformance(root: Path) -> Report:
     """The manuscript meets the target journal's formal limits (sections, words, abstract, keywords, ...). [C73]"""
     profile = read_text(root / rosjournal.PROFILE)
@@ -270,7 +304,7 @@ def check_journal_conformance(root: Path) -> Report:
         rep.block(f"{rosjournal.PROFILE} missing (protocol stage) [C72]")
         return rep
     return _wrap("journal conformance", rosjournal.check_conformance(
-        profile, manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS)))
+        profile, main_manuscript_text(root), read_text(root / rosjournal.HIGHLIGHTS)))
 
 
 def check_presentation(root: Path) -> Report:
@@ -292,8 +326,11 @@ RENDER_FAIL_RE = re.compile(r"^\| ([^|]+?) \| [^|]* \| [^|]* \| FAIL: (.*?) \|$"
 
 def presentation_fingerprint(root: Path) -> str:
     """Hash of everything that changes the rendered pages: the manuscript text and the figure files."""
-    files = manuscript_files(root) + sorted(p for p in (root / "manuscript/figures").glob("*") if p.is_file())
-    return hashlib.sha256("".join(f"{p.relative_to(root)}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
+    files = manuscript_files(root) + sorted(
+        p for p in (root / "manuscript/figures").glob("*")
+        if p.is_file() and p.name != ".gitkeep" and p.name not in OS_METADATA_FILES
+    )
+    return hashlib.sha256("".join(f"{p.relative_to(root).as_posix()}:{sha256_file(p)}\n" for p in files).encode()).hexdigest()
 
 
 def _cell(text: str) -> str:
@@ -303,7 +340,7 @@ def _cell(text: str) -> str:
 def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], pdf_text: str) -> Tuple[int, int]:
     """Compliance matrix (one row per requirement) + one row per page. Returns (failed requirements, flagged pages)."""
     prof = rosjournal.parse_profile(read_text(root / rosjournal.PROFILE))
-    text = manuscript_text(root)
+    text = main_manuscript_text(root)
     try:
         rows = rosjournal.compliance_rows(prof, text, read_text(root / rosjournal.HIGHLIGHTS))
     except ValueError as exc:
@@ -319,7 +356,7 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     out = ["# Render report", "",
            f"<!-- Written by `rosctl render`; do not edit. The submission gate checks it against the PDF and the "
            f"manuscript (C94). Page previews: submission/out/pages/. -->", "",
-           f"- PDF: {pdf.relative_to(root)}", f"- PDF sha256: {sha256_file(pdf)}",
+           f"- PDF: {pdf.relative_to(root).as_posix()}", f"- PDF sha256: {sha256_file(pdf)}",
            f"- Manuscript sha256: {presentation_fingerprint(root)}", f"- Pages: {len(pages)}", f"- Rendered: {now_utc()}",
            "", "## Compliance matrix", "", "| Requirement | Journal | Manuscript | Status |", "|---|---|---|---|"]
     out += [f"| {_cell(r)} | {_cell(j)} | {_cell(m)} | {'FAIL: ' + _cell('; '.join(p)) if p else 'PASS'} |"
@@ -380,24 +417,27 @@ def check_readability(root: Path) -> Report:
         except ValueError:
             limit = None  # check_journal_conformance reports the unreadable value
     if main is not None:
-        rel = str(main.relative_to(root))
+        rel = main.relative_to(root).as_posix()
         body = strip_code(body_without_references(read_text(main)))
         rep.extend(_wrap(rel, rosqa.check_readability(rel, body, limit)))
         rep.extend(_wrap(rel, rosmanu.check_repetition(rel, body)))
         rep.extend(_wrap(rel, rosmanu.check_id_key(rel, body, supplement_key(root))))
     for p in manuscript_files(root):
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(body_without_references(read_text(p))))))
     tables = root / "manuscript/tables"
     for p in sorted(tables.glob("*")) if tables.is_dir() else []:
         if p.suffix.lower() in {".md", ".csv", ".tsv"}:
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()
             rep.extend(_wrap(rel, rosqa.check_leaks(rel, read_text(p))))
     return rep
 
 
+SUPP_NAME_RE = re.compile(r"(?:^|[_\-\s])(?:supp(?:lement(?:ary)?)?|appendix)(?:$|[_\-\s\d])", re.I)
+
+
 def supplement_files(root: Path) -> List[Path]:
-    return [p for p in manuscript_files(root) if re.search(r"supp|appendix", p.stem, re.I)]
+    return [p for p in manuscript_files(root) if SUPP_NAME_RE.search(p.stem)]
 
 
 def supplement_key(root: Path) -> set:
@@ -411,7 +451,7 @@ def check_flowchart(root: Path) -> Report:
     main = main_manuscript(root)
     if main is None:
         return rep
-    rel = str(main.relative_to(root))
+    rel = main.relative_to(root).as_posix()
     text = read_text(main)
     words = None
     m = next((m for m in rosmanu.IMAGE.finditer(text) if rosmanu.FLOW_WORDS.search(m.group("alt"))
@@ -428,7 +468,7 @@ def check_ai_wording(root: Path) -> Report:
     for p in files:
         text = read_text(p)
         if text:
-            rep.extend(_wrap(str(p.relative_to(root)), rosmanu.check_declaration_wording(str(p.relative_to(root)), text)))
+            rep.extend(_wrap(p.relative_to(root).as_posix(), rosmanu.check_declaration_wording(p.relative_to(root).as_posix(), text)))
     return rep
 
 
@@ -462,7 +502,7 @@ def check_separation(root: Path) -> Report:
     """Separate journal parts; bulk tables go to the archive; internal builds are labelled. [C118]"""
     main = main_manuscript(root)
     return _wrap("separated files", rosmanu.check_separation(
-        root, str(main.relative_to(root)) if main else None, [str(p.relative_to(root)) for p in supplement_files(root)]))
+        root, main.relative_to(root).as_posix() if main else None, [p.relative_to(root).as_posix() for p in supplement_files(root)]))
 
 
 FIGURE_TEXT_SUFFIXES = {".pdf", ".svg"}
@@ -474,10 +514,12 @@ def figure_text(path: Path) -> Optional[str]:
     if not tool:
         return None
     try:
-        out = subprocess.run([tool, "-layout", str(path), "-"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run([tool, "-layout", str(path), "-"], capture_output=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
-    return out.stdout if out.returncode == 0 else None
+    if out.returncode == 0:
+        return out.stdout.decode("utf-8", "replace")
+    return None
 
 
 def check_figure_text(root: Path) -> Report:
@@ -488,7 +530,7 @@ def check_figure_text(root: Path) -> Report:
                   if p.is_file() and p.suffix.lower() in FIGURE_TEXT_SUFFIXES
                   and (d == "manuscript/figures" or re.search(r"graphical", p.name, re.I)))
     for p in figs:
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         text = rosmanu.svg_text(p) if p.suffix.lower() == ".svg" else figure_text(p)
         if text is None:
             rep.warn(f"{rel}: text could not be read (install poppler's pdftotext: `rosctl doctor`); figure words "
@@ -532,6 +574,8 @@ def stage_data(root: Path, state: dict) -> Report:
                       f"every file in it [C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
+    rep.extend(check_cleaning_truth(root))
+    rep.extend(check_hermes_rules(root, stage="data"))
     if "primary-data" in project_modes(state):
         rep.extend(check_participant_ethics(root, rows))
     return rep
@@ -572,6 +616,11 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_outputs(root))
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
+    rep.extend(check_stats_rigor(root))
+    rep.extend(check_analysis_hygiene(root))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "analysis"))
+    rep.extend(check_hermes_rules(root, stage="analysis"))
     return rep
 
 
@@ -587,7 +636,7 @@ def stage_figures(root: Path, state: dict) -> Report:
         rep.block("manuscript/figures/ has no figures")
     widths, min_pt = _figure_rules(root, rep)
     for p in figs:
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
         row = manifest.get(rel)
         if row is None:
             rep.block(f"{rel} not in ledgers/FIGURE_MANIFEST.csv")
@@ -598,12 +647,14 @@ def stage_figures(root: Path, state: dict) -> Report:
             rep.block(f"{rel}: colorblind_safe must be 'yes'")
         if p.suffix.lower() in RASTER_SUFFIXES:
             _check_raster_dpi(p, rel, row, rep)
-        _check_figure_script(read_text(root / row.get("script", "")), rel, row.get("script", ""), min_pt, rep)
+        _check_figure_script(read_text(root / row.get("script", "")), rel, row.get("script", ""), min_pt, rep, root)
         if widths:
             check_figure_width(p, rel, widths, rep)
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
     rep.extend(check_figure_text(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_hermes_rules(root, stage="figures"))
     return rep
 
 
@@ -626,9 +677,31 @@ def _figure_rules(root: Path, rep: Report) -> Tuple[Optional[List[float]], Optio
         return None, None
 
 
-def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optional[float], rep: Report) -> None:
+SVG_FONT_RE = re.compile(r'font-size\s*=\s*["\'](\d+(?:\.\d+)?)(?:pt|px)?["\']', re.I)
+
+
+def _is_rosmanu_flowchart(root: Optional[Path], rel: str, script_rel: str) -> bool:
+    if root is None or not rel.lower().endswith(".svg") or not script_rel.lower().endswith(".json"):
+        return False
+    rec = output_manifest(root).get(rel)
+    cmd = str((rec or {}).get("command") or "")
+    return "rosmanu.py" in cmd and " draw " in f" {cmd} "
+
+
+def _check_figure_script(script: str, rel: str, script_rel: str, min_pt: Optional[float], rep: Report,
+                         root: Optional[Path] = None) -> None:
     """The palette and the font sizes are read from the generating script, not taken from the ledger. [C92, E126]"""
     if not script:
+        return
+    if _is_rosmanu_flowchart(root, rel, script_rel):
+        svg_text = read_text(root / rel) if root is not None else ""
+        for msg in rosfig.palette_problems(svg_text):
+            rep.block(f"{rel}: generated SVG {msg} [C92]")
+        svg_sizes = [float(x) for x in SVG_FONT_RE.findall(svg_text)]
+        small = sorted({sz for sz in svg_sizes if min_pt is not None and sz < min_pt})
+        if small:
+            rep.block(f"{rel}: generated SVG sets font size(s) {', '.join(f'{s:g}' for s in small)} pt; the journal's "
+                      f"minimum is {min_pt:g} pt [C92]")
         return
     for msg in rosfig.palette_problems(script):
         rep.block(f"{rel}: {script_rel} {msg} [C92]")
@@ -682,6 +755,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_citations(root))
     rep.extend(check_stats(root))
     rep.extend(check_language(root))
+    rep.extend(check_academic_language(root, state))
     rep.extend(check_style(root))
     rep.extend(check_readability(root))
     rep.extend(check_flowchart(root))
@@ -692,11 +766,25 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_journal_declarations(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
+    rep.extend(check_captions(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_stats_rigor(root, strict_ci=True))
+    rep.extend(check_ledger_integrity(root))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "manuscript"))
+    rep.extend(check_hermes_rules(root, stage="manuscript"))
     return rep
 
 
-GUIDELINE_RE = re.compile(r"TRIPOD|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|\bODD\b|CHEERS|CONSORT|SPIRIT|ARRIVE|"
-                          r"Empirical Standards|ISO 1404[04]", re.I)
+GUIDELINE_RE = re.compile(
+    r"\b(?:TRIPOD(?:\+AI|-AI)?|REFORMS|STROBE|RECORD|PRISMA|MIAPPE|ODD|CHEERS|CONSORT|SPIRIT|ARRIVE|"
+    r"STARD|COREQ|SRQR|CLAIM|SQUIRE|REMARK|TIDieR|GATHER|STREGA|MIAME|MINSEQE|MIQE|STROME-ID|MIxS|"
+    r"COBIDAS|STRENDA|ADEMP|APA JARS|MOOSE|TREND|REFLECT|ODMAP|ROSES|STRANGE|PROBAST|BIDS|"
+    r"FAIR|AEA|DA-RT)\b"
+    r"|(?i:\b(?:ACL Responsible NLP|ISO 1404[04]|ISO 14155|ISO 19115|Menlo Report|"
+    r"ACM artifact|NeurIPS|What Works Clearinghouse|Empirical Standards|"
+    r"no single reporting guideline|minimum reporting)\b)"
+)
 MIN_CHECKLIST_ITEMS = 8
 
 
@@ -768,7 +856,7 @@ def check_metric_split(root: Path) -> Report:
     for line in manuscript_text(root).splitlines():
         if not METRIC_RE.search(line):
             continue
-        for tok in NUMBER_RE.findall(line):
+        for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
             rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
             if rows and all(TRAIN_RE.search(" ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])) for r in rows):
                 rep.block(f"performance value {tok} comes from training data ('{line.strip()[:60]}'); report held-out results [E47]")
@@ -838,6 +926,23 @@ def check_gap_hunt(root: Path, stage: str) -> Report:
     return rep
 
 
+def _norm_model(name: str) -> str:
+    clean = re.sub(r"\([^)]*\)", "", name)
+    return re.sub(r"[\s._-]+", "", clean.strip().lower())
+
+
+def _model_keys(rows: List[Dict[str, str]]) -> set:
+    keys = set()
+    for r in rows:
+        m = _norm_model(r.get("model", ""))
+        v = _norm_model(r.get("model_version", ""))
+        if m:
+            keys.add(m)
+            if v:
+                keys.add(m + v)
+    return keys
+
+
 def check_pre_review(root: Path, stage: str) -> Report:
     """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
     changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
@@ -849,10 +954,10 @@ def check_pre_review(root: Path, stage: str) -> Report:
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
     who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
-    used = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")} - {""}
+    used = _model_keys(read_csv(root / "ledgers/AI_USAGE_LOG.csv"))
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
-    elif who.group(1).strip().lower() in used:
+    elif _norm_model(who.group(1)) in used:
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
     elif not used:
@@ -867,22 +972,47 @@ def check_pre_review(root: Path, stage: str) -> Report:
 def check_reviewer_diversity(root: Path) -> Report:
     """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
     rep = Report("reviewer diversity")
-    drafting = {r.get("model", "").strip().lower() for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-                if re.search(r"draft|writ", r.get("purpose", ""), re.I)}
+    drafting = _model_keys([r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
+                            if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)])
     reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
         m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)
         if not m:
-            rep.block(f"{p.relative_to(root)} must state 'Reviewer: <model id or human name>' [E89]")
+            rep.block(f"{p.relative_to(root).as_posix()} must state 'Reviewer: <model id or human name>' [E89]")
         else:
-            reviewers.append(m.group(1).strip().lower())
+            reviewers.append(_norm_model(m.group(1)))
     if reviewers and all(r in drafting for r in reviewers):
         rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
     return rep
 
 
+def stage_human_review(root: Path, state: dict) -> Report:
+    """Human-only review & multi-round deep revision stage before submission. [C126, H30]"""
+    rep = Report("human_review")
+    rep.extend(check_human_review_lock(root, state))
+    rounds = read_csv(root / roshuman.ROUNDS_REL)
+    if not rounds:
+        rep.block(
+            f"{roshuman.ROUNDS_REL} has no analysed round yet: review {roshuman.BRIEF_REL}, make any edits in your "
+            f"editor, and run `rosctl human-review analyse` before signing off [C126]"
+        )
+    # Re-verify manuscript integrity after human edits so accidental breaks are caught before sign-off
+    rep.extend(check_numbers(root))
+    rep.extend(check_citations(root))
+    rep.extend(check_captions(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_stats_rigor(root, strict_ci=True))
+    rep.extend(check_ledger_integrity(root))
+    rep.extend(check_ai_wording(root))
+    rep.extend(check_academic_language(root, state))
+    rep.extend(check_hermes_rules(root, stage="human_review"))
+    return rep
+
+
 def stage_submission(root: Path, state: dict) -> Report:
     rep = Report("submission")
+    if state.get("human_review_freeze"):
+        rep.extend(check_human_review_lock(root, state))
     for f in sorted((root / "manuscript").glob("_*.md")):
         rep.block(f"manuscript/{f.name} was never checked (leading underscore): merge it into a checked file or remove it "
                   f"before submission [E39,E1]")
@@ -891,15 +1021,24 @@ def stage_submission(root: Path, state: dict) -> Report:
     if re.search(r"^\s*[-*]\s*\[ \]", checklist, re.M):
         rep.block("SUBMISSION_CHECKLIST.md has unchecked '- [ ]' items")
     journals = read_csv(root / "submission/JOURNAL_CHECK.csv")
-    if not any(r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date") for r in journals):
+    verified_rows = [r for r in journals if r.get("owner_verified", "").lower() == "yes" and r.get("quartile_source") and r.get("checked_date")]
+    if not verified_rows:
         rep.block("JOURNAL_CHECK.csv needs a row with quartile_source, checked_date and owner_verified=yes")
+    elif not any(re.match(r"^https://", (r.get("ai_policy_url") or "").strip(), re.I) for r in verified_rows):
+        rep.block("JOURNAL_CHECK.csv needs a verifiable https:// ai_policy_url on the owner_verified=yes row (with checked_date) [E75, C117]")
     if not rosreq.guide_files(root):
         rep.block("download the journal's current guide for authors to submission/GUIDE_FOR_AUTHORS.(pdf|html|txt) or "
                   "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
     rep.extend(check_render_report(root))
     rep.extend(check_separation(root))
+    rep.extend(check_reference_completeness(root))
+    rep.extend(check_latex_submission(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
+    rep.extend(check_academic_language(root, state))
+    rep.extend(check_output_hygiene(root))
+    rep.extend(check_scope_creep(root, "submission"))
+    rep.extend(check_hermes_rules(root, stage="submission"))
     for rel in SUBMISSION_TEXTS:
         text = read_text(root / rel)
         if text:
@@ -1190,6 +1329,7 @@ def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
                             f"`rosctl approve {st}`")
     total.extend(check_approval_integrity(root, state, upto, entries, {}))
     total.extend(check_checklist_overrides(root))
+    total.extend(check_context_summary(root, upto))
     return total
 
 

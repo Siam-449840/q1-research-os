@@ -22,6 +22,21 @@
 - **Communication language (agent → owner):** বাংলা for explanations, English for the manuscript
 - **Deadline / time budget:** 12 weeks, about 15 hours per week
 
+### Writing Profile
+
+- **Author count:** multiple (2)
+- **Manuscript language:** English
+- **English variant:** UK
+- **Discipline style:** STEM (Elsevier)
+- **Voice preference:** journal default
+- **Journal language guide URL:** https://www.sciencedirect.com/journal/field-crops-research/publish/guide-for-authors
+- **Guide — language:** "Please write your text in good English (American or British usage is accepted, but not a mixture of these)."
+- **Guide — US/UK English:** "American or British usage is accepted, but not a mixture of these."
+- **Guide — voice and person:** not specified in guide
+- **Guide — tense:** not specified in guide
+- **Guide — abbreviations:** "Define abbreviations that are not standard in this field in a footnote to be placed on the first page of the article."
+- **Guide — units:** "Follow internationally accepted rules and conventions: use the international system of units (SI)."
+
 ## 1. Contribution Statement
 
 We quantify how much random cross-validation overstates the accuracy of satellite-and-weather rice

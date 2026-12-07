@@ -133,7 +133,7 @@ def cited_refs(text: str, bib: Dict[str, str]) -> Tuple[set, set]:
 
 
 def check_weak_pack(fw: Path, root: Path, state: dict) -> Report:
-    """A weak (registry-only) pack must be filled from verified references before literature passes. [C87]"""
+    """A weak (registry-only) pack must be filled from verified references before literature passes. [C88]"""
     rep = Report("domain coverage")
     if domain_coverage(fw, state) != "weak":
         return rep
@@ -142,11 +142,11 @@ def check_weak_pack(fw: Path, root: Path, state: dict) -> Report:
         text = read_text(root / ".ros/domain" / name)
         verified, unverified = cited_refs(text, bib)
         if WEAK_MARKER in text:
-            rep.block(f".ros/domain/{name} still has '{WEAK_MARKER}' lines: fill them from verified sources [C87]")
+            rep.block(f".ros/domain/{name} still has '{WEAK_MARKER}' lines: fill them from verified sources [C88]")
         if not verified:
-            rep.block(f".ros/domain/{name} cites no reference from refs/refs.bib (@citekey or DOI) [C87]")
+            rep.block(f".ros/domain/{name} cites no reference from refs/refs.bib (@citekey or DOI) [C88]")
         for ref in sorted(unverified):
-            rep.block(f".ros/domain/{name} cites {ref}, which is not in refs/refs.bib [C87]")
+            rep.block(f".ros/domain/{name} cites {ref}, which is not in refs/refs.bib [C88]")
     return rep
 
 
@@ -156,7 +156,7 @@ def knowledge_dir(fw: Path) -> Path:
 
 
 def knowledge_target_error(fw: Path, target: str) -> str:
-    """Only domain packs and the discipline registry may change through proposals; core rules never do. [C88]"""
+    """Only domain packs and the discipline registry may change through proposals; core rules never do. [C89]"""
     if target == DISCIPLINES_TARGET:
         return ""
     parts = Path(target).parts
@@ -209,7 +209,7 @@ def save_proposal(fw: Path, prop: dict) -> None:
 
 def propose_knowledge(fw: Path, target: str, text: str, source: str,
                       fetch: Callable = None) -> dict:
-    """Record a proposal after checking its target, its text and that its source resolves. Changes nothing. [C88]"""
+    """Record a proposal after checking its target, its text and that its source resolves. Changes nothing. [C89]"""
     err = knowledge_target_error(fw, target)
     if err:
         raise SystemExit(f"error: {err}")
@@ -221,7 +221,8 @@ def propose_knowledge(fw: Path, target: str, text: str, source: str,
     status = (fetch or rosrefs.http_fetch)(url, {})[0]
     if not 200 <= status < 400:
         raise SystemExit(f"error: source {url} did not resolve (HTTP {status or 'no answer'}); nothing recorded")
-    kid = f"K{len(_proposals(fw)) + 1:04d}"
+    nums = [int(p.stem[1:]) for p in _proposals(fw) if p.stem[1:].isdigit()]
+    kid = f"K{(max(nums) if nums else 0) + 1:04d}"
     updated_content(fw, target, text, source, kid)  # fail now, not at accept, if the result would be invalid
     prop = {"id": kid, "target": target, "text": text.strip(), "source": source, "source_status": status,
             "status": "proposed", "proposed_at": now_utc(), "target_sha256": sha256_file(fw / target)}
@@ -239,7 +240,7 @@ def _bump(fw: Path, action: str, prop: dict) -> int:
 
 
 def accept_knowledge(fw: Path, kid: str) -> int:
-    """Apply a proposal (human only, enforced by the caller), keeping the old bytes for rollback. [C88]"""
+    """Apply a proposal (human only, enforced by the caller), keeping the old bytes for rollback. [C89]"""
     prop = load_proposal(fw, kid)
     if prop["status"] != "proposed":
         raise SystemExit(f"error: {kid} is {prop['status']}, not proposed")
@@ -257,7 +258,7 @@ def accept_knowledge(fw: Path, kid: str) -> int:
 
 
 def rollback_knowledge(fw: Path, kid: str) -> int:
-    """Restore the bytes from before an accepted proposal, only if nothing changed the file since. [C88]"""
+    """Restore the bytes from before an accepted proposal, only if nothing changed the file since. [C89]"""
     prop = load_proposal(fw, kid)
     if prop["status"] != "accepted":
         raise SystemExit(f"error: {kid} is {prop['status']}; only accepted proposals can be rolled back")
@@ -276,7 +277,7 @@ def list_proposals(fw: Path) -> List[dict]:
 
 # ------------------------------------------------------------------ lessons
 def lesson_evidence_error(root: Path, evidence: str) -> str:
-    """A lesson is kept only with checkable evidence: a project file, or a reference in refs.bib. [C89]"""
+    """A lesson is kept only with checkable evidence: a project file, or a reference in refs.bib. [C90]"""
     if evidence.startswith("@") or DOI_IN_TEXT.fullmatch(evidence):
         verified, _ = cited_refs(evidence, parse_bib(root / "refs/refs.bib"))
         return "" if verified else f"{evidence} is not in refs/refs.bib (`rosctl add-ref` it first)"

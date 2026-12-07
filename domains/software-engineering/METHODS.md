@@ -6,8 +6,8 @@
   Delaney A12), Scott–Knott ESD for ranking, mixed-effects models for repeated measures across projects,
   survival analysis for time-to-event (e.g. issue resolution), regression with project fixed effects.
 - **Testing research:** differential testing between implementations; metamorphic relations derived
-  from domain laws; mutation analysis to assess test adequacy; fuzzing with fixed time budgets and
-  repeated trials (≥10 runs, report variance).
+  from domain laws; mutation analysis to assess test adequacy; fuzzing with fixed time budgets (≥24h or justified equivalent) and
+  repeated trials (**≥30 runs** per Klees et al. 2018 ACM CCS, Mann–Whitney U + Vargha–Delaney A12).
 - **Prediction (defect/effort):** time-aware splits (train on past releases, test on future), cross-
   project validation, effort-aware metrics, tuned baselines.
 - **LLM-for-code studies:** fixed model versions and dates, prompts released, multiple runs, contamination

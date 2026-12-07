@@ -32,7 +32,7 @@ Runner = Callable[[List[str], int], Tuple[int, str]]
 def run_cmd(argv: List[str], timeout: int) -> Tuple[int, str]:
     """Exit code and combined output; a missing program or a timeout is a failure, never an exception."""
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, f"{type(exc).__name__}: {exc}"
     return p.returncode, (p.stdout + p.stderr).strip()
@@ -66,7 +66,7 @@ def ram_bytes(run: Runner = run_cmd) -> Optional[int]:
         code, out = run(["sysctl", "-n", "hw.memsize"], 10)
         return int(out) if code == 0 and out.isdigit() else None
     if MEMINFO.is_file():
-        for line in MEMINFO.read_text().splitlines():
+        for line in MEMINFO.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("MemTotal:"):
                 return int(line.split()[1]) * 1024
     return None
@@ -91,7 +91,7 @@ def install_argv(row: Dict[str, str], framework_root: Path) -> Optional[List[str
     if method == "uv":
         return ["uv", "tool", "install", target]
     if method == "uv-lock":
-        pin = json.loads((framework_root / "tools.lock").read_text())[target]
+        pin = json.loads((framework_root / "tools.lock").read_text(encoding="utf-8"))[target]
         url = pin["url"][:-4] if pin["url"].endswith(".git") else pin["url"]
         return ["uv", "tool", "install", f"git+{url}@{pin['commit']}"]
     return None

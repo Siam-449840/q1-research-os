@@ -13,6 +13,7 @@
     <div class="sub" id="inbox"></div>
   </div>
   <div class="spacer"></div>
+  <label class="muted">Search <input type="search" id="search" placeholder="code, stage, text…" aria-label="Search frictions"></label>
   <label class="muted">Show <select id="filter">
     <option value="open">open</option><option value="all">all</option>
   </select></label>
@@ -56,9 +57,11 @@ async function load() {
     ...[["Reports", reports], ["Frictions", all.length], ["Open", open.length],
         ["Fixed", all.filter(c => c.status === "fixed").length]].map(([k, v]) =>
       el("div", {class: "panel"}, el("div", {class: "muted"}, k), el("div", {class: "big"}, v))));
-  const shown = document.getElementById("filter").value === "all" ? all : open;
+  const q = (document.getElementById("search").value || "").trim().toLowerCase();
+  const base = document.getElementById("filter").value === "all" ? all : open;
+  const shown = q ? base.filter(c => `${c.signature} ${(c.codes || []).join(" ")} ${c.stage} ${c.check} ${c.example}`.toLowerCase().includes(q)) : base;
   list.replaceChildren();
-  if (!shown.length) list.append(el("p", {class: "muted"}, all.length ? "No open frictions." : "No bundles in the inbox yet."));
+  if (!shown.length) list.append(el("p", {class: "muted", role: "status", "aria-live": "polite"}, all.length ? "No matching frictions." : "No bundles in the inbox yet."));
   for (const c of shown) {
     const sel = el("select", {}, STATUSES.map(s => { const o = el("option", {value: s}, s); if (s === c.status) o.selected = true; return o; }));
     const note = el("input", {type: "text", placeholder: "note (scrubbed)", size: "40"});
@@ -72,10 +75,15 @@ async function load() {
     const stubBox = el("div");
     const stubBtn = el("button", {class: "small"}, "Draft regression test");
     stubBtn.addEventListener("click", async () => {
-      const s = await api("/api/stub?sig=" + encodeURIComponent(c.signature));
-      const copy = el("button", {class: "small"}, "Copy");
-      copy.addEventListener("click", () => navigator.clipboard.writeText(s.stub));
-      stubBox.replaceChildren(el("pre", {}, s.stub), copy);
+      try {
+        const s = await api("/api/stub?sig=" + encodeURIComponent(c.signature));
+        const copy = el("button", {class: "small"}, "Copy");
+        copy.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(s.stub); msg.textContent = "copied"; }
+          catch (e) { msg.textContent = "select and copy from the box above"; }
+        });
+        stubBox.replaceChildren(el("pre", {}, s.stub), copy);
+      } catch (e) { msg.textContent = e.message; }
     });
     list.append(el("div", {class: "card " + (c.status === "open" ? "bad" : c.status === "fixed" ? "ok" : "warn")},
       el("div", {class: "fix"}, `${c.count}×  ${c.codes.join(", ") || "no code"}  ·  ${c.check || "?"}  ·  stage ${c.stage || "?"}`),
@@ -87,6 +95,7 @@ async function load() {
 }
 document.getElementById("refresh").addEventListener("click", load);
 document.getElementById("filter").addEventListener("change", load);
+document.getElementById("search").addEventListener("input", load);
 load();
 </script>
 </body>

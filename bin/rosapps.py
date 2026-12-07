@@ -174,7 +174,13 @@ def save_bundle(bundle: Dict[str, object], env: Optional[Mapping[str, str]] = No
     out = hermes_dir(env) / "outbox"
     out.mkdir(parents=True, exist_ok=True)
     p = out / f"{str(bundle['created_utc']).replace(':', '')}_{bundle['id']}.json"
-    p.write_text(text, encoding="utf-8")
+    tmp = p.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
     return p
 
 
@@ -230,10 +236,17 @@ def write_triage(inbox: Path, sig: str, status: str, note: str) -> None:
         raise ValueError("bad signature")
     rows = read_triage(inbox)
     rows[sig] = {"signature": sig, "status": status, "note": scrub(note)[:300], "changed_utc": now_utc()}
-    with (inbox / TRIAGE).open("w", encoding="utf-8", newline="") as fh:
-        w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
-        w.writeheader()
-        w.writerows(rows.values())
+    target = inbox / TRIAGE
+    tmp = target.with_suffix(f".{secrets.token_hex(4)}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows.values())
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def clusters(bundles: List[Dict[str, object]], triage: Optional[Dict[str, Dict[str, str]]] = None) -> List[dict]:
@@ -301,7 +314,8 @@ class AppHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+        script_src = "script-src 'self'" if self.server.app == "studio" else "script-src 'self' 'unsafe-inline'"
+        self.send_header("Content-Security-Policy", f"default-src 'self'; {script_src}; "
                          "style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -355,19 +369,29 @@ class AppHandler(BaseHTTPRequestHandler):
             return self._json(404, {"error": "no such endpoint"})
         body = {}
         if method == "POST":
-            if (self.headers.get("Content-Type") or "").split(";")[0] != "application/json":
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
                 return self._json(415, {"error": "JSON only"})
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                return self._json(400, {"error": "bad Content-Length"})
+            if length < 0:
+                return self._json(400, {"error": "bad Content-Length"})
             if length > 100_000:
                 return self._json(413, {"error": "too large"})
             try:
                 body = json.loads(self.rfile.read(length) or b"{}")
             except ValueError:
                 return self._json(400, {"error": "bad JSON"})
+            if not isinstance(body, dict):
+                return self._json(400, {"error": "JSON object expected"})
         try:
             code, obj = fn(query, body)
         except (PermissionError, ValueError) as exc:
             code, obj = 400, {"error": str(exc)}
+        except SystemExit as exc:
+            msg = str(exc.code or "command exited")
+            code, obj = 409, {"error": msg, "needs_migration": "rosctl migrate" in msg}
         except Exception as exc:  # report, never hide: the UI shows the error text  # ros: allow-except shown to the user as an error card
             code, obj = 500, {"error": f"{type(exc).__name__}: {scrub(str(exc))}"}
         self._json(code, obj)

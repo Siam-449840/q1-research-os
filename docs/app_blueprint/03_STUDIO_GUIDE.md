@@ -44,7 +44,7 @@ opened from **AI assistant**, and the owner works in the Studio.
 ## 3. How the AI assistant ("your brain") is connected
 
 1. **Detection.** The Studio looks for each tool's command (`claude`, `codex`, `opencode`, `antigravity`/`agy`) and,
-   on macOS, its app (`Antigravity IDE.app`, `Claude.app`, `Codex.app`). It also shows whether the project has the
+   on macOS, its app (`Antigravity IDE.app`, `Claude.app`, `Codex.app`, `OpenCode.app`). It also shows whether the project has the
    rule files each tool reads (AGENTS.md, CLAUDE.md, GEMINI.md) and the skills folder.
 2. **Open project.**
    - Antigravity opens the project folder, and the task is put on your clipboard to paste into the agent panel.
@@ -99,5 +99,6 @@ submission workbench and the Approvals page. Screenshots taken on the private pi
 - **Background AI runs.** These depend on each tool's own permission settings. Without them, the agent may stop to
   ask for permission, and the job then ends.
 - **Clipboard.** The Antigravity clipboard step uses pbcopy (macOS), clip (Windows) or xclip (Linux).
-- **Desktop app.** The Studio is still a local web page. A Tauri desktop shell (spec §7) can load the same files
-  later.
+- **Desktop app.** Since v3.2.0, `packaging/q1studio.spec` + `bin/rosdesktop.py` package the Studio as a
+  standalone PyInstaller + `pywebview` desktop app (falling back to the system browser when `pywebview` is unavailable).
+  `rosctl studio` continues to launch the same local web server directly.

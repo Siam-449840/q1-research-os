@@ -9,17 +9,17 @@ Journals frequently used for computational/secondary-data agricultural research,
 
 | Fit | Journals (examples) |
 |---|---|
-| Broad / high-impact | Nature Food; Nature Sustainability; Global Change Biology; Environmental Research Letters; PNAS (sustainability science) |
-| Agronomy & crop systems | Field Crops Research; European Journal of Agronomy; Agricultural Systems; Agronomy for Sustainable Development; Crop Journal |
+| Broad / high-impact | Nature Food; Nature Sustainability; Global Change Biology; Environmental Research Letters; Proceedings of the National Academy of Sciences |
+| Agronomy & crop systems | Field Crops Research; European Journal of Agronomy; Agricultural Systems; Agronomy for Sustainable Development; The Crop Journal |
 | Agro-meteorology & climate | Agricultural and Forest Meteorology; Climate Risk Management; Earth's Future |
 | Remote sensing & digital ag | Remote Sensing of Environment; ISPRS Journal of Photogrammetry and Remote Sensing; Computers and Electronics in Agriculture; Precision Agriculture; Smart Agricultural Technology; Plant Phenomics |
 | Soil | Geoderma; Soil Biology and Biochemistry; Catena; SOIL |
 | Water | Agricultural Water Management; Water Resources Research; Journal of Hydrology |
-| Breeding & genomics | Theoretical and Applied Genetics; The Plant Genome; Plant Biotechnology Journal; G3 |
+| Breeding & genomics | Theoretical and Applied Genetics; The Plant Genome; Plant Biotechnology Journal; G3: Genes\|Genomes\|Genetics |
 | Plant protection | Phytopathology; Pest Management Science; Plant Disease |
 | Economics & policy | Food Policy; American Journal of Agricultural Economics; Agricultural Economics; World Development; Global Food Security |
 | Modelling & software | Environmental Modelling & Software; Geoscientific Model Development; Ecological Modelling; Empirical Software Engineering (for software-quality studies of models) |
-| Sustainability & food systems | Journal of Cleaner Production; Resources, Conservation & Recycling; Science of the Total Environment |
+| Sustainability & food systems | Journal of Cleaner Production; Resources, Conservation & Recycling; Global Environmental Change *(Note: Science of the Total Environment was delisted from Web of Science Core Collection by Clarivate on 18 Nov 2025; verify current indexing before targeting)* |
 
 ## Choosing well
 
