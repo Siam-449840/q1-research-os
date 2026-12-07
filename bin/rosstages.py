@@ -752,7 +752,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_reporting_checklist(root))
     rep.extend(check_captions(root))
     rep.extend(check_figure_consistency(root, supplement_key(root)))
-    rep.extend(check_stats_rigor(root))
+    rep.extend(check_stats_rigor(root, strict_ci=True))
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_hermes_rules(root, stage="manuscript"))
     return rep
@@ -983,7 +983,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
     rep.extend(check_citations(root))
     rep.extend(check_captions(root))
     rep.extend(check_figure_consistency(root, supplement_key(root)))
-    rep.extend(check_stats_rigor(root))
+    rep.extend(check_stats_rigor(root, strict_ci=True))
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_hermes_rules(root, stage="human_review"))

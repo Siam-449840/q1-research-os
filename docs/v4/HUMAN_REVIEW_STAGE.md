@@ -15,9 +15,11 @@ after `review` (position 9) and before `submission` (position 11):
    - Captures `.ros/human_review_baseline.json` (hashes, text snapshots, `AI_USAGE_LOG` & `OUTPUT_MANIFEST` row counts).
 2. **Human-Only Edit Enforcement (`C126`, `bin/roshuman.py:check_human_review_lock`)**:
    - Enforces `.claude/settings.json` deny rules (`CLAUDE_REQUIRED_DENY` includes `Edit/Write(/review/HUMAN_REVIEW_SIGN_OFF*)`,
-     `Bash(rosctl human-review sign-off *)`, `Bash(rosctl hermes accept-rule *)`, `Bash(rosctl hermes rollback-rule *)`).
+     `Edit/Write(/review/HUMAN_REVIEW_ROUNDS.csv)`, `Bash(rosctl human-review sign-off*)`, `Bash(rosctl human-review brief*--reset-baseline*)`,
+     `Bash(rosctl hermes accept-rule *)`, `Bash(rosctl hermes reject-rule *)`, `Bash(rosctl hermes rollback-rule *)`, `Bash(rosctl hermes pin-rules*)`).
    - Blocks AI edit markers (`<!-- edited-by-ai -->`, `[AI-EDITED]`), logged direct AI manuscript edits in
-     `AI_USAGE_LOG.csv` after `human_review` opened, and unapproved automated runs that overwrite `manuscript/*.md`.
+     `AI_USAGE_LOG.csv` after `human_review` opened, unapproved automated `rosctl run` commands that overwrite `manuscript/*.md` (even on non-zero exit),
+     and any forged or hand-edited `review/HUMAN_REVIEW_ROUNDS.csv` lacking a hash-chain-verified `human-review-analyse` `rounds_sha` in `ledgers/STAGE_MANIFEST.jsonl`.
 3. **Multi-Round Analysis & Hermes Local Learning (`rosctl human-review analyse`)**:
    - Diffs every human-edited file against the previous snapshot (`r1, r2, ...`), logs round stats to
      `review/HUMAN_REVIEW_ROUNDS.csv`.
@@ -34,5 +36,7 @@ after `review` (position 9) and before `submission` (position 11):
    - `stage_submission` re-verifies the frozen hash; any post-sign-off change to `manuscript/*.md` blocks until re-signed.
 5. **Backwards Compatibility (`rosctl migrate`)**:
    - Projects on state `v1` (S0–S10) or `v2` (v2/v3.x 12 stages) migrate cleanly via `rosctl migrate`: backs up to
-     `state.v1.json` or `state.v2.json`, upgrades `ledgers/FIGURE_MANIFEST.csv` with `caption`, merges v4 deny rules into
-     `.claude/settings.json`, preserves all existing `passed` and `approvals`, and opens `human_review` before `submission`.
+     `state.v1.json` or `state.v2.json`, upgrades `ledgers/FIGURE_MANIFEST.csv` with `caption` (backfilling existing
+     manuscript embeds atomically), migrates `blocked.stage`, refreshes local stage playbooks, merges v4 deny rules into
+     `.claude/settings.json`, preserves all existing `passed` and `approvals` (noting grandfathered pre-v4 `submission`
+     records if present), and opens `human_review` before `submission`.

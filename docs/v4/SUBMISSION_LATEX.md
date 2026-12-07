@@ -24,9 +24,9 @@
    - **Security/build:** shell-escape packages (`minted`, `\tikzexternalize`, `\write18`) blocked; requires `%!TEX TS-program = xelatex` on line 1 when `fontspec`/`xeCJK` is used, and `% !BIB TS-program = biber` when `biblatex` uses `backend=biber`.
    - **Upload sequence:** writes `UPLOAD_ORDER.txt` matching EM's 7-step upload order.
 5. **Compiler & Log Verifier (`--compile`, `parse_latex_log`)**:
-   - Runs `latexmk -pdf -interaction=nonstopmode -halt-on-error` (or `-xelatex` when declared) without `-shell-escape`.
+   - Runs `latexmk -norc -no-shell-escape -pdf -interaction=nonstopmode -halt-on-error` (or `-xelatex` when declared), blocks `.latexmkrc`/`latexmkrc` files, rejects leading-dash filenames, and scans `.tex`/`.cls`/`.sty` for `\write18`, `\ShellEscape`, `\input|`, and `\openin`/`\openout`.
    - If TeX Live / `latexmk` / `pdflatex` is not installed on the host, returns exit code `2` with an explicit install hint — **never fakes compilation**.
-   - Strict `.log` verifier blocks any `! ` LaTeX error, unresolved reference/citation, or `Overfull \hbox` exceeding `10.0pt`.
+   - Strict `.log` verifier blocks any `! ` LaTeX error, unresolved reference/citation, `Overfull \hbox` exceeding `10.0pt`, stale `manuscript.log` (older than `manuscript.tex`), `manuscript.pdf` without `manuscript.log`, or missing `manuscript.log` when a TeX compiler is installed on the host.
 6. **Upgraded Word (DOCX) Path (`rosctl export-docx`)**:
    - Supports journal `submission/reference.docx` and CSL citation style, then runs `roslatex.polish_docx()` on `word/document.xml` to apply justified body paragraphs, centred titles/figures, and continuous line numbers whenever `REQUIREMENTS.csv` / `JOURNAL_PROFILE.md` calls for line numbers.
 7. **Full Submission Pack (`rosctl build-pack`)**:

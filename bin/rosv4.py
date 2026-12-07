@@ -18,12 +18,15 @@ import csv
 import json
 import math
 import re
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from rosbase import (
     CITE_RE,
+    STATE_FILE,
+    STATE_VERSION,
     Report,
     protocol_core,
     read_csv,
@@ -220,6 +223,17 @@ def check_captions(root: Path) -> Report:
                     )
 
     # 3) Single source of truth: manifest caption vs markdown embed + duplicate caption inside SVG/PDF
+    if manifest_rows and not has_cap_col:
+        st_path = root / STATE_FILE
+        try:
+            st_ver = int(json.loads(st_path.read_text(encoding="utf-8")).get("version", 0)) if st_path.is_file() else 0
+        except (OSError, ValueError, TypeError):
+            st_ver = 0
+        if st_ver >= STATE_VERSION:
+            rep.block(
+                "ledgers/FIGURE_MANIFEST.csv is missing the required 'caption' column on a v4 project; "
+                "run `rosctl migrate` or add a 'caption' column [C120]"
+            )
     for name, row in manifest_by_name.items():
         fig_rel = row.get("figure_file", "")
         man_cap = _norm_space(row.get("caption", ""))
@@ -276,29 +290,97 @@ def _attr_float(attrs: str, name: str, default: Optional[float] = None) -> Optio
     return float(m.group(1)) if m else default
 
 
+_TRANSLATE_RE = re.compile(r"translate\(\s*([-+]?\d+(?:\.\d+)?)(?:[\s,]+([-+]?\d+(?:\.\d+)?))?\s*\)")
+_NUM_PREFIX_RE = re.compile(r"^\s*([-+]?\d+(?:\.\d+)?)")
+
+
+def _parse_translate(transform: str) -> Tuple[float, float, bool]:
+    if not transform:
+        return 0.0, 0.0, False
+    tx, ty, found = 0.0, 0.0, False
+    for m in _TRANSLATE_RE.finditer(transform):
+        tx += float(m.group(1))
+        ty += float(m.group(2)) if m.group(2) is not None else 0.0
+        found = True
+    return tx, ty, found
+
+
+def _num_prefix(val: Optional[str]) -> Optional[float]:
+    if not val:
+        return None
+    m = _NUM_PREFIX_RE.match(val)
+    return float(m.group(1)) if m else None
+
+
 def _svg_text_overlaps(svg_text: str) -> List[str]:
-    """Heuristic bounding-box collision check for SVG <text> labels (catches overlapping ticks/annotations)."""
+    """Heuristic bounding-box collision check for SVG <text> labels (supports <g transform='translate(...)'>)."""
     boxes: List[Tuple[float, float, float, float, str]] = []
-    for attrs, raw in SVG_TEXT_BOX_RE.findall(svg_text):
-        label = _norm_space(re.sub(r"<[^>]+>", " ", raw))
-        if not label:
-            continue
-        x = _attr_float(attrs, "x")
-        y = _attr_float(attrs, "y")
-        if x is None or y is None:
-            continue
-        fs = _attr_float(attrs, "font-size", 10.0) or 10.0
-        w = max(fs * 0.55 * len(label), fs)
-        h = fs * 0.9
-        anchor = (re.search(r'text-anchor\s*=\s*["\'](\w+)', attrs) or [None, "start"])[1]
-        if anchor == "middle":
-            x0, x1 = x - w / 2, x + w / 2
-        elif anchor == "end":
-            x0, x1 = x - w, x
-        else:
-            x0, x1 = x, x + w
-        y0, y1 = y - h, y
-        boxes.append((x0, y0, x1, y1, label))
+    parsed_xml = False
+    try:
+        root_el = ET.fromstring(svg_text)
+        parsed_xml = True
+
+        def _walk(el: ET.Element, tx: float, ty: float, has_tr: bool) -> None:
+            dx, dy, tr = _parse_translate(el.attrib.get("transform", ""))
+            nx, ny, ntr = tx + dx, ty + dy, has_tr or tr
+            tag = el.tag.rsplit("}", 1)[-1].lower()
+            if tag == "text":
+                label = _norm_space("".join(el.itertext()))
+                if label:
+                    xv = _num_prefix(el.attrib.get("x"))
+                    yv = _num_prefix(el.attrib.get("y"))
+                    if xv is not None and yv is not None:
+                        x, y = xv + nx, yv + ny
+                    elif ntr:
+                        x, y = (xv or 0.0) + nx, (yv or 0.0) + ny
+                    else:
+                        x, y = None, None
+                    if x is not None and y is not None:
+                        style = el.attrib.get("style", "")
+                        fs = _num_prefix(el.attrib.get("font-size"))
+                        if fs is None:
+                            ms = re.search(r"font-size\s*:\s*([-+]?\d+(?:\.\d+)?)", style)
+                            fs = float(ms.group(1)) if ms else 10.0
+                        w = max(fs * 0.55 * len(label), fs)
+                        h = fs * 0.9
+                        anchor = el.attrib.get("text-anchor")
+                        if not anchor:
+                            ma = re.search(r"text-anchor\s*:\s*(\w+)", style)
+                            anchor = ma.group(1) if ma else "start"
+                        if anchor == "middle":
+                            x0, x1 = x - w / 2, x + w / 2
+                        elif anchor == "end":
+                            x0, x1 = x - w, x
+                        else:
+                            x0, x1 = x, x + w
+                        boxes.append((x0, y - h, x1, y, label))
+            for child in el:
+                _walk(child, nx, ny, ntr)
+
+        _walk(root_el, 0.0, 0.0, False)
+    except ET.ParseError:
+        parsed_xml = False
+
+    if not parsed_xml:
+        for attrs, raw in SVG_TEXT_BOX_RE.findall(svg_text):
+            label = _norm_space(re.sub(r"<[^>]+>", " ", raw))
+            if not label:
+                continue
+            x = _attr_float(attrs, "x")
+            y = _attr_float(attrs, "y")
+            if x is None or y is None:
+                continue
+            fs = _attr_float(attrs, "font-size", 10.0) or 10.0
+            w = max(fs * 0.55 * len(label), fs)
+            h = fs * 0.9
+            anchor = (re.search(r'text-anchor\s*=\s*["\'](\w+)', attrs) or [None, "start"])[1]
+            if anchor == "middle":
+                x0, x1 = x - w / 2, x + w / 2
+            elif anchor == "end":
+                x0, x1 = x - w, x
+            else:
+                x0, x1 = x, x + w
+            boxes.append((x0, y - h, x1, y, label))
     overlaps: List[str] = []
     for i in range(len(boxes)):
         ax0, ay0, ax1, ay1, al = boxes[i]
@@ -321,16 +403,21 @@ def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> R
     ms_text = "\n".join(strip_code(body_without_references(read_text(p))) for p in manuscript_files(root))
     prov_vals = {(r.get("value") or "").strip() for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv") if r.get("value")}
 
-    # Map figure numbers -> known panels from caption + SVG text
+    # Map figure numbers -> known panels from caption + SVG text (with sequential index fallback when 'Fig. N' omitted)
     fig_panels: Dict[str, set] = {}
+    seq_idx = 0
     for cap, path in rosjournal.CAPTIONED_IMAGE_RE.findall(ms_text):
+        seq_idx += 1
         m = re.match(r"^\s*Fig(?:ure)?\.?\s*(\d+)", cap, re.I)
-        if m:
-            fnum = m.group(1)
-            fig_panels.setdefault(fnum, set()).update(PANEL_TOKEN_RE.findall(cap.lower()))
-            svg_p = (root / "manuscript" / path) if (root / "manuscript" / path).is_file() else (root / path)
-            if svg_p.is_file() and svg_p.suffix.lower() == ".svg":
-                fig_panels[fnum].update(re.findall(r"\(([a-h])\)", rosmanu.svg_text(svg_p) or ""))
+        fnum = m.group(1) if m else str(seq_idx)
+        panels = set(PANEL_TOKEN_RE.findall(cap.lower()))
+        svg_p = _safe_project_path(root, f"manuscript/{path}")
+        if not (svg_p and svg_p.is_file()):
+            svg_p = _safe_project_path(root, path)
+        if svg_p and svg_p.is_file() and svg_p.suffix.lower() == ".svg":
+            panels.update(re.findall(r"\(([a-h])\)", rosmanu.svg_text(svg_p) or ""))
+        if m or panels:
+            fig_panels.setdefault(fnum, set()).update(panels)
     # Verify every panel letter referenced in prose exists on that figure
     for m in re.finditer(r"\bFig(?:ure)?\.?\s*(\d+)\s*\(?([a-h])\)?(?![A-Za-z])", ms_text, re.I):
         fnum, letter = m.group(1), m.group(2).lower()
@@ -554,18 +641,16 @@ def check_cleaning_truth(root: Path) -> Report:
             continue
         text = read_text(f)
         rel = f.relative_to(root).as_posix()
-        # Scope KEY_GUARD_RE near dict comprehensions so unrelated asserts elsewhere in the file cannot mask collisions
-        m_dc = DICT_COMP_JOIN_RE.search(text)
-        window = ""
-        if m_dc:
-            src_lines = text.splitlines()
+        # Inspect EVERY dict comprehension join in the file so a guarded first comprehension cannot mask a later one
+        src_lines = text.splitlines()
+        for m_dc in DICT_COMP_JOIN_RE.finditer(text):
             dc_ln = text[:m_dc.start()].count("\n")
             window = "\n".join(src_lines[max(0, dc_ln - 10):min(len(src_lines), dc_ln + 11)])
-        if DICT_COMP_JOIN_RE.search(text) and not KEY_GUARD_RE.search(window or text):
-            rep.block(
-                f"{rel}: builds a dict keyed by CSV columns without checking for duplicate or empty keys "
-                f"(silent key-collision risk; assert key uniqueness and reject blank keys before joining) [C123]"
-            )
+            if not KEY_GUARD_RE.search(window):
+                rep.block(
+                    f"{rel}:{dc_ln + 1} builds a dict keyed by CSV columns without checking for duplicate or empty keys "
+                    f"(silent key-collision risk; assert key uniqueness and reject blank keys before joining) [C123]"
+                )
 
     # 2) Verify DATA_CLEANING_LOG.csv row counts against actual raw & processed files
     rows = read_csv(root / "ledgers/DATA_CLEANING_LOG.csv")
@@ -584,14 +669,20 @@ def check_cleaning_truth(root: Path) -> Report:
         rin_i, rout_i = int(rin), int(rout)
         if rout_i < rin_i and not rule:
             rep.block(f"ledgers/DATA_CLEANING_LOG.csv:{i} drops {rin_i - rout_i} rows with an empty rule (silent drop) [C123]")
-        # If input_file is an actual CSV in data/raw/, verify rows_in matches actual CSV row count
+        # If input_file is an actual CSV in data/raw/, enforce project containment and verify actual CSV row count
         if inp.startswith("data/raw/") and inp.lower().endswith(".csv"):
-            actual_in = _csv_data_rows(root / inp)
-            if actual_in is not None and actual_in != rin_i:
-                rep.block(
-                    f"ledgers/DATA_CLEANING_LOG.csv:{i} claims rows_in={rin_i} for {inp}, "
-                    f"but the raw file actually has {actual_in} data rows [C123]"
-                )
+            p_in = _safe_project_path(root, inp)
+            if p_in is None:
+                rep.block(f"ledgers/DATA_CLEANING_LOG.csv:{i} input_file '{inp}' escapes the project root [C123]")
+            else:
+                actual_in = _csv_data_rows(p_in)
+                if actual_in is None:
+                    rep.block(f"ledgers/DATA_CLEANING_LOG.csv:{i} references missing raw CSV '{inp}' [C123]")
+                elif actual_in != rin_i:
+                    rep.block(
+                        f"ledgers/DATA_CLEANING_LOG.csv:{i} claims rows_in={rin_i} for {inp}, "
+                        f"but the raw file actually has {actual_in} data rows [C123]"
+                    )
         # Sequential chaining on intermediate table steps ("joined" / same output_file)
         if prev_out is not None and inp.lower() in {"joined", "filtered", "panel", prev_target.lower()}:
             if rin_i != prev_out:
@@ -605,12 +696,18 @@ def check_cleaning_truth(root: Path) -> Report:
     last_out = (last.get("output_file") or "").strip()
     last_n = to_float(last.get("rows_out", ""))
     if last_out.startswith("data/processed/") and last_out.lower().endswith(".csv") and last_n is not None:
-        actual_out = _csv_data_rows(root / last_out)
-        if actual_out is not None and actual_out != int(last_n):
-            rep.block(
-                f"ledgers/DATA_CLEANING_LOG.csv: final rows_out={int(last_n)} does not match "
-                f"{last_out} ({actual_out} actual data rows) [C123]"
-            )
+        p_out = _safe_project_path(root, last_out)
+        if p_out is None:
+            rep.block(f"ledgers/DATA_CLEANING_LOG.csv: output_file '{last_out}' escapes the project root [C123]")
+        else:
+            actual_out = _csv_data_rows(p_out)
+            if actual_out is None:
+                rep.block(f"ledgers/DATA_CLEANING_LOG.csv: final output_file '{last_out}' does not exist [C123]")
+            elif actual_out != int(last_n):
+                rep.block(
+                    f"ledgers/DATA_CLEANING_LOG.csv: final rows_out={int(last_n)} does not match "
+                    f"{last_out} ({actual_out} actual data rows) [C123]"
+                )
     return rep
 
 

@@ -533,11 +533,16 @@ def check_participant_quotes(root: Path) -> Report:
     return _wrap("participant quotes", rosqa.check_participant_quotes(manuscript_text(root), sources))
 
 
+_SCOPED_AI_TASK = (
+    r"(?!\s+(?:to|for|in|during)\s+"
+    r"(?:(?:generate|create|alter|produce|edit|fabricate|manipulate|run|conduct|perform|write|draft)\s+)?"
+    r"(?:raw\s+|primary\s+|data[- ]bearing\s+|original\s+|statistical\s+|experimental\s+)?"
+    r"(?:figures?|images?|plots?|charts?|data(?:\s+(?:analysis|collection|cleaning|processing|generation))?|"
+    r"analysis|analyses|results|tables?|code|experiments?|citations?|references?|peer\s+review))"
+)
 AI_DENIAL_RE = re.compile(
-    r"\bno\s+(?:generative\s+)?(?:ai|llm|artificial\s+intelligence)\s+(?:tools?\s+|technologies?\s+)?(?:was|were)\s+used\b"
-    r"(?!\s+(?:to|for)\s+(?:generate|create|alter|produce|edit)\s+(?:raw\s+|data[- ]bearing\s+)?(?:figures?|images?|plots?|data|results|tables?))"
-    r"|\b(?:did\s+not|never)\s+use\s+(?:any\s+)?(?:generative\s+)?(?:ai|llms?|chatgpt|claude|gemini|codex)\b"
-    r"(?!\s+(?:to|for)\s+(?:generate|create|alter|produce|edit)\s+(?:raw\s+|data[- ]bearing\s+)?(?:figures?|images?|plots?|data|results|tables?))"
+    rf"\bno\s+(?:generative\s+)?(?:ai|llm|artificial\s+intelligence)\s+(?:tools?\s+|technologies?\s+)?(?:was|were)\s+used\b{_SCOPED_AI_TASK}"
+    rf"|\b(?:did\s+not|never)\s+use\s+(?:any\s+)?(?:generative\s+)?(?:ai|llms?|chatgpt|claude|gemini|codex)\b{_SCOPED_AI_TASK}"
     r"|\bprepared\s+without\s+(?:any\s+)?(?:generative\s+)?(?:ai|llm)\s+(?:assistance|tools?)\b",
     re.I,
 )

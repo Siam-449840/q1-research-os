@@ -226,7 +226,9 @@ def _safe_extract_assets(src: Path, dst_dir: Path) -> List[Path]:
                     continue
                 if info.file_size > MAX_EXTRACT_BYTES:
                     raise ValueError(f"zip entry '{name}' exceeds size cap")
-                installed.append(_write_asset_checked(dst_dir, name, zf.read(info), seen, total_bytes))
+                with zf.open(info) as fh:
+                    data = fh.read(MAX_EXTRACT_BYTES + 1)
+                installed.append(_write_asset_checked(dst_dir, name, data, seen, total_bytes))
         return installed
     if tarfile.is_tarfile(src):
         with tarfile.open(src) as tf:
@@ -329,19 +331,20 @@ def verify_template_source(root: Path) -> Report:
     by_rel = {r.get("file", ""): r for r in rows if r.get("file")}
     by_name = {Path(r.get("file", "")).name: r for r in rows if r.get("file")}
 
+    # Always validate \documentclass in submission/out/manuscript.tex even when other template assets are present
+    tex = out_dir / "manuscript.tex"
+    if tex.is_file():
+        dm = re.search(r"\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}", read_text(tex))
+        if dm:
+            cls_name = dm.group(1).strip()
+            known_cls = STANDARD_TEX_CLASSES | {str(m["doc_class"]) for m in TEMPLATE_CATALOG.values()}
+            if cls_name not in known_cls and f"{cls_name}.cls" not in by_name:
+                rep.block(
+                    f"submission/out/manuscript.tex uses unregistered class '{cls_name}'; "
+                    f"install an official publisher template via `rosctl template fetch` [C127]"
+                )
+
     if not found_assets:
-        # Also validate \documentclass in submission/out/manuscript.tex if present
-        tex = out_dir / "manuscript.tex"
-        if tex.is_file():
-            dm = re.search(r"\\documentclass(?:\[[^\]]*\])?\{([^}]+)\}", read_text(tex))
-            if dm:
-                cls_name = dm.group(1).strip()
-                known_cls = STANDARD_TEX_CLASSES | {str(m["doc_class"]) for m in TEMPLATE_CATALOG.values()}
-                if cls_name not in known_cls:
-                    rep.block(
-                        f"submission/out/manuscript.tex uses unregistered class '{cls_name}'; "
-                        f"install an official publisher template via `rosctl template fetch` [C127]"
-                    )
         return rep
     if not rows:
         rep.block(
@@ -503,21 +506,29 @@ def write_em_upload_order(folder: Path) -> Path:
 
 # --------------------------------------------------------------------------- Markdown -> LaTeX converter
 
+_TEX_ESC_MAP = {
+    "\\": r"\textbackslash{}",
+    "{": r"\{",
+    "}": r"\}",
+    "&": r"\&",
+    "%": r"\%",
+    "#": r"\#",
+    "_": r"\_",
+    "^": r"\^{}",
+    "~": r"\textasciitilde{}",
+}
+_TEX_ESC_RE = re.compile(r"([\\{}&%#_^~])")
+
+
 def _tex_escape(text: str) -> str:
-    """Escape LaTeX special chars (including braces `{`/`}`) outside inline math `$...$`."""
+    """Escape LaTeX special chars (including braces `{`/`}`) in a single pass outside inline math `$...$`."""
     parts = re.split(r"(\$[^$\n]+\$)", text)
     out: List[str] = []
     for idx, part in enumerate(parts):
         if idx % 2 == 1:
             out.append(part)
             continue
-        s = part.replace("\\", r"\textbackslash{}")
-        for ch, rep in (
-            ("{", r"\{"), ("}", r"\}"), ("&", r"\&"), ("%", r"\%"),
-            ("#", r"\#"), ("_", r"\_"), ("^", r"\^{}"), ("~", r"\textasciitilde{}"),
-        ):
-            s = s.replace(ch, rep)
-        out.append(s)
+        out.append(_TEX_ESC_RE.sub(lambda m: _TEX_ESC_MAP[m.group(1)], part))
     return "".join(out)
 
 
@@ -758,7 +769,7 @@ def export_latex(
             if src.suffix.lower() in {".png", ".svg"}:
                 for pref in (".pdf", ".eps"):
                     cand = src.with_suffix(pref)
-                    if cand.is_file() and cand.is_relative_to(root.resolve()):
+                    if cand.is_file() and cand.resolve().is_relative_to(root.resolve()):
                         src = cand
                         break
             flat_name = _safe_flat_fig_name(src, used_stems)
@@ -1062,8 +1073,21 @@ def check_latex_submission(root: Path) -> Report:
     log = out / "manuscript.log"
     if log.is_file():
         if log.stat().st_mtime < tex.stat().st_mtime:
-            rep.warn("submission/out/manuscript.log is older than manuscript.tex: re-run `rosctl export-latex --compile`")
+            rep.block("submission/out/manuscript.log is older than manuscript.tex: re-run `rosctl export-latex --compile` [C127]")
         rep.extend(parse_latex_log(read_text(log)))
+    elif (out / "manuscript.pdf").is_file():
+        rep.block(
+            "submission/out/manuscript.pdf exists without submission/out/manuscript.log: "
+            "recompile via `rosctl export-latex --compile` so build logs are verified [C127]"
+        )
+    elif shutil.which("latexmk") or shutil.which("pdflatex"):
+        rep.block(
+            "submission/out/manuscript.log not found (TeX compiler is installed on this host): "
+            "run `rosctl export-latex --compile` before submitting [C127]"
+        )
     else:
-        rep.warn("submission/out/manuscript.log not found: compile with `rosctl export-latex --compile` before submitting")
+        rep.warn(
+            "submission/out/manuscript.log not found (no local TeX compiler installed on this host): "
+            "compile with `rosctl export-latex --compile` on a TeX-equipped machine before submitting"
+        )
     return rep

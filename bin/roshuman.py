@@ -238,18 +238,15 @@ def write_brief(root: Path, state: dict, reset_baseline: bool = False) -> Path:
     return target
 
 
-def _latest_manifest_field(root: Path, event: str, field: str) -> str:
-    mpath = root / "ledgers/STAGE_MANIFEST.jsonl"
-    if not mpath.is_file():
-        return ""
+def _verified_manifest(root: Path) -> Tuple[List[dict], List[str]]:
+    """Read and hash-chain-verify ledgers/STAGE_MANIFEST.jsonl via rosstages.read_manifest."""
+    import rosstages
+    return rosstages.read_manifest(root)
+
+
+def _latest_manifest_field(entries: List[dict], event: str, field: str) -> str:
     found = ""
-    for ln in mpath.read_text(encoding="utf-8", errors="ignore").splitlines():
-        if not ln.strip():
-            continue
-        try:
-            e = json.loads(ln)
-        except ValueError:
-            continue
+    for e in entries:
         if e.get("event") == event and e.get(field):
             found = str(e[field])
     return found
@@ -312,11 +309,20 @@ def check_human_review_lock(root: Path, state: dict) -> Report:
                             f"only the human researcher may edit manuscript prose in this stage [C126]"
                         )
 
-    # 3) Verify HUMAN_REVIEW_ROUNDS.csv integrity against STAGE_MANIFEST if recorded
+    # 3) Verify STAGE_MANIFEST hash chain and HUMAN_REVIEW_ROUNDS.csv integrity (refuse forged rounds logs)
+    entries, chain_problems = _verified_manifest(root)
+    if chain_problems:
+        rep.block(f"ledgers/STAGE_MANIFEST.jsonl hash chain broken ({chain_problems[0]}) [C126]")
     rounds_path = root / ROUNDS_REL
-    logged_rounds_sha = _latest_manifest_field(root, "human-review-analyse", "rounds_sha")
-    if logged_rounds_sha and rounds_path.is_file():
-        if sha256_file(rounds_path) != logged_rounds_sha:
+    rounds_rows = read_csv(rounds_path) if rounds_path.is_file() else []
+    logged_rounds_sha = _latest_manifest_field(entries, "human-review-analyse", "rounds_sha")
+    if rounds_rows:
+        if not logged_rounds_sha:
+            rep.block(
+                f"{ROUNDS_REL} has recorded round(s) without a matching `human-review-analyse` entry in "
+                f"ledgers/STAGE_MANIFEST.jsonl (hand-written/forged rounds log refused) [C126]"
+            )
+        elif sha256_file(rounds_path) != logged_rounds_sha:
             rep.block(
                 f"{ROUNDS_REL} was hand-edited outside `rosctl human-review analyse` (sha256 mismatch vs STAGE_MANIFEST) [C126]"
             )
@@ -330,7 +336,7 @@ def check_human_review_lock(root: Path, state: dict) -> Report:
     if enforce_freeze:
         cur = manuscript_snapshot(root)
         expected = str(freeze["bundle_sha256"])
-        manifest_sha = _latest_manifest_field(root, "approve", "freeze_sha") if "human_review" in approvals else ""
+        manifest_sha = _latest_manifest_field(entries, "approve", "freeze_sha") if "human_review" in approvals else ""
         if manifest_sha and manifest_sha != expected:
             rep.block("state.json human_review_freeze does not match ledgers/STAGE_MANIFEST.jsonl freeze_sha [C126]")
         if cur["bundle_sha256"] != expected:
@@ -469,6 +475,12 @@ def analyse_round(
 
     base["files"] = new_snaps
     _atomic_write_json(root / BASELINE_REL, base)
+    rounds_sha = sha256_file(rounds_path)
+    import rosstages
+    rosstages.append_manifest(
+        root, "human-review-analyse", "human_review",
+        round=f"r{round_num}", rounds_sha=rounds_sha, blockers=len(gate_rep.blockers),
+    )
 
     return {
         "round": f"r{round_num}",
@@ -480,5 +492,5 @@ def analyse_round(
         "blockers": gate_rep.blockers,
         "warnings": gate_rep.warnings,
         "suggestions_file": sug_rel,
-        "rounds_sha": sha256_file(rounds_path),
+        "rounds_sha": rounds_sha,
     }

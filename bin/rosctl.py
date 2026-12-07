@@ -313,7 +313,11 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
     state = json.loads(path.read_text(encoding="utf-8"))
-    old_ver = int(state.get("version", 1))
+    raw_ver = state.get("version", 1)
+    try:
+        old_ver = int(raw_ver)
+    except (TypeError, ValueError):
+        raise SystemExit(f"error: malformed state version {raw_ver!r} in {STATE_FILE}")
     if old_ver >= STATE_VERSION:
         print(f"Already on the latest v4 stage registry (state v{STATE_VERSION}); nothing to do.")
         return 0
@@ -341,6 +345,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         if new.get("approvals"):
             print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
                   "`rosctl approve` for each once.")
+    if ("submission" in new.get("passed", {}) or "submission" in new.get("approvals", {})) and "human_review" not in new.get("approvals", {}):
+        print("Note: pre-v4 'submission' state was grandfathered; run `rosctl human-review brief` before any new submission.")
     print("New stage 'human_review' sits between 'review' and 'submission' (see the 10_human_review playbook).")
     print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
     print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
@@ -818,6 +824,14 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     return 0
 
 
+def _snapshot_outputs(root: Path) -> Dict[str, str]:
+    """Snapshot tracked analysis/figure outputs PLUS manuscript/*.md so C126 catches scripted prose edits."""
+    snap = tracked_outputs(root)
+    for mf in manuscript_files(root):
+        snap[mf.relative_to(root).as_posix()] = sha256_file(mf)
+    return snap
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -825,9 +839,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         print("usage: rosctl run -- <command> [args...]")
         return 2
     start = time.time()
-    before = tracked_outputs(root)
-    for mf in manuscript_files(root):
-        before[mf.relative_to(root).as_posix()] = sha256_file(mf)
+    before = _snapshot_outputs(root)
     started_ns = time.time_ns()
     try:
         code = subprocess.run(cmd, cwd=root).returncode
@@ -836,6 +848,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         code = 127
     if code == 0:
         record_outputs(root, cmd, before, started_ns)
+    else:
+        # Even if a script fails, still record any manuscript/*.md mutations so C126 cannot be bypassed
+        record_outputs(root, cmd, before, started_ns, manuscript_only=True)
     log = root / "ledgers/RUN_LOG.csv"
     new = not log.exists() or log.stat().st_size == 0
     with log.open("a", newline="", encoding="utf-8") as fh:
@@ -848,15 +863,15 @@ def cmd_run(args: argparse.Namespace) -> int:
     return code
 
 
-def record_outputs(root: Path, cmd: List[str], before: Dict[str, str], started_ns: int = 0) -> None:
+def record_outputs(root: Path, cmd: List[str], before: Dict[str, str], started_ns: int = 0,
+                   manuscript_only: bool = False) -> None:
     """Append the files this run created, changed or rewrote, with the analysis code they came from. [E31,E49,E102]"""
-    after = tracked_outputs(root)
-    # Also snapshot manuscript/*.md changes so C126 detects scripts modifying prose during human_review
-    for mf in manuscript_files(root):
-        after[mf.relative_to(root).as_posix()] = sha256_file(mf)
+    after = _snapshot_outputs(root)
     # a deterministic re-run after a code edit rewrites identical bytes; it must still refresh the record
     changed = {p.replace("\\", "/"): sha for p, sha in after.items()
                if before.get(p) != sha or (started_ns and (root / p).stat().st_mtime_ns >= started_ns)}
+    if manuscript_only:
+        changed = {p: sha for p, sha in changed.items() if p.startswith("manuscript/") and p.lower().endswith(".md")}
     if not changed:
         return
     entry = {"at": now_utc(), "command": " ".join(cmd), "commit": git_commit(root), "outputs": changed,
@@ -1177,7 +1192,7 @@ def cmd_add_ref(args: argparse.Namespace) -> int:
 def cmd_fetch_text(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     rc = 0
-    before, started_ns = tracked_outputs(root), time.time_ns()
+    before, started_ns = _snapshot_outputs(root), time.time_ns()
     for key in args.keys:
         try:
             level = rosauto.fetch_text(root, key, rosrefs.http_fetch, rosaccess.http_get_bytes)
@@ -1648,8 +1663,6 @@ def cmd_human_review(args: argparse.Namespace) -> int:
         return 0
     if args.action == "analyse":
         res = roshuman.analyse_round(root, state, lambda r, s: stage_manuscript(r, s))
-        append_manifest(root, "human-review-analyse", "human_review", round=res["round"],
-                        rounds_sha=res["rounds_sha"], blockers=len(res["blockers"]))
         print(f"Round {res['round']} analysed: {len(res['files_changed'])} file(s) changed "
               f"(+{res['lines_added']}/-{res['lines_removed']}), {res['lessons_recorded']} Hermes lesson(s) recorded, "
               f"gate={'PASS' if res['gate_ok'] else 'FAIL'} ({len(res['blockers'])} blockers, {len(res['warnings'])} warnings).")
@@ -2234,7 +2247,6 @@ def cmd_hermes(args: argparse.Namespace) -> int:
             return 3
         root = find_root(Path.cwd())
         p = roshermes.pin_project_rules(root)
-        append_manifest(root, "hermes-pin", current_stage(load_state(root)), pin_sha=sha256_file(p))
         print(f"pinned active Hermes rules to {p.relative_to(root)}")
         return 0
     if args.message:

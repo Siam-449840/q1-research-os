@@ -143,6 +143,11 @@ def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
                 return True
             if any(_ast_has_redos(b, inside_repeat=inside_repeat) for b in branches):
                 return True
+        elif op_name in {"ASSERT", "ASSERT_NOT"}:
+            if _ast_has_redos(av[1], inside_repeat=inside_repeat):
+                return True
+        elif op_name in {"GROUPREF", "GROUPREF_EXISTS"}:
+            return True
     return False
 
 
@@ -153,8 +158,6 @@ def validate_safe_pattern(pattern: str) -> str:
         return ""
     if len(pat) > SAFE_REGEX_MAX_LEN:
         raise ValueError(f"pattern exceeds {SAFE_REGEX_MAX_LEN} chars")
-    if NESTED_QUANT_RE.search(pat):
-        raise ValueError("pattern rejected: nested quantifiers risk catastrophic backtracking")
     risks = rosapps.residual_risks(pat)
     if risks:
         raise ValueError(f"pattern still contains sensitive tokens ({', '.join(risks)})")
@@ -500,7 +503,10 @@ def _project_context(root: Optional[Path]) -> Tuple[str, str]:
 
 
 def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Path:
-    """Pin currently accepted Hermes rules into `.ros/hermes_rules_pin.json` so core logic never mutates mid-study."""
+    """Pin currently accepted Hermes rules into `.ros/hermes_rules_pin.json` and chain SHA-256 into STAGE_MANIFEST."""
+    import rosstages
+    from rosbase import STAGES, load_state, sha256_file
+
     store = load_rules_store(env, strict=True)
     pin = {
         "schema": LESSON_SCHEMA,
@@ -510,6 +516,12 @@ def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Pa
     }
     target = root / PIN_REL
     _atomic_write_json(target, pin, private=False)
+    stage_name = STAGES[0]
+    if (root / ".ros/state.json").is_file():
+        st = load_state(root)
+        passed = st.get("passed", {}) if isinstance(st.get("passed"), dict) else {}
+        stage_name = next((s for s in STAGES if s not in passed), STAGES[-1])
+    rosstages.append_manifest(root, "hermes-pin", stage_name, pin_sha=sha256_file(target))
     return target
 
 
@@ -520,13 +532,29 @@ def read_project_pin(root: Optional[Path], strict: bool = False) -> Optional[Dic
     if not p.is_file():
         return None
     try:
+        import rosstages
+        from rosbase import sha256_file
+
+        entries, problems = rosstages.read_manifest(root)
+        if problems:
+            raise ValueError(f"STAGE_MANIFEST hash chain broken ({problems[0]})")
+        expected_sha = ""
+        for e in entries:
+            if e.get("event") == "hermes-pin" and e.get("pin_sha"):
+                expected_sha = str(e["pin_sha"])
+        actual_sha = sha256_file(p)
+        if not expected_sha or expected_sha != actual_sha:
+            raise ValueError(
+                f"{PIN_REL} is unverified or tampered (missing/mismatched hermes-pin sha256 in STAGE_MANIFEST.jsonl); "
+                f"re-run `rosctl hermes pin-rules`"
+            )
         data = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(data, dict) or not isinstance(data.get("rules", []), list):
             raise ValueError("malformed hermes_rules_pin.json")
         return data
     except (OSError, ValueError) as exc:
         if strict:
-            raise ValueError(f"corrupt {PIN_REL}: {exc}") from exc
+            raise ValueError(f"untrusted/corrupt {PIN_REL}: {exc}") from exc
         return None
 
 

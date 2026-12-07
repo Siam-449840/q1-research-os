@@ -188,7 +188,7 @@ class TestWeakBrainRedTeam(ProjectCase):
             self.assertIn("xmlns:mc=", out_xml)
             self.assertNotIn("ns0:", out_xml)
 
-        # 6) Task-scoped AI figure clarification passes while blanket denial still blocks
+        # 6) Task-scoped AI figure & data-analysis clarifications pass while blanket denial still blocks
         self.write(
             "ledgers/AI_USAGE_LOG.csv",
             "timestamp_utc,stage,tool,model,model_version,purpose,human_verified\n"
@@ -197,15 +197,21 @@ class TestWeakBrainRedTeam(ProjectCase):
         self.write(
             "manuscript/manuscript.md",
             "# Paper\n## Declaration of generative AI use\n"
-            "We used Claude Code for language editing; no generative AI was used to generate figures.\n",
+            "We used Claude Code for language editing; no generative AI was used to generate figures, "
+            "and we did not use generative AI for data analysis.\n",
         )
         self.assertTrue(rosctl.check_ai_log(self.proj).ok)
 
-        # 7) BibTeX entry missing both doi and url, unverified status, and approval_refusal guards
+        # 7) BibTeX entry missing both doi and url (even with verified ledger row -> kills v1.0_v1.4 M4),
+        #    unverified status, and approval_refusal guards
         self.write("refs/refs.bib", "@article{nodoi2024, title={Missing IDs}, author={Doe, A.}, year={2024}}\n")
+        self.write(
+            "ledgers/REFERENCE_VERIFICATION.csv",
+            "citekey,status,title_similarity,registered_title,doi\nnodoi2024,verified,1.0,Missing IDs,\n",
+        )
         bib_rep = rosctl.check_bib(self.proj)
         self.assertFalse(bib_rep.ok)
-        self.assertTrue(any("doi" in b.lower() for b in bib_rep.blockers))
+        self.assertTrue(any("neither doi nor url" in b.lower() for b in bib_rep.blockers))
         self.write("refs/refs.bib", "@article{bad2024, title={Bad}, author={Doe, A.}, year={2024}, doi={10.1000/bad}}\n")
         self.write(
             "ledgers/REFERENCE_VERIFICATION.csv",
@@ -214,6 +220,98 @@ class TestWeakBrainRedTeam(ProjectCase):
         self.assertFalse(rosctl.check_bib(self.proj).ok)
         self.assertIn("interactive", rosctl.approval_refusal({}, [], False))
         self.assertIn("environment marker", rosctl.approval_refusal({"CLAUDECODE": "1"}, [], True))
+
+        # 8) Follow-up code-review regression guards:
+        #    - _tex_escape single-pass backslash (no \textbackslash\{\})
+        self.assertEqual(rosctl.roslatex._tex_escape(r"C:\data"), r"C:\textbackslash{}data")
+        #    - ReDoS AST checks lookarounds and backreferences
+        with self.assertRaisesRegex(ValueError, "backtracking"):
+            rosctl.roshermes.validate_safe_pattern(r"(?=(a|aa)+$)")
+        with self.assertRaisesRegex(ValueError, "backtracking"):
+            rosctl.roshermes.validate_safe_pattern(r"(a)\1+")
+        #    - Forged .ros/hermes_rules_pin.json without STAGE_MANIFEST hermes-pin entry blocks C125
+        self.write(".ros/hermes_rules_pin.json", json.dumps({"schema": "hermes-lesson-v4", "rules": []}))
+        rep_pin = rosctl.roshermes.check_hermes_rules(self.proj, stage="manuscript")
+        self.assertFalse(rep_pin.ok)
+        self.assertTrue(any("unverified or tampered" in b for b in rep_pin.blockers))
+        (self.proj / ".ros/hermes_rules_pin.json").unlink()
+        #    - Forged review/HUMAN_REVIEW_ROUNDS.csv without human-review-analyse manifest entry blocks C126
+        st_hr = rosctl.load_state(self.proj)
+        rosctl.roshuman.write_brief(self.proj, st_hr)
+        self.write(
+            "review/HUMAN_REVIEW_ROUNDS.csv",
+            "round,timestamp_utc,files_changed,lines_added,lines_removed,gate_blockers,gate_warnings,"
+            "lessons_recorded,suggestions_file,status\n"
+            "r1,2026-12-07T00:00:00Z,manuscript/manuscript.md,1,0,0,0,0,review/HUMAN_REVIEW_SUGGESTIONS_r1.md,clean\n",
+        )
+        rep_forge = rosctl.roshuman.check_human_review_lock(self.proj, st_hr)
+        self.assertFalse(rep_forge.ok)
+        self.assertTrue(any("forged rounds log" in b for b in rep_forge.blockers))
+        (self.proj / "review/HUMAN_REVIEW_ROUNDS.csv").unlink()
+        #    - C121 catches SVG label overlap inside <g transform="translate(...)">
+        svg_tr = (
+            '<svg xmlns="http://www.w3.org/2000/svg">'
+            '<g transform="translate(50, 50)"><text x="0" y="0" font-size="12">Alpha label</text></g>'
+            '<g transform="translate(52, 51)"><text x="0" y="0" font-size="12">Beta label</text></g>'
+            "</svg>"
+        )
+        self.assertTrue(rosctl.rosv4._svg_text_overlaps(svg_tr))
+        #    - C123 catches a second unguarded dict comprehension even after a guarded first one
+        self.write(
+            "analysis/clean_two.py",
+            "assert len(rows) == len(set(r['id'] for r in rows))\n"
+            "a = {(r['id'], r['yr']): r['v'] for r in rows}\n"
+            + ("\n" * 15)
+            + "b = {(r['code'], r['yr']): r['w'] for r in rows}\n",
+        )
+        rep_c2 = rosctl.check_cleaning_truth(self.proj)
+        self.assertFalse(rep_c2.ok)
+        self.assertTrue(any("clean_two.py" in b for b in rep_c2.blockers))
+        (self.proj / "analysis/clean_two.py").unlink()
+        #    - C127 blocks unregistered \documentclass even when another registered .sty exists & blocks stale log
+        self.write("submission/template/custom.sty", "% official sty\n")
+        sty_sha = rosctl.sha256_file(self.proj / "submission/template/custom.sty")
+        self.write(
+            "submission/TEMPLATE_SOURCE.csv",
+            "publisher,template_id,source_url,version,file,sha256,retrieved_utc\n"
+            f"Test,custom,https://example.org/t.zip,1.0,submission/template/custom.sty,{sty_sha},2026-12-07T00:00:00Z\n",
+        )
+        self.write("submission/out/manuscript.tex", "\\documentclass{fakecls}\n\\begin{document}Hi\\end{document}\n")
+        rep_cls = rosctl.roslatex.verify_template_source(self.proj)
+        self.assertFalse(rep_cls.ok)
+        self.assertTrue(any("fakecls" in b for b in rep_cls.blockers))
+        #    - cmd_fetch_text does NOT falsely log manuscript/*.md in OUTPUT_MANIFEST.jsonl
+        before_snap = rosctl._snapshot_outputs(self.proj)
+        rosctl.record_outputs(self.proj, ["rosctl", "fetch-text", "k1"], before_snap, 0)
+        om = self.proj / rosctl.OUTPUT_MANIFEST
+        if om.is_file():
+            self.assertNotIn("manuscript/manuscript.md", om.read_text(encoding="utf-8"))
+        #    - pin_project_rules succeeds cleanly when current_stage == "DONE"
+        st_done = rosctl.load_state(self.proj)
+        st_done["passed"] = {s: {"at": "2026-12-07T00:00:00Z"} for s in rosctl.STAGES}
+        st_done["approvals"] = {s: {"at": "2026-12-07T00:00:00Z"} for s in rosctl.APPROVAL_STAGES}
+        rosctl.save_state(self.proj, st_done)
+        with tempfile.TemporaryDirectory() as td_xdg:
+            pin_p = rosctl.roshermes.pin_project_rules(self.proj, env={**os.environ, "XDG_DATA_HOME": td_xdg})
+            self.assertTrue(pin_p.is_file())
+            self.assertTrue(rosctl.roshermes.check_hermes_rules(self.proj, stage="submission", env={**os.environ, "XDG_DATA_HOME": td_xdg}).ok)
+        #    - C120 blocks missing 'caption' column on a v4 project
+        self.write(
+            "ledgers/FIGURE_MANIFEST.csv",
+            "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"
+            "manuscript/figures/fig1.svg,analysis/fig1.py,results/m.json,gap,yes,vector,none\n",
+        )
+        rep_nocap = rosctl.check_captions(self.proj)
+        self.assertFalse(rep_nocap.ok)
+        self.assertTrue(any("missing the required 'caption' column" in b for b in rep_nocap.blockers))
+        #    - C127 blocks stale manuscript.log (older than manuscript.tex)
+        self.write("submission/REQUIREMENTS.csv", "element,requirement,quote\nfile format,LaTeX (.tex),LaTeX accepted\n")
+        tex_p = self.write("submission/out/manuscript.tex", "\\documentclass{article}\n\\begin{document}Hi\\end{document}\n")
+        log_p = self.write("submission/out/manuscript.log", "This is pdfTeX\nOutput written on manuscript.pdf (1 page).\n")
+        os.utime(log_p, (tex_p.stat().st_atime - 60, tex_p.stat().st_mtime - 60))
+        rep_stale_log = rosctl.roslatex.check_latex_submission(self.proj)
+        self.assertFalse(rep_stale_log.ok)
+        self.assertTrue(any("older than manuscript.tex" in b for b in rep_stale_log.blockers))
 
 
 if __name__ == "__main__":

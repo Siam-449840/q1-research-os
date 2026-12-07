@@ -276,8 +276,15 @@ Searched: scanned all ten closest works and every logged run for null or failed 
     def s6_figures(self):
         self.write("analysis/fig1.py", FIGURE)
         self.run_logged("analysis/fig1.py")
-        self.write("ledgers/FIGURE_MANIFEST.csv", "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars\n"
-                   "manuscript/figures/fig1_cv_gap.svg,analysis/fig1.py,results/metrics.json,validation gap,yes,,none\n")
+        cap = (
+            "Figure 1. Root mean square error (t/ha) of the toy yield model across five folds "
+            "under random (blue bars) and leave-site-out validation (source: analysis/fig1.py)."
+        )
+        self.write(
+            "ledgers/FIGURE_MANIFEST.csv",
+            "figure_file,script,data_inputs,message,colorblind_safe,dpi,error_bars,caption\n"
+            f'manuscript/figures/fig1_cv_gap.svg,analysis/fig1.py,results/metrics.json,validation gap,yes,,none,"{cap}"\n',
+        )
 
     def s7_manuscript(self):
         m = json.loads((self.proj / "results/metrics.json").read_text())
@@ -297,7 +304,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             ## 3. Results
             Leave-site-out RMSE was {vals['group_cv_rmse']} versus {vals['random_cv_rmse']}, t(4) = {vals['t']}, p = {vals['p']}.
 
-            ![Figure 1. Root mean square error of the toy yield model under random and leave-site-out validation.](figures/fig1_cv_gap.svg)
+            ![Figure 1. Root mean square error (t/ha) of the toy yield model across five folds under random (blue bars) and leave-site-out validation (source: analysis/fig1.py).](figures/fig1_cv_gap.svg)
 
             We evaluated H1 with the paired test specified in the frozen protocol.
             ## 4. Discussion
