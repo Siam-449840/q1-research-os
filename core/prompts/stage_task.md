@@ -25,9 +25,9 @@
 - If the `rosctl` command is not found, use the full path instead: `{{shim_command}}`
 
 ## Forbidden Actions (Hard Rules)
-- NEVER approve a stage, type an approval/sign-off sentence, or call human-only commands (`rosctl approve`, `rosctl human-review sign-off`, `rosctl track set`, `rosctl writing-profile set` after approval, `rosctl hermes accept-rule`).
+- Never approve a stage, type an approval/sign-off sentence, or call human-only commands (`rosctl approve`, `rosctl human-review sign-off`, `rosctl track set`, `rosctl writing-profile set` after approval, `rosctl hermes accept-rule`).
 - NEVER hand-edit `.ros/state.json`, `ledgers/STAGE_MANIFEST.jsonl`, `ledgers/OUTPUT_MANIFEST.jsonl`, `ledgers/RUN_LOG.csv`, or `data/raw/`.
-- NEVER invent a number, citation, DOI, quote, tool output, or journal rule; if any script or check fails, STOP and report the exact error.
+- Never invent a number, citation, DOI, quote, tool output, or journal rule; if any script or check fails, stop and report the exact error.
 - NEVER add unrequested scripts, dashboards, servers, Dockerfiles, or extra dependencies outside the stage task (`C129`); list optional ideas in `review/SCOPE_PROPOSALS.md` instead.
 - Researcher-only responsibilities (ask the researcher; do NOT do these for them):
 {{researcher_part}}
