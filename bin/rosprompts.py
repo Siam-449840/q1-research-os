@@ -44,6 +44,8 @@ ROLE_INSTRUCTIONS: Dict[str, str] = {
 
 def load_template(name: str) -> Tuple[str, str]:
     """Return (version, raw_template_text) for `core/prompts/<name>.md`."""
+    if not re.fullmatch(r"[a-z0-9_-]+", name or ""):
+        raise ValueError(f"invalid prompt template name: {name!r}")
     path = PROMPTS_DIR / f"{name}.md"
     if not path.is_file():
         raise FileNotFoundError(f"prompt template missing: {path}")

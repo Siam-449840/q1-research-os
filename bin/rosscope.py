@@ -106,16 +106,29 @@ LEAK_PATTERNS: List[Tuple[str, re.Pattern]] = [
 ]
 
 
-def _load_allowlist(root: Path) -> Tuple[Set[str], Set[str]]:
+def _word_in_text(token: str, text_low: str) -> bool:
+    """Match `token` on strict identifier/path boundaries so 'website' never exempts 'web/'."""
+    return bool(re.search(rf"(?<![A-Za-z0-9_.-]){re.escape(token.lower())}(?![A-Za-z0-9_.-])", text_low))
+
+
+def _load_allowlist(root: Path, rep: Optional[Report] = None) -> Tuple[Set[str], Set[str]]:
     path = root / SCOPE_ALLOWLIST
     if not path.is_file():
         return set(), set()
     try:
         data = json.loads(read_text(path))
     except ValueError:
+        if rep is not None:
+            rep.block(f"{SCOPE_ALLOWLIST} is invalid JSON; fix or remove it [C129]")
         return set(), set()
-    files = {str(x).strip() for x in data.get("files", []) if str(x).strip()}
-    pkgs = {str(x).strip().lower() for x in data.get("packages", []) if str(x).strip()}
+    if not isinstance(data, dict):
+        if rep is not None:
+            rep.block(f"{SCOPE_ALLOWLIST} must be a JSON object ({{'files': [...], 'packages': [...]}}) [C129]")
+        return set(), set()
+    files = {str(x).strip() for x in (data.get("files") or []) if str(x).strip()}
+    pkgs = {str(x).strip().lower() for x in (data.get("packages") or []) if str(x).strip()}
+    if rep is not None and (files or pkgs):
+        rep.warn(f"{SCOPE_ALLOWLIST} exempts {len(files)} file(s) and {len(pkgs)} package(s); researcher verifies in packet [C129]")
     return files, pkgs
 
 
@@ -162,6 +175,28 @@ def _collect_imports(path: Path) -> List[Tuple[str, int]]:
     return out
 
 
+def _collect_imported_stems(path: Path) -> Set[str]:
+    """Collect imported top-level and submodule names (e.g., `from subdir import helper` -> {'subdir', 'helper'})."""
+    try:
+        tree = ast.parse(read_text(path), filename=str(path))
+    except SyntaxError:
+        return set()
+    out: Set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                for part in alias.name.split("."):
+                    out.add(part)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module:
+                for part in node.module.split("."):
+                    out.add(part)
+            for alias in node.names:
+                if alias.name != "*":
+                    out.add(alias.name.split(".")[0])
+    return out
+
+
 def _analysis_scripts(root: Path, include_tests: bool = False) -> List[Path]:
     adir = root / "analysis"
     if not adir.is_dir():
@@ -184,14 +219,14 @@ def _analysis_scripts(root: Path, include_tests: bool = False) -> List[Path]:
 def check_scope_creep(root: Path, stage: str = "") -> Report:
     """Block unrequested boilerplate, orphan analysis scripts, and unused unrequested dependencies. [C129, E138]"""
     rep = Report("scope creep")
-    allow_files, allow_pkgs = _load_allowlist(root)
+    allow_files, allow_pkgs = _load_allowlist(root, rep)
     plan_text = read_text(root / "PROPOSAL.md") + "\n" + read_text(root / "protocol/PROTOCOL.md")
     plan_low = plan_text.lower()
 
     # 1. Unrequested infrastructure / app boilerplate at project root or analysis/
     for name in sorted(UNREQUESTED_ROOT_NAMES):
         cand = root / name
-        if cand.exists() and name not in allow_files and name.lower() not in plan_low:
+        if cand.exists() and name not in allow_files and not _word_in_text(name, plan_low):
             rep.block(
                 f"unrequested out-of-scope file/folder '{name}' (not in PROPOSAL.md, PROTOCOL.md, or {SCOPE_ALLOWLIST}); "
                 "propose optional extras in review/SCOPE_PROPOSALS.md instead of adding them unasked [C129]"
@@ -200,7 +235,7 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
     scripts = _analysis_scripts(root, include_tests=False)
     for p in scripts:
         rel = p.relative_to(root).as_posix()
-        if UNREQUESTED_ANALYSIS_RE.search(p.name) and rel not in allow_files and p.name.lower() not in plan_low:
+        if UNREQUESTED_ANALYSIS_RE.search(p.name) and rel not in allow_files and not _word_in_text(p.name, plan_low):
             rep.block(
                 f"unrequested out-of-scope script '{rel}' (looks like app/server/dashboard boilerplate not requested in "
                 "PROPOSAL.md or PROTOCOL.md); list extras in review/SCOPE_PROPOSALS.md instead [C129]"
@@ -226,8 +261,7 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
         imported_stems: Set[str] = set()
         for p in _analysis_scripts(root, include_tests=True):
             if p.suffix == ".py":
-                for mod, _ in _collect_imports(p):
-                    imported_stems.add(mod)
+                imported_stems.update(_collect_imported_stems(p))
         for p in scripts:
             rel = p.relative_to(root).as_posix()
             if p.name in HELPER_SCRIPT_NAMES or rel in allow_files or p.name in allow_files:
@@ -255,7 +289,7 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
             if not m:
                 continue
             pkg = m.group(1).lower().replace("_", "-")
-            if pkg in DEV_PACKAGES or pkg in allow_pkgs or pkg in plan_low:
+            if pkg in DEV_PACKAGES or pkg in allow_pkgs or _word_in_text(pkg, plan_low):
                 continue
             expected = PYPI_TO_IMPORTS.get(pkg, {pkg.replace("-", "_")}) | {pkg.replace("-", "_")}
             if not (expected & all_imports):
@@ -271,24 +305,54 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
 def _is_trivial_assert(test_expr: ast.expr) -> bool:
     if isinstance(test_expr, ast.Constant):
         return bool(test_expr.value)
-    if (isinstance(test_expr, ast.Compare) and len(test_expr.ops) == 1 and len(test_expr.comparators) == 1
-            and isinstance(test_expr.ops[0], ast.Eq)
-            and isinstance(test_expr.left, ast.Constant)
-            and isinstance(test_expr.comparators[0], ast.Constant)
-            and test_expr.left.value == test_expr.comparators[0].value):
+    if isinstance(test_expr, ast.UnaryOp) and isinstance(test_expr.op, ast.Not) and isinstance(test_expr.operand, ast.Constant):
+        return not bool(test_expr.operand.value)
+    if (isinstance(test_expr, ast.Compare) and isinstance(test_expr.left, ast.Constant)
+            and all(isinstance(c, ast.Constant) for c in test_expr.comparators)):
         return True
     return False
 
 
+def _is_trivial_assert_call(node: ast.Call) -> bool:
+    """Catch vacuous unittest assertions over constant literals such as self.assertTrue(True) or assertEqual(1, 1)."""
+    attr = _call_name(node)
+    if not node.args:
+        return False
+    if attr == "assertTrue" and isinstance(node.args[0], ast.Constant) and bool(node.args[0].value):
+        return True
+    if attr == "assertFalse" and isinstance(node.args[0], ast.Constant) and not bool(node.args[0].value):
+        return True
+    if attr == "assertIsNotNone" and isinstance(node.args[0], ast.Constant) and node.args[0].value is not None:
+        return True
+    if attr in {"assertEqual", "assertNotEqual", "assertIs", "assertGreater", "assertLess"} and len(node.args) >= 2:
+        if isinstance(node.args[0], ast.Constant) and isinstance(node.args[1], ast.Constant):
+            return True
+    return False
+
+
 def _is_skip_decorator(dec: ast.expr) -> bool:
-    name = ""
-    if isinstance(dec, ast.Name):
-        name = dec.id
-    elif isinstance(dec, ast.Attribute):
-        name = dec.attr
-    elif isinstance(dec, ast.Call):
-        return _is_skip_decorator(dec.func)
+    if isinstance(dec, ast.Call):
+        fn = dec.func
+        name = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
+        if name == "skip":
+            return True
+        if name.lower() == "skipif" and dec.args and isinstance(dec.args[0], ast.Constant) and bool(dec.args[0].value):
+            return True
+        return False
+    name = dec.attr if isinstance(dec, ast.Attribute) else (dec.id if isinstance(dec, ast.Name) else "")
     return name == "skip"
+
+
+def _has_unconditional_skip_call(fn: ast.AST) -> bool:
+    """Flag direct top-level self.skipTest(...) or pytest.skip(...) inside a test body (not inside `if` guards)."""
+    for st in getattr(fn, "body", []):
+        if isinstance(st, ast.Expr) and isinstance(st.value, ast.Call):
+            call = st.value
+            if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name):
+                recv, attr = call.func.value.id, call.func.attr
+                if (recv == "self" and attr == "skipTest") or (recv == "pytest" and attr == "skip"):
+                    return True
+    return False
 
 
 def _has_real_assertion(node: ast.AST) -> bool:
@@ -296,6 +360,8 @@ def _has_real_assertion(node: ast.AST) -> bool:
         if isinstance(sub, ast.Assert) and not _is_trivial_assert(sub.test):
             return True
         if isinstance(sub, ast.Call):
+            if _is_trivial_assert_call(sub):
+                continue
             fn = sub.func
             attr = fn.attr if isinstance(fn, ast.Attribute) else (fn.id if isinstance(fn, ast.Name) else "")
             if attr.startswith(("assert", "check_")) or attr in {"raises", "fail", "assert_allclose", "assert_frame_equal", "assert_array_equal"}:
@@ -347,14 +413,14 @@ def _check_vacuous_tests(root: Path, rep: Report) -> None:
             if not body or all(isinstance(st, ast.Pass) or (isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant) and st.value.value is Ellipsis) for st in body):
                 rep.block(f"{rel}:{fn.lineno} test '{fn.name}' is empty/pass (vacuous test) [C131, E139]")
                 continue
-            skip_call = any(
-                isinstance(sub, ast.Call) and _call_name(sub) in {"skipTest", "skip"}
-                for sub in ast.walk(fn)
-            )
-            if skip_call:
+            if _has_unconditional_skip_call(fn):
                 rep.block(f"{rel}:{fn.lineno} test '{fn.name}' calls skipTest/skip unconditionally [C131, E139]")
                 continue
-            trivial = [sub for sub in ast.walk(fn) if isinstance(sub, ast.Assert) and _is_trivial_assert(sub.test)]
+            trivial = [
+                sub for sub in ast.walk(fn)
+                if (isinstance(sub, ast.Assert) and _is_trivial_assert(sub.test))
+                or (isinstance(sub, ast.Call) and _is_trivial_assert_call(sub))
+            ]
             if trivial:
                 rep.block(f"{rel}:{trivial[0].lineno} test '{fn.name}' uses trivial tautology assertion (`assert True`) [C131, E139]")
                 continue
@@ -390,6 +456,7 @@ def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
             cname = _call_name(node)
             line_text = lines[node.lineno - 1] if 0 < node.lineno <= len(lines) else ""
             if re.search(r"#\s*ros:\s*allow-unseeded\s+\S+\s+\S+", line_text):
+                rep.warn(f"{rel}:{node.lineno} uses `# ros: allow-unseeded` waiver on {cname}(...); verify in review [C131]")
                 continue
             kw = {k.arg: k.value for k in node.keywords if k.arg}
             needs_seed = cname in ALWAYS_SEEDED_CALLS
@@ -398,6 +465,8 @@ def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
                 needs_seed = isinstance(sh, ast.Constant) and sh.value is True
             if needs_seed:
                 rs = kw.get("random_state")
+                if rs is None and cname.startswith("CatBoost"):
+                    rs = kw.get("random_seed")
                 if rs is None or (isinstance(rs, ast.Constant) and rs.value is None):
                     rep.block(
                         f"{rel}:{node.lineno} calls {cname}(...) without a fixed random_state= seed "
@@ -429,18 +498,12 @@ def check_analysis_hygiene(root: Path) -> Report:
 # --------------------------------------------------------------------------- C132: output, secret & stop-marker hygiene
 
 def _retained_folders(root: Path) -> Set[str]:
-    p = root / "ledgers/RETAINED_RUNS.jsonl"
-    if not p.is_file():
+    """Load retained failed-run folders ONLY from a hash-chain-verified RETAINED_RUNS.jsonl."""
+    import roschecks
+    entries, problems = roschecks.read_retained(root)
+    if problems:
         return set()
-    folders: Set[str] = set()
-    for line in read_text(p).splitlines():
-        try:
-            obj = json.loads(line)
-            if obj.get("folder"):
-                folders.add(str(obj["folder"]).rstrip("/") + "/")
-        except ValueError:
-            continue
-    return folders
+    return {str(obj["folder"]).rstrip("/") + "/" for obj in entries if obj.get("folder")}
 
 
 def _scan_json_values(obj, rel: str, path: str, rep: Report) -> None:
@@ -485,23 +548,26 @@ def check_output_hygiene(root: Path) -> Report:
             elif suf in {".csv", ".tsv"}:
                 delim = "\t" if suf == ".tsv" else ","
                 try:
-                    with p.open(newline="", encoding="utf-8") as fh:
-                        for row_idx, row in enumerate(csv.reader(fh, delimiter=delim), 1):
-                            for col_idx, cell in enumerate(row, 1):
-                                c = cell.strip()
-                                if c.lower() in NON_FINITE_CELLS:
-                                    rep.block(f"{rel}:{row_idx} col {col_idx} contains non-finite value '{c}' [C132, E142]")
-                                elif MOCK_TOKEN_RE.search(c):
-                                    tok = MOCK_TOKEN_RE.search(c).group(0)
-                                    rep.block(f"{rel}:{row_idx} col {col_idx} contains mock/placeholder '{tok}' [C132, E142]")
+                    raw_csv = p.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    rep.warn(f"{rel}: contains non-UTF-8 bytes; scanned with replacement characters [C132]")
+                    raw_csv = p.read_text(encoding="utf-8", errors="replace")
                 except OSError:
                     continue
+                for row_idx, row in enumerate(csv.reader(raw_csv.splitlines(), delimiter=delim), 1):
+                    for col_idx, cell in enumerate(row, 1):
+                        c = cell.strip()
+                        if c.lower() in NON_FINITE_CELLS:
+                            rep.block(f"{rel}:{row_idx} col {col_idx} contains non-finite value '{c}' [C132, E142]")
+                        elif MOCK_TOKEN_RE.search(c):
+                            tok = MOCK_TOKEN_RE.search(c).group(0)
+                            rep.block(f"{rel}:{row_idx} col {col_idx} contains mock/placeholder '{tok}' [C132, E142]")
             elif suf in {".md", ".txt"}:
                 for lineno, line in enumerate(read_text(p).splitlines(), 1):
                     if MOCK_TOKEN_RE.search(line):
                         tok = MOCK_TOKEN_RE.search(line).group(0)
                         rep.block(f"{rel}:{lineno} contains mock/placeholder '{tok}' [C132, E142]")
-                    elif re.search(r"(?:^|[|,\s=:])(?:NaN|-?Infinity|-?Inf)(?:$|[|,\s;])", line):
+                    elif re.search(r"(?:^|[|,\s=:])(?:NaN|-?Infinity|-?Inf)(?:$|[|,\s;])", line, re.I):
                         rep.block(f"{rel}:{lineno} contains non-finite NaN/Inf token [C132, E142]")
 
     # 2. Scan code, proposal, protocol, manuscript, submission for leaked credentials or local home paths [E143]
@@ -509,7 +575,11 @@ def check_output_hygiene(root: Path) -> Report:
     for fixed in ("PROPOSAL.md", "protocol/PROTOCOL.md"):
         if (root / fixed).is_file():
             scan_targets.append(root / fixed)
-    for folder, exts in (("analysis", {".py", ".R"}), ("manuscript", {".md"}), ("submission", {".md", ".tex"})):
+    for folder, exts in (
+        ("analysis", {".py", ".R", ".sh", ".jl", ".ipynb"}),
+        ("manuscript", {".md"}),
+        ("submission", {".md", ".tex"}),
+    ):
         fdir = root / folder
         if not fdir.is_dir():
             continue
@@ -524,9 +594,9 @@ def check_output_hygiene(root: Path) -> Report:
     for p in scan_targets:
         rel = p.relative_to(root).as_posix()
         for lineno, line in enumerate(read_text(p).splitlines(), 1):
-            if "ros: allow-path" in line:
-                continue
             for kind, rx in LEAK_PATTERNS:
+                if kind == "LOCAL_HOME_PATH" and "ros: allow-path" in line:
+                    continue
                 if rx.search(line):
                     rep.block(f"{rel}:{lineno} contains leaked {kind} (remove secrets and local user home paths) [C132, E143]")
                     break

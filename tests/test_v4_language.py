@@ -35,7 +35,8 @@ class TestAcademicLanguageC130(ProjectCase):
         self._set_profile(author_count="multiple (2)", english_variant="US")
         self.write(
             "manuscript/manuscript.md",
-            "# Yield study\n\n## Methods\nWe evaluated rice yield across five zones.\n\n"
+            "# Yield study\n\n## Methods\nWe evaluated sensitivity analyses across five zones using an established protocol [@work00].\n"
+            "Data leakage leads to inflated accuracy in random splits, and drought-induced stress varies by site.\n\n"
             "## Results\nFigure 1 shows the color distribution and model behavior. "
             "Rainfall is associated with higher yield (r = 0.42, 95% CI [0.20, 0.61]).\n"
             "Prior work suggested spatial bias [@work00].\n",
@@ -163,6 +164,23 @@ class TestAcademicLanguageC130(ProjectCase):
         rep_jc = rosctl.check_writing_profile(self.proj)
         self.assertFalse(rep_jc.ok)
         self.assertTrue(any("target journal changed" in b for b in rep_jc.blockers), rep_jc.blockers)
+
+        # 5b. Human `writing-profile set` without --journal auto-syncs to new journal and clears deadlock (High #5)
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            code_sync, out_sync = quiet(rosctl.main, [
+                "writing-profile", "set", "--english-variant", "UK", "--reason", "re-checked for Nature Climate Change",
+            ])
+        self.assertEqual(code_sync, 0, out_sync)
+        self.assertEqual(rosctl.load_state(self.proj)["writing_profile"]["journal"], "Nature Climate Change")
+        self.assertTrue(rosctl.check_writing_profile(self.proj).ok)
+
+        # 5c. Hand-editing state.json writing_profile after approval is detected via STAGE_MANIFEST (High #5)
+        tampered = rosctl.load_state(self.proj)
+        tampered["writing_profile"]["english_variant"] = "US"
+        rosctl.save_state(self.proj, tampered)
+        rep_tamp = rosctl.check_writing_profile(self.proj)
+        self.assertFalse(rep_tamp.ok)
+        self.assertTrue(any("STAGE_MANIFEST.jsonl" in b for b in rep_tamp.blockers), rep_tamp.blockers)
 
         # 6. `rosctl migrate` backfills writing_profile from PROPOSAL.md on legacy v2 state
         st_path = self.proj / ".ros/state.json"

@@ -37,7 +37,7 @@ def lint_proposal(path: Path) -> Report:
             rep.block(f"section '{label}' has {words(body)} words (< {min_words}); be specific")
     for ph in placeholders(text):
         rep.block(f"placeholder text left: {ph!r}")
-    _lint_contribution(sections, rep)
+    _lint_contribution(sections, rep, path=path)
     _lint_gap(sections, rep)
     _lint_hypotheses(sections, rep)
     _lint_paths(sections, rep)
@@ -48,7 +48,7 @@ def lint_proposal(path: Path) -> Report:
     return rep
 
 
-def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
+def _lint_contribution(sections: Dict[str, str], rep: Report, path: Optional[Path] = None) -> None:
     body = find_section(sections, "contribution") or ""
     if words(body) > 80:
         rep.warn("contribution statement > 80 words; a Q1 editor must grasp it in one breath")
@@ -63,7 +63,12 @@ def _lint_contribution(sections: Dict[str, str], rep: Report) -> None:
     if not re.search(r"proposal track:\**\s*[AB]\b", meta, re.I):
         rep.block("Metadata must say 'Proposal track: A' (no proposal yet: the agent drafts it from the literature) or "
                   "'Proposal track: B' (your own proposal: an independent review suggests changes) [C102]")
-    for err in roslang.validate_writing_profile(roslang.parse_writing_profile(meta), require_guide_audit=False):
+    wp = roslang.parse_writing_profile(meta)
+    if path is not None and (path.parent / STATE_FILE).is_file():
+        saved_wp = load_state(path.parent).get("writing_profile")
+        if isinstance(saved_wp, dict) and saved_wp:
+            wp = {**wp, **{k: v for k, v in saved_wp.items() if v != ""}}
+    for err in roslang.validate_writing_profile(wp, require_guide_audit=False):
         rep.block(err)
 
 

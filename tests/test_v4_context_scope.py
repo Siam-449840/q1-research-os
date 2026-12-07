@@ -85,12 +85,55 @@ class TestContextGateC128(ProjectCase):
         self.assertTrue(rosctl.check_context_summary(self.proj, "intake").ok)
 
     def test_c128_studio_agent_task_writes_context_manifest(self):
-        studio = rosctl.rosstudio.Studio(rosctl, self.proj)
-        code, payload = studio.agent_task({}, {"stage": "intake"})
+        import os, tempfile
+        from unittest import mock
+        # Active accepted Hermes rule must render into _brief.md without KeyError (regression for Critical #1)
+        with tempfile.TemporaryDirectory() as xdg:
+            env = {**os.environ, "XDG_DATA_HOME": xdg}
+            with mock.patch.dict(os.environ, env):
+                rosctl.roshermes.record_lesson(guidance="Always report units on colourbars.", stage="*", category="figure", env=env)
+                rosctl.roshermes.record_lesson(guidance="Always report units on colourbars.", stage="*", category="figure", env=env)
+                props = rosctl.roshermes.propose_rules(min_repeats=2, env=env)
+                rosctl.roshermes.accept_rule(props[0]["id"], note="ok", env=env)
+                studio = rosctl.rosstudio.Studio(rosctl, self.proj)
+                code, payload = studio.agent_task({}, {"stage": "intake"})
         self.assertEqual(code, 200)
         self.assertEqual(payload["context_manifest"], ".ros/context/intake_manifest.json")
         self.assertTrue((self.proj / ".ros/context/intake_manifest.json").is_file())
+        self.assertIn("Always report units on colourbars.", (self.proj / ".ros/context/intake_brief.md").read_text())
         self.assertTrue(payload["manifest_files"])
+
+        # Deleting manifest after creation still blocks via state['context_required_stages'] (High #3)
+        mpath = self.proj / ".ros/context/intake_manifest.json"
+        orig = mpath.read_text()
+        mpath.unlink()
+        self.assertFalse(rosctl.check_context_summary(self.proj, "intake").ok)
+
+        # Truncating manifest to drop mandatory core file blocks (High #3)
+        mpath.write_text(json.dumps({"stage": "intake", "files": [{"path": ".ros/context/intake_brief.md"}]}))
+        rep_trunc = rosctl.check_context_summary(self.proj, "intake")
+        self.assertFalse(rep_trunc.ok)
+        self.assertTrue(any("missing mandatory core file" in b for b in rep_trunc.blockers), rep_trunc.blockers)
+        mpath.write_text(orig)
+
+        # Decoupled line reference (quoting line 1 while citing the last line) blocks (High #3)
+        import re as _re
+        manifest = json.loads(orig)
+        good = _make_valid_summary(self.proj, manifest)
+        agents_lines = (self.proj / "AGENTS.md").read_text().splitlines()
+        self.assertGreater(len(agents_lines), 20)
+        far_line = len(agents_lines)
+        decoupled = _re.sub(
+            r"(## File: AGENTS\.md\n- L)\d+(:)",
+            rf"\g<1>{far_line}\g<2>",
+            good,
+            count=1,
+        )
+        self.assertNotEqual(decoupled, good)
+        (self.proj / ".ros/context/intake_decoupled.md").write_text(decoupled, encoding="utf-8")
+        rep_dec = rosctl.check_context_summary(self.proj, "intake")
+        self.assertFalse(rep_dec.ok)
+        self.assertTrue(any("do not match the location" in b for b in rep_dec.blockers), rep_dec.blockers)
 
 
 class TestScopeCreepC129(ProjectCase):
@@ -115,6 +158,19 @@ class TestScopeCreepC129(ProjectCase):
         self.assertIn("98_extra_unmapped.py", joined)
         self.assertIn("fastapi", joined)
 
+        # Non-dict JSON in scope_allowlist.json blocks cleanly instead of crashing (High #4)
+        self.write(".ros/scope_allowlist.json", "[]\n")
+        rep_bad_al = rosctl.check_scope_creep(self.proj, "analysis")
+        self.assertFalse(rep_bad_al.ok)
+        self.assertTrue(any("must be a JSON object" in b for b in rep_bad_al.blockers))
+
+        # Substring prose word 'website' must NOT exempt unrequested 'web/' directory (High #4)
+        self.write("PROPOSAL.md", "# Proposal\nData fetched from official website.\n")
+        (self.proj / "web").mkdir(exist_ok=True)
+        self.write(".ros/scope_allowlist.json", "{}")
+        self.assertTrue(any("'web'" in b for b in rosctl.check_scope_creep(self.proj, "analysis").blockers))
+        (self.proj / "web").rmdir()
+
         # Allowlisting clears them cleanly
         self.write(
             ".ros/scope_allowlist.json",
@@ -128,40 +184,53 @@ class TestScopeCreepC129(ProjectCase):
 
 class TestAnalysisHygieneC131(ProjectCase):
     def test_c131_blocks_vacuous_tests_unseeded_ml_and_undeclared_imports(self):
-        # Clean project passes
-        self.write("requirements.txt", "numpy==2.1.0\nscikit-learn==1.5.2\n")
+        # Clean project passes (including CatBoost random_seed=, conditional skipTest, and parser.skip())
+        self.write("requirements.txt", "numpy==2.1.0\nscikit-learn==1.5.2\ncatboost==1.2.7\n")
         self.write(
             "analysis/01_fit.py",
             "import numpy as np\n"
             "from sklearn.model_selection import KFold\n"
             "from sklearn.ensemble import RandomForestRegressor\n"
+            "from catboost import CatBoostRegressor\n"
             "kf = KFold(n_splits=5, shuffle=True, random_state=42)\n"
-            "rf = RandomForestRegressor(random_state=42)\n",
+            "rf = RandomForestRegressor(random_state=42)\n"
+            "cb = CatBoostRegressor(random_seed=42)\n",
         )
         self.write(
             "analysis/tests/test_model.py",
             "import unittest\n"
+            "HAS_GPU = False\n"
             "class T(unittest.TestCase):\n"
             "    def test_metric_positive(self):\n"
             "        x = 2.0\n"
+            "        if not HAS_GPU:\n"
+            "            self.skipTest('gpu optional')\n"
             "        self.assertGreater(x, 0)\n",
         )
         self.assertTrue(rosctl.check_analysis_hygiene(self.proj).ok)
 
-        # Bad: vacuous tests + unseeded ML/CV + undeclared import (pandas)
+        # Bad: vacuous tests (incl. self.assertTrue(True), assert 1 != 2, skipIf(True)) + unseeded ML + undeclared import
         self.write(
             "analysis/tests/test_vacuous.py",
             "import unittest\n"
             "class Bad(unittest.TestCase):\n"
             "    def test_tautology(self):\n"
             "        assert True\n"
+            "    def test_tautology_call(self):\n"
+            "        self.assertTrue(True)\n"
+            "    def test_tautology_cmp(self):\n"
+            "        assert 1 != 2\n"
             "    def test_empty(self):\n"
             "        pass\n"
             "    def test_no_assert(self):\n"
             "        y = 1 + 1\n"
             "    @unittest.skip('later')\n"
             "    def test_skipped(self):\n"
-            "        self.assertEqual(1, 1)\n",
+            "        self.assertEqual(1, 1)\n"
+            "    @unittest.skipIf(True, 'always')\n"
+            "    def test_skipif_true(self):\n"
+            "        x = 1\n"
+            "        self.assertGreater(x, 0)\n",
         )
         self.write(
             "analysis/02_bad.py",
@@ -175,6 +244,9 @@ class TestAnalysisHygieneC131(ProjectCase):
         self.assertFalse(rep.ok)
         joined = " | ".join(rep.blockers)
         self.assertIn("test_tautology", joined)
+        self.assertIn("test_tautology_call", joined)
+        self.assertIn("test_tautology_cmp", joined)
+        self.assertIn("test_skipif_true", joined)
         self.assertIn("trivial tautology assertion", joined)
         self.assertIn("test_empty", joined)
         self.assertIn("test_no_assert", joined)
@@ -193,12 +265,13 @@ class TestOutputHygieneC132(ProjectCase):
         self.write("manuscript/manuscript.md", "# Title\nClean verified prose.\n")
         self.assertTrue(rosctl.check_output_hygiene(self.proj).ok)
 
-        # Bad: NaN & TODO in results/tables, secret & home path in code/prose, unresolved UNKNOWN marker
+        # Bad: NaN & TODO in results/tables, secret (even with # ros: allow-path!) & home path, non-UTF8 CSV, UNKNOWN
         self.write("results/metrics.json", '{"rmse": NaN, "note": "TODO mock placeholder"}')
         self.write("manuscript/tables/table1.csv", "metric,value\nRMSE,NaN\nMAE,TBD\n")
+        (self.proj / "results/latin1.csv").write_bytes("site,val\nCaf\xe9,1.2\n".encode("latin-1"))
         self.write(
             "analysis/02_leak.py",
-            'API_KEY = "sk-proj-1234567890abcdefghij123456"\n'
+            'API_KEY = "sk-proj-1234567890abcdefghij123456"  # ros: allow-path\n'
             'DATA = "/Users/alice/private/raw.csv"\n',
         )
         self.write(

@@ -182,7 +182,7 @@ def validate_writing_profile(profile: Dict[str, str], *, require_guide_audit: bo
             errs.append("writing_profile.guide_url must be the target journal's official https:// author-guide URL [C130, E147]")
         for gf in GUIDE_AUDIT_FIELDS:
             gv = (profile.get(gf) or "").strip()
-            if not gv or "unknown" in gv.lower():
+            if not gv or gv.lower() == "unknown" or re.search(r"UNKNOWN\s*[—–-]\s*needs\s+researcher", gv, re.I):
                 errs.append(
                     f"writing_profile missing journal-guide item '{gf}' (quote the author guide line or write 'not specified in guide') [C130, E147]"
                 )
@@ -210,14 +210,37 @@ def effective_writing_profile(root: Path, state: Optional[dict] = None) -> Dict[
     return parsed
 
 
+def _manifest_writing_profile(root: Path) -> Optional[dict]:
+    """Return latest hash-chain-verified writing_profile recorded in ledgers/STAGE_MANIFEST.jsonl (or None)."""
+    try:
+        import rosstages
+        entries, problems = rosstages.read_manifest(root)
+    except Exception:
+        return None
+    if problems:
+        return None
+    latest = None
+    for e in entries:
+        if e.get("event") in {"writing-profile", "approve-proposal"} and isinstance(e.get("writing_profile"), dict):
+            latest = e["writing_profile"]
+    return latest
+
+
 def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_guide_audit: bool = False) -> Report:
-    """Verify writing_profile completeness and detect target-journal changes requiring re-check. [C130, E146, E147]"""
+    """Verify writing_profile completeness, STAGE_MANIFEST integrity, and target-journal consistency. [C130, E146, E147]"""
     state = load_state(root) if state is None else state
     rep = Report("writing profile")
     profile = effective_writing_profile(root, state)
     for err in validate_writing_profile(profile, require_guide_audit=require_guide_audit):
         rep.block(err)
     saved = state.get("writing_profile") if isinstance(state.get("writing_profile"), dict) else {}
+    if state.get("proposal_approval") and saved:
+        man_wp = _manifest_writing_profile(root)
+        if man_wp is not None and man_wp != saved:
+            rep.block(
+                "state.json writing_profile does not match ledgers/STAGE_MANIFEST.jsonl (hand-edited?): "
+                "update only via human-only `rosctl writing-profile set ...` [C130, E146]"
+            )
     saved_journal = (saved.get("journal") or "").strip().lower()
     now_journal = current_target_journal(root).strip().lower()
     if saved_journal and now_journal and saved_journal != now_journal:
@@ -232,7 +255,10 @@ def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_g
 
 SECOND_PERSON_RE = re.compile(r"\b(you|your|yours|yourself|yourselves)\b", re.I)
 FIRST_PLURAL_RE = re.compile(r"\b(we|our|ours|ourselves|us)\b", re.I)
-FIRST_SINGULAR_RE = re.compile(r"(?<![A-Za-z0-9\-])I(?![A-Za-z0-9\-])")
+FIRST_SINGULAR_RE = re.compile(
+    r"(?<!\bType\s)(?<!\bPhase\s)(?<!\bClass\s)(?<!\bStage\s)(?<!\bTable\s)(?<!\bFigure\s)(?<!\bPart\s)"
+    r"(?<![A-Za-z0-9\-])I(?![A-Za-z0-9\-])"
+)
 
 CONTRACTIONS: Dict[str, str] = {
     "don't": "do not", "doesn't": "does not", "didn't": "did not", "can't": "cannot",
@@ -250,7 +276,7 @@ CONTRACTION_RE = re.compile(
 )
 
 US_UK_PAIRS: List[Tuple[str, str]] = [
-    ("analyze", "analyse"), ("analyzed", "analysed"), ("analyzing", "analysing"), ("analyzes", "analyses"),
+    ("analyze", "analyse"), ("analyzed", "analysed"), ("analyzing", "analysing"),
     ("color", "colour"), ("colors", "colours"), ("colored", "coloured"),
     ("behavior", "behaviour"), ("behaviors", "behaviours"), ("behavioral", "behavioural"),
     ("modeling", "modelling"), ("modeled", "modelled"),
@@ -282,14 +308,23 @@ ANTHRO_RE = re.compile(
     r"\s+(believes?|thinks?|feels?|wants?|hopes?|tries?|attempts?\s+to\s+understand|knows?|decides?)\b",
     re.I,
 )
-CAUSAL_VERB_RE = re.compile(r"\b(causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b", re.I)
-CAUSAL_DISCLAIM_RE = re.compile(r"\b(?:not\s+cause|no\s+causal|cannot\s+establish|non-causal|does\s+not\s+imply|rival\s+explanation)\b", re.I)
+CAUSAL_VERB_RE = re.compile(r"(?<!-)\b(causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b", re.I)
+CAUSAL_DISCLAIM_RE = re.compile(
+    r"\b(?:not\s+cause|no\s+causal|cannot\s+establish|non-causal|does\s+not\s+imply|rival\s+explanation|"
+    r"(?:root|main|leading|primary|major|common|underlying)\s+causes)\b"
+    r"|\b(?:data\s+leakage|leakage|overfitting|autocorrelation|missingness|selection\s+bias|reporting\s+bias|"
+    r"small\s+sample\s+size|truncation|rounding|class\s+imbalance)\b[^\n.!?]{0,60}"
+    r"\b(?:causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b",
+    re.I,
+)
 
 BOOSTED_VERB_RE = re.compile(
     r"\b(demonstrates?|confirms?|proves?|conclusively\s+shows?|establishes?\s+definitively)\b", re.I
 )
 STRONG_REPORT_RE = re.compile(
-    r"\b(demonstrated|proved|confirmed|established|showed\s+conclusively)\b", re.I
+    r"\b(demonstrated|proved|confirmed|showed\s+conclusively)\b"
+    r"|(?<!\ban\s)(?<!\bthe\s)(?<!\ba\s)(?<!\bwell-)(?<!\blong-)(?<!\bpreviously\s)\b(established)\b",
+    re.I,
 )
 TENTATIVE_QUOTE_RE = re.compile(
     r"\b(may|might|could|suggest(?:s|ed)?|preliminary|tentative|associated\s+with|possible|potentially|uncertain)\b",
@@ -352,9 +387,10 @@ BN_IDIOMS = (
 
 
 def _strip_inline_noise(line: str) -> str:
-    """Remove inline code, URLs, markdown link/image targets, HTML comments and direct quotes."""
+    """Remove inline code, inline math, URLs, markdown link/image targets, HTML comments and direct quotes."""
     s = re.sub(r"<!--.*?-->", " ", line)
     s = re.sub(r"`[^`]*`", " ", s)
+    s = re.sub(r"\$[^$\n]+\$", " ", s)
     s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s)
     s = re.sub(r"\]\([^)]*\)", "]", s)
     s = re.sub(r"https?://\S+", " ", s)
@@ -393,9 +429,14 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
 
     # Check writing_profile validity whenever PROPOSAL.md has a writing profile or state stores one
     # (and always block journal mismatch if saved_journal differs from current journal).
-    has_profile_block = bool(state.get("writing_profile") or parse_writing_profile(read_text(root / "PROPOSAL.md")))
+    has_profile_block = bool(
+        state.get("writing_profile")
+        or state.get("proposal_approval")
+        or parse_writing_profile(read_text(root / "PROPOSAL.md"))
+    )
     if has_profile_block:
-        rep.extend(check_writing_profile(root, state, require_guide_audit=False))
+        has_guide_fields = any(profile.get(k) for k in GUIDE_AUDIT_FIELDS)
+        rep.extend(check_writing_profile(root, state, require_guide_audit=has_guide_fields))
 
     files = _manuscript_files(root)
     if not files:
@@ -504,13 +545,14 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
             # 8. Reporting-verb stance upgrade vs CLAIM_SUPPORT.csv [E149]
             m_sr = STRONG_REPORT_RE.search(line)
             if m_sr and citekeys:
+                verb = next((g for g in m_sr.groups() if g), m_sr.group(0))
                 for k in citekeys:
                     for row in claims_by_key.get(k, []):
                         lvl = (row.get("support_level") or "").strip().lower()
                         q = row.get("evidence_quote") or ""
                         if (lvl and lvl != "supports") or TENTATIVE_QUOTE_RE.search(q):
                             rep.block(
-                                f"{loc}: strong reporting verb '{m_sr.group(1)}' upgrades tentative/partial source @{k}; "
+                                f"{loc}: strong reporting verb '{verb}' upgrades tentative/partial source @{k}; "
                                 'suggested fix: match source stance using "suggested", "proposed", or "reported" [C130, E149]'
                             )
                             break

@@ -61,7 +61,8 @@ CLAUDE_REQUIRED_DENY = [
     "Bash(rosctl human-review brief *--reset-baseline*)",
     "Bash(rosctl hermes accept-rule *)", "Bash(rosctl hermes reject-rule *)",
     "Bash(rosctl hermes rollback-rule *)", "Bash(rosctl hermes pin-rules*)",
-    "Bash(rosctl writing-profile set *)",
+    "Bash(rosctl writing-profile set*)",
+    "Edit(/.ros/scope_allowlist.json)", "Write(/.ros/scope_allowlist.json)",
 ]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}

@@ -695,12 +695,13 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
     proposal, suggestions = rosloop.lock_shas(root)
     report = rosloop.latest_report(root)
     report_rel = str(report.relative_to(root)) if report else ""
+    wp = roslang.effective_writing_profile(root, state)
     h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
-                        round=rnd, report=report_rel, minor_acknowledged=minor_ids)
+                        round=rnd, report=report_rel, minor_acknowledged=minor_ids,
+                        **({"writing_profile": wp} if wp else {}))
     rosloop.append_round(root, rnd, "approve", note, report_rel)
     state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
                                   "suggestions_sha256": suggestions, "note": note, "manifest": h}
-    wp = roslang.effective_writing_profile(root, state)
     if wp:
         state["writing_profile"] = wp
     save_state(root, state)
@@ -2386,7 +2387,7 @@ def cmd_writing_profile(args: argparse.Namespace) -> int:
     for k, v in updates.items():
         if v:
             merged[k] = v.strip()
-    if not merged.get("journal"):
+    if not args.journal:
         jname = roslang.current_target_journal(root)
         if jname:
             merged["journal"] = jname

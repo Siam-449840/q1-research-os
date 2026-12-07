@@ -148,7 +148,11 @@ def _select_literature_texts(root: Path) -> List[Path]:
     chosen: List[Path] = []
     seen = set()
     for k in priority:
-        p = lit_dir / f"{k}.txt"
+        p = (lit_dir / f"{k}.txt").resolve()
+        try:
+            p.relative_to(lit_dir.resolve())
+        except ValueError:
+            continue
         if p.is_file() and p not in seen:
             chosen.append(p)
             seen.add(p)
@@ -167,7 +171,7 @@ def _write_stage_brief(root: Path, stage: str, state: dict) -> Tuple[str, Path, 
     row = next(r for r in STAGE_ROWS if r["id"] == stage)
     wp = state.get("writing_profile") or {}
     blocked = state.get("blocked") or {}
-    rules = roshermes.active_rules(root=root, stage=stage)
+    rules = roshermes.applicable_lessons_prompt(root, stage=stage)
     lines = [
         f"# Context Brief: {stage} ({row['label']})",
         f"- Stage: {stage}",
@@ -193,7 +197,7 @@ def _write_stage_brief(root: Path, stage: str, state: dict) -> Tuple[str, Path, 
     lines += ["", "## Accepted Hermes Lessons"]
     if rules:
         for r in rules:
-            lines.append(f"- [{r['rule_id']}] ({r.get('category', 'general')}): {r['guidance']}")
+            lines.append(f"- {r}")
     else:
         lines.append("- No accepted Hermes lessons active for this stage.")
     text = "\n".join(lines) + "\n"
@@ -275,10 +279,17 @@ def manifest_path(root: Path, stage: str) -> Path:
 
 def write_manifest(root: Path, stage: str, state: Optional[dict] = None) -> Tuple[Path, dict]:
     stage = stage_id(stage)
-    data = build_reading_manifest(root, stage, state)
+    st = load_state(root) if state is None else state
+    data = build_reading_manifest(root, stage, st)
     path = manifest_path(root, stage)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    req = list(st.get("context_required_stages") or [])
+    if stage not in req and (root / ".ros/state.json").is_file():
+        req.append(stage)
+        st["context_required_stages"] = req
+        from rosbase import save_state
+        save_state(root, st)
     return path, data
 
 
@@ -355,14 +366,43 @@ def _parse_summary_sections(text: str) -> Dict[str, str]:
     return sections
 
 
+def _quote_near_line(target_lines: List[str], quote: str, lrefs: List[int], window: int = 3) -> bool:
+    """Return True if normalized `quote` appears within +/- `window` lines of at least one cited line ref."""
+    nq = _norm_ws(quote)
+    for ln in lrefs:
+        lo = max(0, ln - 1 - window)
+        hi = min(len(target_lines), ln + window)
+        if nq in _norm_ws(" ".join(target_lines[lo:hi])):
+            return True
+    return False
+
+
+def _expected_core_paths(root: Path, stage: str) -> List[str]:
+    """Mandatory core manifest files that cannot be deleted/truncated from `<stage>_manifest.json`."""
+    row = next(r for r in STAGE_ROWS if r["id"] == stage)
+    must: List[str] = []
+    for cand in ("AGENTS.md", "CLAUDE.md", ".ros/core/CONSTITUTION.md"):
+        if (root / cand).is_file():
+            must.append(cand)
+            break
+    pb = _pick_skill_file(root, f"q1-pipeline/stages/{row['playbook']}")
+    if pb:
+        must.append(pb[0])
+    brief_rel = f"{CONTEXT_DIR}/{stage}{BRIEF_SUFFIX}"
+    if (root / brief_rel).is_file():
+        must.append(brief_rel)
+    return must
+
+
 def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: bool = False) -> Report:
     """Fail-closed verifier that a brain read every manifest file and quoted facts verbatim. [C128, E137]"""
     stage = stage_id(stage)
     rep = Report(f"context ({stage})")
     mpath = manifest_path(root, stage)
+    state = load_state(root) if (root / ".ros/state.json").is_file() else {}
+    stage_required = stage in (state.get("context_required_stages") or [])
     if not mpath.is_file():
-        state = load_state(root)
-        if require_if_no_manifest or state.get("require_context"):
+        if require_if_no_manifest or state.get("require_context") or stage_required:
             rep.block(f"no reading manifest for stage '{stage}': run `rosctl context {stage}` before editing [C128]")
         return rep
     try:
@@ -371,9 +411,16 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
         rep.block(f"{mpath.relative_to(root).as_posix()} is corrupted JSON: regenerate with `rosctl context {stage}` [C128]")
         return rep
     files = manifest.get("files") or []
-    if not files:
+    if not isinstance(files, list) or not files:
         rep.block(f"reading manifest for '{stage}' has no files; regenerate with `rosctl context {stage}` [C128]")
         return rep
+    listed_paths = {item.get("path", "") for item in files if isinstance(item, dict)}
+    for core_ref in _expected_core_paths(root, stage):
+        if core_ref not in listed_paths:
+            rep.block(
+                f"{mpath.relative_to(root).as_posix()} is missing mandatory core file '{core_ref}' "
+                f"(manifest tampered or stale; regenerate with `rosctl context {stage}`) [C128]"
+            )
     summary_path = _latest_summary(root, stage)
     if summary_path is None:
         rep.block(
@@ -394,7 +441,8 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
             rep.block(f"manifest file '{ref}' no longer exists; regenerate manifest with `rosctl context {stage}` [C128]")
             continue
         target_text = read_text(target)
-        actual_lines = max(1, len(target_text.splitlines()))
+        target_lines = target_text.splitlines()
+        actual_lines = max(1, len(target_lines))
         lrefs = [int(next(g for g in m.groups() if g is not None)) for m in LINE_REF_RE.finditer(body)]
         if not lrefs:
             rep.block(f"{summary_rel} for '{ref}' has no line reference (add L<n> or line <n>) [C128]")
@@ -408,9 +456,17 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
             )
             continue
         norm_target = _norm_ws(target_text)
+        any_near = False
         for q in quotes:
             if _norm_ws(q) not in norm_target:
                 snippet = q[:80] + ("..." if len(q) > 80 else "")
                 rep.block(f"{summary_rel} has a fabricated or misquoted passage for '{ref}': \"{snippet}\" not found in file [C128]")
+                any_near = True
                 break
+            if lrefs and _quote_near_line(target_lines, q, lrefs):
+                any_near = True
+        if lrefs and not any_near:
+            rep.block(
+                f"{summary_rel} for '{ref}': cited line reference(s) {lrefs[:3]} do not match the location of any quoted passage [C128]"
+            )
     return rep

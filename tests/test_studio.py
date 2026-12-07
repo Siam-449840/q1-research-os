@@ -38,7 +38,7 @@ SAMPLE = {"stage": "intake", "what": "numbers", "reason": "the requirement chang
           "rule_id": "HLR-1234abcd", "template_id": "elsarticle", "from_path": "", "template": "elsarticle",
           "compile": False, "check": False, "author_count": "multiple (2)", "language": "English",
           "english_variant": "UK", "discipline_style": "STEM (IEEE/Vancouver/Nature/Elsevier)",
-          "voice": "journal default"}
+          "voice": "journal default", "journal": "Field Crops Research"}
 
 
 def sample(action):
