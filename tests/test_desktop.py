@@ -131,6 +131,35 @@ class TestReleaseBuild(unittest.TestCase):
         self.assertIn("no Apple or Microsoft certificate", notes)
         self.assertIn("Run anyway", notes)
 
+    def test_bundle_completeness_matches_repo_files_and_csv_counts(self):
+        import shutil
+        build = load_build()
+        # Spec bundles every required directory including core/prompts, v4 modules, and 13 playbooks
+        self.assertEqual(build.verify_bundle_parity(ROOT, ROOT), [])
+        for must_exist in (
+            "bin/roscontext.py", "bin/rosscope.py", "bin/roslang.py", "bin/rosprompts.py",
+            "bin/roshermes.py", "bin/roshuman.py", "bin/roslatex.py",
+            "core/prompts/stage_task.md", "core/prompts/resume_checkpoint.md",
+            "core/prompts/human_review_suggest.md", "core/prompts/review_panel.md",
+            "skills/q1-pipeline/stages/10_human_review.md",
+        ):
+            self.assertTrue((ROOT / must_exist).is_file(), f"missing {must_exist}")
+        # Dropping a file or CSV row from a simulated bundle fails verify_bundle_parity
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "bundle"
+            for folder in build.BUNDLED_DIRS:
+                shutil.copytree(ROOT / folder, fake / folder, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+            self.assertEqual(build.verify_bundle_parity(fake, ROOT), [])
+            (fake / "core/prompts/stage_task.md").unlink()
+            probs = build.verify_bundle_parity(fake, ROOT)
+            self.assertTrue(any("core/ missing" in p for p in probs), probs)
+            # Restore file, drop one row from ERROR_CONTROLS.csv -> count mismatch detected
+            shutil.copy2(ROOT / "core/prompts/stage_task.md", fake / "core/prompts/stage_task.md")
+            ec = fake / "core/ERROR_CONTROLS.csv"
+            ec.write_text("\n".join(ec.read_text(encoding="utf-8").splitlines()[:-1]) + "\n", encoding="utf-8")
+            probs2 = build.verify_bundle_parity(fake, ROOT)
+            self.assertTrue(any("ERROR_CONTROLS.csv row count" in p for p in probs2), probs2)
+
 
 class TestBrainsFindRosctl(unittest.TestCase):
     """A brain started by the Studio runs in its own terminal and must find `rosctl` even in an app-only install."""
@@ -172,8 +201,10 @@ class TestBrainsFindRosctl(unittest.TestCase):
 
     def test_task_names_the_full_path_fallback(self):
         self.assertTrue(hasattr(self.rs, "shim_command"))
-        src = (ROOT / "bin" / "rosstudio.py").read_text(encoding="utf-8")
-        self.assertIn("If the `rosctl` command is not found, use the full path instead", src)
+        tpl = (ROOT / "core" / "prompts" / "stage_task.md").read_text(encoding="utf-8")
+        self.assertIn("If the `rosctl` command is not found, use the full path instead", tpl)
+        rendered = self.rs.agent_prompt(Path(self.tmp.name), "intake", "Intake", {}, "00_intake.md", [])
+        self.assertIn(self.rs.shim_command(), rendered)
 
 
 class TestLogo(unittest.TestCase):

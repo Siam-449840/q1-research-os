@@ -544,9 +544,9 @@
      "Approve, then submit on the journal's website yourself."
     ],
     "ai": [
-     "Builds the Word file in the journal's style.",
-     "Renders it to PDF and checks every page against the journal's rules.",
-     "Prepares the cover letter, highlights and reporting checklist."
+     "Builds the official-template LaTeX package (Aries EM 2025 compliant) whenever the journal accepts LaTeX, or the polished Word file for Word-only journals.",
+     "Renders pages and checks every page against the journal's rules.",
+     "Prepares the cover letter, highlights, reporting checklist and upload playbook."
     ],
     "done": "The package check passes and you approve. Submitting is always your own action: the OS never submits.",
     "skip": "Formatting errors and missing statements cause desk rejection or a return before review.",
@@ -561,7 +561,7 @@
    },
    "bn": {
     "title": "জমা দেওয়ার প্যাকেজ",
-    "plain": "AI Word ফাইল, cover letter আর checklist তৈরি করে। আপনি সেগুলো দেখে নিজে জার্নালে জমা দেন।",
+    "plain": "AI প্রকাশকের অফিশিয়াল LaTeX (বা Word-only হলে Word) ফাইল, cover letter আর checklist তৈরি করে। আপনি নিজে জার্নালে জমা দেন।",
     "you": [
      "জার্নালের quartile আর নীতিমালা নিজে যাচাই করুন।",
      "Cover letter আর title page-এ আপনার জন্য চিহ্নিত ঘরগুলো পূরণ করুন।",
@@ -569,9 +569,9 @@
      "অনুমোদন করুন, তারপর জার্নালের ওয়েবসাইটে নিজে জমা দিন।"
     ],
     "ai": [
-     "জার্নালের স্টাইলে Word ফাইল তৈরি করে।",
+     "জার্নাল LaTeX গ্রহণ করলে অফিশিয়াল টেমপ্লেটে LaTeX (Aries EM 2025 নিয়ম মেনে), নতুবা Word ফাইল তৈরি করে।",
      "PDF বানিয়ে প্রতিটি পাতা জার্নালের নিয়মের সাথে মেলায়।",
-     "Cover letter, highlights আর reporting checklist তৈরি করে।"
+     "Cover letter, highlights, reporting checklist আর আপলোড প্লেবুক তৈরি করে।"
     ],
     "done": "প্যাকেজ check পাস করে আর আপনি অনুমোদন করেন। জমা দেওয়া সবসময় আপনার নিজের কাজ: OS কখনো জমা দেয় না।",
     "skip": "ফরম্যাটের ভুল আর অনুপস্থিত বিবৃতির কারণে রিভিউয়ের আগেই পেপার ফেরত আসে।",
@@ -636,7 +636,7 @@
   "en": [
    [
     "Stage",
-    "One of the 12 steps from idea to revision. They run in order."
+    "One of the 13 steps from idea to revision (including protected Human Review). They run in order."
    ],
    [
     "Check (gate)",
@@ -686,7 +686,7 @@
   "bn": [
    [
     "ধাপ (Stage)",
-    "আইডিয়া থেকে সংশোধন পর্যন্ত ১২টি ধাপের একটি। এগুলো ক্রমানুসারে চলে।"
+    "আইডিয়া থেকে সংশোধন পর্যন্ত ১৩টি ধাপের একটি (সংরক্ষিত হিউম্যান রিভিউসহ)। এগুলো ক্রমানুসারে চলে।"
    ],
    [
     "Check (gate)",

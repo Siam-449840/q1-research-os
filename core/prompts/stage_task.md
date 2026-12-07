@@ -22,7 +22,7 @@
 - Add references ONLY via `rosctl add-ref <DOI>` and fetch source text ONLY via `rosctl fetch-text <citekey>`.
 - Quote exact evidence (`file:line`, `[@citekey]`, or `[Source: results/...]`) for every factual or numerical claim.
 - If a required researcher input (such as `writing_profile`, dataset licence, or target decision) is missing, write `UNKNOWN — needs researcher` and STOP; never guess.
-- If `rosctl` is not on PATH, run: `{{shim_command}}`
+- If the `rosctl` command is not found, use the full path instead: `{{shim_command}}`
 
 ## Forbidden Actions (Hard Rules)
 - NEVER approve a stage, type an approval/sign-off sentence, or call human-only commands (`rosctl approve`, `rosctl human-review sign-off`, `rosctl track set`, `rosctl writing-profile set` after approval, `rosctl hermes accept-rule`).

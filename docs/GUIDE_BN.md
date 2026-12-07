@@ -1,9 +1,11 @@
 # Q1 Research OS: বাংলা গাইড
 
-এই গাইড একদম শুরু থেকে: install, প্রথম project, proposal, dataset, ১২টা stage, approval, review আর
-সমস্যা হলে কী করবেন। প্রতিটা stage-এ AI agent-কে যে prompt দেবেন, সেটা ইংরেজিতে
+এই গাইড একদম শুরু থেকে: install, প্রথম project, proposal ও `writing_profile`, dataset, ১৩টা stage,
+`rosctl context`, `human_review`, LaTeX-প্রথম submission, approval, review আর সমস্যা হলে কী করবেন।
+প্রতিটা stage-এ AI agent-কে যে prompt দেবেন, সেটা ইংরেজিতে
 [WORKFLOW.md](WORKFLOW.md)-তে আছে। ওখান থেকে হুবহু copy করে বসিয়ে দিন। সব command-এর পূর্ণ তালিকা
 [README section 10](../README.md#10-every-command-explained)-এ।
+মোট **১৫০টি error type** ও **১৬২টি control** (১৩২টি স্বয়ংক্রিয় গেট + ৩০টি মানব যাচাই)।
 
 ## ১. এটা কী, আর আপনার কাজ কী
 
@@ -40,15 +42,24 @@ cd ~/research/my-paper
 Agent চালু করবেন project folder-এর ভেতর থেকেই: Claude Code (`claude`), Codex (`codex`) বা
 Antigravity (folder-টা workspace হিসেবে খুলুন)। প্রথম prompt WORKFLOW.md-এর section 0-তে আছে।
 
-## ৪. Proposal লেখা
+## ৪. Proposal লেখা ও Stage 0 `writing_profile`
 
-`PROPOSAL.md`-এ ১৫টা অংশ (০–১৪)। প্রতিটা `<placeholder>` বদলে দিন, তারপর যাচাই করুন:
+`PROPOSAL.md`-এ ১৫টা অংশ (০–১৪) এবং `## 0. Metadata`-এর ভেতর বাধ্যতামূলক `### Writing Profile` অংশ আছে।
+প্রতিটা `<placeholder>` বদলে দিন, তারপর যাচাই করুন:
 
 ```bash
-rosctl lint-proposal    # লক্ষ্য: কোনো blocker নেই, score 90+
+rosctl lint-proposal          # লক্ষ্য: কোনো blocker নেই, score 90+
+rosctl writing-profile check  # লেখক সংখ্যা, ভাষা, US/UK বানান, স্টাইল ও voice যাচাই (C130)
 ```
 
 মূল নিয়মগুলো:
+- **Writing profile (গবেষক-নির্ধারিত):** `author_count` (`single` হলে `"we"` নিষিদ্ধ, `multiple` হলে অনুমোদিত),
+  `manuscript_language` (ডিফল্ট `English`; জার্নাল চাইলে `Bangla` — বাংলায় সাধু/চলিত গুরুচণ্ডালী মিশ্রণ, `"আমি দেখেছি"`
+  ও পত্রিকার বাগধারা ব্লক হয়), `english_variant` (`US` বা `UK`, মিশ্রণ ব্লক হয়), `discipline_style`, `voice_preference`,
+  এবং টার্গেট জার্নালের author guide-এর URL ও উদ্ধৃতি। Proposal অনুমোদনের পর শুধু আপনিই
+  `rosctl writing-profile set ...` দিয়ে এটি বদলাতে পারবেন।
+- **কাজ শুরুর আগে পড়া বাধ্যতামূলক (`rosctl context <stage>`):** প্রতিটি ধাপে AI-কে আগে `rosctl context <stage>`
+  চালিয়ে সব দরকারি ফাইল পড়ে `.ros/context/<stage>_<run>.md`-এ লাইন নম্বরসহ হুবহু উদ্ধৃতি সংরক্ষণ করতে হয় (`C128`)।
 - এক বাক্যে অবদান: "We show that ___, which matters because ___."
 - প্রশ্ন নিরপেক্ষ হবে, উত্তর আগে থেকে ধরে নেওয়া চলবে না।
 - প্রতিটা hypothesis-এ থাকবে decision rule (কোন ফলাফলকে সমর্থন ধরা হবে) আর গুরুত্বপূর্ণ সবচেয়ে ছোট effect size।
@@ -72,7 +83,7 @@ Word বা PDF-এ proposal আগে থেকেই থাকলে: `rosctl 
 version, licence, coverage, unit, access। WORKFLOW.md-এর section 0-তে একটা prompt আছে, যেটা দিয়ে agent
 আপনার dataset খুলে proposal-এর data অংশের খসড়া করে, কোনো field বানিয়ে না লিখে।
 
-## ৬. ১২টা stage
+## ৬. ১৩টা stage
 
 প্রতিটা stage শেষ হয় `rosctl gate <stage>` দিয়ে। এর ফল তিন রকম হতে পারে:
 - **PASS:** agent পরের stage-এ যেতে পারে।
@@ -92,7 +103,7 @@ version, licence, coverage, unit, access। WORKFLOW.md-এর section 0-তে 
 | `manuscript` | journal-এর ক্রমে খসড়া লেখে, প্রতিটা সংখ্যার উৎস দেখায় | ভাষা আর ব্যাখ্যা নিজের মতো করে লিখবেন | PASS |
 | `review` | স্বাধীন চার reviewer-এর panel চালায়, ধরা পড়া সমস্যা ঠিক করে | review পড়বেন, spot-check করবেন, তারপর `rosctl approve review` | NEEDS APPROVAL |
 | `human_review` | `HUMAN_REVIEW_BRIEF.md` তৈরি করে, আপনার সম্পাদনা `rosctl human-review analyse` দিয়ে diff ও যাচাই করে, আর শুধু পরামর্শ লেখে | নিজে পাণ্ডুলিপি পড়ে ও সম্পাদনা করে টার্মিনালে `rosctl approve human_review` (`I ACCEPT FINAL MANUSCRIPT`) দিয়ে স্থির করবেন | NEEDS APPROVAL |
-| `submission` | cover letter, LaTeX/Word ফাইল, প্রতিটা পাতা যাচাই করে | journal আর similarity check নিজে যাচাই করবেন, তারপর `rosctl approve submission`, তারপর নিজে জমা দেবেন | NEEDS APPROVAL |
+| `submission` | প্রকাশকের অফিশিয়াল LaTeX টেমপ্লেট (`rosctl template`, `rosctl export-latex`, `rosctl build-pack`) বা Word-only হলে `rosctl export-docx` ও `rosctl render` চালায় | journal আর similarity check নিজে যাচাই করবেন, তারপর `rosctl approve submission`, তারপর নিজে জমা দেবেন | NEEDS APPROVAL |
 | `revision` | reviewer-এর প্রতিটা মন্তব্যের উত্তর দেয়, পরিবর্তনগুলো করে | যেখানে দ্বিমত, সেখানে আপনি সিদ্ধান্ত নেবেন | PASS |
 
 প্রতিটা stage-এর prompt আর কোন কোন ফাইল তৈরি হওয়ার কথা, তা আছে [WORKFLOW.md](WORKFLOW.md)-তে।

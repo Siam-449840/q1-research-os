@@ -1,6 +1,6 @@
 # Workflow: one prompt per stage
 
-This page is the copy-paste sheet for a whole paper. For each of the 12 stages it gives the prompt to send
+This page is the copy-paste sheet for a whole paper. For each of the 13 stages it gives the prompt to send
 your AI agent, the files you should see afterwards, what `rosctl gate` should say, and what only you can do.
 The agent-facing detail for each stage is in [`skills/q1-pipeline/stages/`](../skills/q1-pipeline/stages/);
 what to check before each approval is in [PLAYBOOK.md](PLAYBOOK.md). বাংলায়: [GUIDE_BN.md](GUIDE_BN.md).

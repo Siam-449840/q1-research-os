@@ -101,14 +101,59 @@ def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> N
         sys.exit(f"smoke: {name} failed ({res.returncode})")
 
 
+BUNDLED_DIRS = ("bin", "core", "apps", "skills", "templates", "domains", "knowledge", "examples")
+BUNDLED_CSVS = ("core/STAGES.csv", "core/CONTROLS.csv", "core/ERROR_CONTROLS.csv", "core/DISCIPLINES.csv")
+
+
+def _source_files(base: Path) -> set:
+    return {
+        p.relative_to(base).as_posix()
+        for p in base.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix.lower() not in {".pyc", ".pyo"}
+    }
+
+
+def verify_bundle_parity(bundle_root: Path, repo_root: Path = ROOT) -> list:
+    """Compare bundled OS files and CSV row counts against the source repository; return problems."""
+    import csv
+    problems = []
+    for folder in BUNDLED_DIRS:
+        src_dir, dst_dir = repo_root / folder, bundle_root / folder
+        if not dst_dir.is_dir():
+            problems.append(f"bundled folder missing: {folder}/")
+            continue
+        missing = sorted(_source_files(src_dir) - _source_files(dst_dir))
+        if missing:
+            problems.append(f"bundled {folder}/ missing {len(missing)} file(s): {', '.join(missing[:5])}")
+    for rel in BUNDLED_CSVS:
+        src_csv, dst_csv = repo_root / rel, bundle_root / rel
+        if not dst_csv.is_file():
+            problems.append(f"bundled CSV missing: {rel}")
+            continue
+        with src_csv.open(encoding="utf-8") as s_fh, dst_csv.open(encoding="utf-8") as d_fh:
+            s_n = sum(1 for _ in csv.DictReader(s_fh))
+            d_n = sum(1 for _ in csv.DictReader(d_fh))
+        if s_n != d_n:
+            problems.append(f"bundled {rel} row count {d_n} != repo {s_n}")
+    return problems
+
+
 def smoke(version: str) -> None:
-    """The frozen app must start a project and gate it exactly like a checkout (no Python on PATH needed)."""
+    """The frozen app must carry the complete OS and pass init/status/doctor/context/gate (no Python needed)."""
     exe, rosctl = binary(), bundled_rosctl()
+    bundle_root = rosctl.parent.parent
+    parity = verify_bundle_parity(bundle_root, ROOT)
+    if parity:
+        sys.exit("smoke: bundle parity failed:\n  " + "\n  ".join(parity))
     out = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120,
                          stdin=subprocess.DEVNULL)
     print(out.stdout.strip() or out.stderr.strip())
     if out.returncode != 0 or version not in out.stdout.split():
         sys.exit(f"smoke: `--version` did not report {version}")
+    help_out = subprocess.run([str(exe), "--help"], capture_output=True, text=True, timeout=120,
+                              stdin=subprocess.DEVNULL)
+    if help_out.returncode != 0 or "human-review" not in help_out.stdout or "export-latex" not in help_out.stdout:
+        sys.exit("smoke: `--help` failed or missing v4 commands")
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp, XDG_DATA_HOME=tmp, APPDATA=tmp,
                    LOCALAPPDATA=tmp, ROS_HANG_DUMP="150")  # rosdesktop prints every thread's stack after 150 s
@@ -117,9 +162,12 @@ def smoke(version: str) -> None:
         _step("source gate", [sys.executable, ROOT / "bin" / "rosctl.py", "gate", "intake"], env, cwd=src, ok=(0, 1))
         proj = Path(tmp) / "smoke-project"
         _step("frozen init", [exe, rosctl, "init", proj], env)
+        _step("frozen doctor", [exe, rosctl, "doctor"], env, cwd=proj, ok=(0, 1))
         _step("frozen status", [exe, rosctl, "status"], env, cwd=proj)
+        _step("frozen context", [exe, rosctl, "context", "intake"], env, cwd=proj)
+        _step("frozen writing-profile", [exe, rosctl, "writing-profile", "show"], env, cwd=proj)
         _step("frozen gate", [exe, rosctl, "gate", "intake"], env, cwd=proj, ok=(0, 1))  # 1 = blockers listed
-    print("smoke: frozen init / status / gate OK")
+    print("smoke: frozen bundle parity + --help + init / doctor / status / context / gate OK")
 
 
 def mac_sign_and_notarize(dmg: Path) -> None:

@@ -107,8 +107,58 @@ class TestBanglaGuide(unittest.TestCase):
         for stage in rosctl.APPROVAL_STAGES:
             self.assertIn(f"rosctl approve {stage}", GUIDE_BN, stage)
         for cmd in ("rosctl checklist remove", "rosctl packet", "rosctl setup", "rosctl add-data", "rosctl fetch",
-                    "rosctl import-proposal", "rosctl change", "rosctl next"):
+                    "rosctl import-proposal", "rosctl change", "rosctl next", "rosctl context", "rosctl writing-profile"):
             self.assertIn(cmd, GUIDE_BN, cmd)
+
+
+class TestReadmeCounts(unittest.TestCase):
+    """Section 4: every README count (stages, approvals, controls, errors, disciplines, skills, prompts, tests, mutants)
+    is verified against live code and CSVs so numbers never go stale."""
+
+    def test_readme_counts_match_live_repository(self):
+        import csv
+        sys.path.insert(0, str(FW / "tests/mutation"))
+        import mutants as mut_mod
+        core = FW / "core"
+        with (core / "STAGES.csv").open(encoding="utf-8") as fh:
+            stages = list(csv.DictReader(fh))
+        with (core / "CONTROLS.csv").open(encoding="utf-8") as fh:
+            controls = list(csv.DictReader(fh))
+        with (core / "ERROR_CONTROLS.csv").open(encoding="utf-8") as fh:
+            errors = list(csv.DictReader(fh))
+        with (core / "DISCIPLINES.csv").open(encoding="utf-8") as fh:
+            disciplines = list(csv.DictReader(fh))
+        n_stages = len(stages)
+        n_approvals = sum(1 for r in stages if r["approval"] == "yes")
+        n_controls = len(controls)
+        n_auto = sum(1 for r in controls if r["kind"] == "auto")
+        n_human = sum(1 for r in controls if r["kind"] == "human")
+        n_errors = len(errors)
+        n_high = sum(1 for r in errors if r["residual_risk"] == "high")
+        n_disc = len(disciplines)
+        n_skills = len(list((FW / "skills").glob("*/SKILL.md")))
+        n_prompts = len(list((FW / "core/prompts").glob("*.md")))
+        n_phases = len(mut_mod.PHASES)
+        n_mutants = sum(len(p["mutants"]) for p in mut_mod.PHASES.values())
+        n_tests = unittest.defaultTestLoader.discover(str(FW / "tests")).countTestCases()
+
+        readme = (FW / "README.md").read_text(encoding="utf-8")
+        self.assertIn(f"**{n_stages} stages**", readme)
+        self.assertIn(f"**{n_approvals} stages**", readme)
+        self.assertIn(f"**{n_errors} known failure modes**", readme)
+        self.assertIn(f"**{n_controls} controls**", readme)
+        self.assertIn(f"**{n_auto} automated**", readme)
+        self.assertIn(f"**{n_human} human**", readme)
+        self.assertIn(f"**{n_high} of {n_errors} failure modes keep `high` residual risk**", readme)
+        self.assertIn(f"**{n_disc} disciplines**", readme)
+        self.assertIn(f"**{n_skills} skills**", readme)
+        self.assertIn(f"{n_prompts} versioned brain prompt templates", readme)
+        self.assertIn(f"**{n_mutants} mutants** across **{n_phases} phases**", readme)
+        self.assertIn(f"**{n_tests} tests**", readme)
+        # No unlabelled 90-95% automation claim in README
+        for lineno, line in enumerate(readme.splitlines(), 1):
+            if re.search(r"90\s*[–-]\s*95\s*%", line):
+                self.assertIn("unverified", line.lower(), f"README.md:{lineno} has unlabelled 90-95% claim")
 
 
 if __name__ == "__main__":
