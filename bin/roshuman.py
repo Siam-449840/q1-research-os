@@ -494,3 +494,14 @@ def analyse_round(
         "suggestions_file": sug_rel,
         "rounds_sha": rounds_sha,
     }
+
+
+def suggestions_prompt(root: Path, state: dict, round_id: str, sug_rel: str) -> str:
+    """Render the versioned human_review_suggest prompt template for advisory AI feedback. [C126]"""
+    import roslang
+    import rosprompts
+    learned = roshermes.applicable_lessons_prompt(root, stage="human_review")
+    wp = roslang.effective_writing_profile(root, state)
+    return rosprompts.render_human_review_suggest(
+        root, round_id, sug_rel, writing_profile=wp, learned_lessons=learned
+    )

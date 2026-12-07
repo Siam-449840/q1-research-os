@@ -889,17 +889,8 @@ def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int
 
 def resume_prompt(cp: dict, task: str) -> str:
     """The same task, plus how to continue from the saved checkpoint without redoing finished work."""
-    tail = "\n".join(cp.get("tail", [])[-25:])
-    why = {"paused_quota": "it ran out of quota or hit a rate limit", "stopped_error": "it stopped with an error",
-           "finished": "it finished", "running": "it was interrupted"}.get(cp.get("status", ""), "it stopped")
-    return "\n".join([
-        f"RESUME FROM CHECKPOINT. A previous session with {cp.get('agent_name', 'another assistant')} worked on stage "
-        f"'{cp.get('stage', '?')}' and {why}" + (f" ({cp['reason']})." if cp.get("reason") else "."),
-        "Do not redo finished work. The project files, ledgers and run log are the record of what is done:",
-        f"1. Run `rosctl gate {cp.get('stage', '')}` and `rosctl next` to see what is still open.",
-        "2. Read the last output of the previous session below and continue from where it stopped.",
-        "3. If a step half-finished (a file partly written, a run without a log entry), check it and redo only that step.",
-        "", "Last output of the previous session:", tail or "(none captured)", "", "The original task:", task])
+    import rosprompts
+    return rosprompts.render_resume_prompt(cp, task)
 
 
 def _mac_app(names: List[str]) -> str:
@@ -925,37 +916,14 @@ def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[
 
 
 def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook: str, blockers: List[str],
-                 extra: str = "", learned_lessons: Optional[List[str]] = None) -> str:
-    lines = [
-        f"You are the AI assistant on the Q1 Research OS project at {root}.",
-        f"Current stage: {stage} ({stage_name}).",
-        "",
-        "Before you start, read AGENTS.md (or CLAUDE.md / GEMINI.md) in the project root and follow it exactly.",
-        f"Then read the stage playbook: {playbook}.",
-    ]
-    if guide:
-        lines += ["", f"Goal of this stage: {guide.get('plain', '')}", f"Done when: {guide.get('done', '')}",
-                  "Your part:", *[f"- {x}" for x in guide.get("ai", [])],
-                  "The researcher's part (do NOT do it for them, ask them):", *[f"- {x}" for x in guide.get("you", [])]]
-    if learned_lessons:
-        lines += ["", "Accepted researcher preferences & learned Hermes rules (apply these too):",
-                  *[f"- {x}" for x in learned_lessons[:20]]]
-    if blockers:
-        lines += ["", f"The last check of this stage found {len(blockers)} blocker(s). Fix them first:",
-                  *[f"- {b}" for b in blockers[:25]]]
-        if len(blockers) > 25:
-            lines.append(f"- ... and {len(blockers) - 25} more: run `rosctl next` to see all.")
-    lines += ["", "Rules you must keep:",
-              "- Never approve a stage, never type an approval sentence, never edit .ros/state.json or ledgers/ by hand.",
-              "- Run every analysis script through `rosctl run -- <command>` so it is logged.",
-              "- If a script, download or check fails, stop and report the exact error. Never guess a result.",
-              "- Every number must come from a results file; every reference must be added with `rosctl add-ref`.",
-              f"- When your part is done, run `rosctl gate {stage}` and report the result in plain words.",
-              f"- If the `rosctl` command is not found, use the full path instead: {shim_command()}",
-              "- If the stage needs the researcher's approval, stop and tell the researcher to open the Studio's Approvals page."]
-    if extra.strip():
-        lines += ["", "The researcher adds:", extra.strip()]
-    return "\n".join(lines)
+                 extra: str = "", learned_lessons: Optional[List[str]] = None,
+                 writing_profile: Optional[Dict[str, str]] = None) -> str:
+    import rosprompts
+    return rosprompts.render_stage_task(
+        root, stage, stage_name, guide, playbook, blockers,
+        extra=extra, learned_lessons=learned_lessons,
+        writing_profile=writing_profile, shim_cmd=shim_command(),
+    )
 
 
 def rosctl_shim_dir() -> Path:
@@ -1303,10 +1271,12 @@ class Studio:
         root = self.need_root()
         row = next(r for r in ros.read_csv(ros.FRAMEWORK_ROOT / "core" / "STAGES.csv") if r["id"] == stage)
         learned = ros.roshermes.applicable_lessons_prompt(root, stage=stage) if hasattr(ros, "roshermes") else []
+        wp = ros.roslang.effective_writing_profile(root, state) if hasattr(ros, "roslang") else state.get("writing_profile")
         return agent_prompt(root, stage, ros.STAGE_NAMES[stage], self.stage_guide(stage),
                             f"q1-pipeline/stages/{row['playbook']} in the project's skills folder "
                             "(.claude/skills, .agent/skills or .agents/skills)",
-                            self.saved_blockers(state, stage), extra, learned_lessons=learned)
+                            self.saved_blockers(state, stage), extra, learned_lessons=learned,
+                            writing_profile=wp)
 
     def agent_task(self, q, b):
         root = self.need_root()
