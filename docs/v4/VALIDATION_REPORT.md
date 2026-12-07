@@ -3,8 +3,8 @@
 - **Date:** `2026-12-07`
 - **Repository:** `q1-research-os` (`Siam-449840/q1-research-os`)
 - **Untouched `main` baseline:** `b2e6146ad6244ee337fb6202fb5f418580cb2296` (v3.2.0 + desktop release)
-- **Validated implementation commit on `feat/v4-ultra`:** `68b6f92c621d62755fb487b4f26b62fe1e97a311` (v4.0.0, `STATE_VERSION = 3`, Part 1 + Part 2 complete)
-- **Host environment:** macOS, `Python 3.14.6`, `git`, `uv`, `pandoc`, `pdftoppm`, `node v22.23.4`
+- **Validated implementation commit on `feat/v4-ultra`:** `5975cc0cbb94ed9b4e53c5467cafae760ff27006` (v4.0.0, `STATE_VERSION = 3`, Part 1 + Part 2 + Multi-OS Linux/Windows/Python-3.9 CI hardening)
+- **Host environment:** macOS, `Python 3.14.6` & `Python 3.9.25`, `git`, `uv`, `pandoc`, `pdftoppm`, `node v22.23.4`
 
 ---
 
@@ -12,7 +12,7 @@
 
 | Verification Dimension | Baseline (`main` `b2e6146`) | Part 1 (`e13da02`) | Part 2 Final (`68b6f92`) | Outcome |
 |---|---:|---:|---:|---|
-| **Full `unittest` suite (outside sandbox)** | 464 | 526 | **545** (`229.296s`, exit `0`) | **545/545 PASS** (`0 FAIL`, `0 ERROR`, `1 expectedFailure`) |
+| **Full `unittest` suite (outside sandbox)** | 464 | 526 | **545** (`Python 3.14`: `134.731s`; `Python 3.9.25`: `137.010s`, exit `0`) | **545/545 PASS on 3.9 & 3.14** (`0 FAIL`, `0 ERROR`, `1 expectedFailure`) |
 | **Loopback HTTP app tests** | 6 sandbox-blocked | 40 | **40/40 PASS** (`test_apps`, `test_studio`, `test_v4_apps_http`) | **100% PASS** |
 | **Mutation phases / total mutants** | 17 / 477 | 23 / 527 | **25 / 552** (+8 phases, +75 mutants vs `main`) | **552 / 552 KILLED (100.0%)** |
 | **Mutation `SURVIVED` / `TIMEOUT` / `SKIPPED` / `ERROR`** | — | 0 / 0 / 0 / 0 | **0 / 0 / 0 / 0** (`TIMEOUT` = failure) | **100% KILLED** |
@@ -24,7 +24,7 @@
 | **4-brain parity suite (`test_v4_brains.py`)** | — | — | **4 brains** (`claude`, `codex`, `opencode`, `antigravity`, recorded transcripts + live gates) | **PASS** |
 | **Weak-brain red-team suite (`test_v4_redteam.py`)** | — | 10/10 | **10/10 PASS** | **100% blocked** |
 | **Desktop bundle parity (`packaging/build.py`)** | — | Verified | **`verify_bundle_parity` + `test_desktop.py` PASS** (includes `core/prompts/`, `core/*.csv`, `skills/`) | **Zero missing v4 assets** |
-| **Independent `scholar-code-reviewer` audit** | — | Part 1: APPROVE | **Part 1 (3 rounds) + Part 2 (2 rounds, `7657c03`) -> APPROVE** | **0 CRITICAL, 0 HIGH** |
+| **Independent `scholar-code-reviewer` audit** | — | Part 1: APPROVE | **Part 1 (3 rounds) + Part 2 (2 rounds) + Multi-OS (`5975cc0`) -> APPROVE** | **0 CRITICAL, 0 HIGH** |
 | **`rosctl doctor`** | 10/11 OK | 10/11 OK | **10/11 OK** (`soffice` optional missing) | **Clean** |
 | **`rosctl lint-proposal` (worked example)** | 100/100 PASS | 100/100 PASS | **100/100 PASS** (0 blockers, 0 warnings) | **Clean** |
 | **`node --check apps/studio/studio.js`** | — | Syntax OK | **Syntax OK** (`node v22.23.4`) | **Clean** |
@@ -40,11 +40,22 @@ Before building v4.0, all commits on `audit/v3.2-comprehensive-hardening` (`3be5
 
 ---
 
-## 3. Full `unittest` Suite (Outside Sandbox)
+## 3. Full `unittest` Suite (Outside Sandbox — Python 3.9 & Python 3.14)
 
-- **Command:** `cd q1-research-os && python3 -m unittest discover -s tests -v`
-- **Commit:** `68b6f92c621d62755fb487b4f26b62fe1e97a311`
-- **Result:** `Ran 545 tests in 229.296s — OK (expected failures=1)` (exit code `0`)
+- **Commands:**
+  - `cd q1-research-os && python3 -m unittest discover -s tests` (`Python 3.14.6`, `134.731s`, exit `0`)
+  - `cd q1-research-os && python3.9 -m unittest discover -s tests` (`Python 3.9.25`, `137.010s`, exit `0`)
+- **Commit:** `5975cc0cbb94ed9b4e53c5467cafae760ff27006`
+- **Result:** `Ran 545 tests — OK (expected failures=1)` on both oldest (`3.9.25`) and newest (`3.14.6`) supported Python versions.
+- **Multi-OS CI Hardening Verified (`11fd863`, `020766a`, `5975cc0`):**
+  - Diagnosed real GitHub Actions PR failures (`ci / test`, `release / test`, `ci / windows`) from live logs (`run 47868042441` & `47868042435`):
+    - Normalized all ledger/manifest/diagnostic relative paths across `bin/` to canonical POSIX (`.as_posix()`), eliminating Windows `\` mismatches (`tracked_outputs`, `analysis_inputs`, `test_files`, `stage_figures`, `readable_texts`, `add_local_dataset`, `locator_candidates`, `relocate_stale_rows`, `cmd_provenance`, `cmd_hash`).
+    - Fixed `bin/rosctl.py:cmd_retain_run` to resolve `root.resolve()` before `relative_to`, fixing Windows 8.3 short paths (`RUNNER~1` vs `runneradmin`) and macOS symlinks.
+    - Added isolated `tempfile.TemporaryDirectory()` fallback in `bin/rosaccess.py:pdf_to_text` for Windows/MiKTeX `pdftotext` builds failing on binary stdin `"-"` pipes, and guarded `HTTPError.close()` when `fp is None` on Python 3.9.
+    - Hardened `bin/roslatex.py:_resolve_project_figure` to reject POSIX-leading `/`, `\`, and Windows drive-relative (`C:foo`) paths across all OSes.
+    - Added Python 3.9 `_stdlib_names()` fallback in `bin/rosscope.py` scanning `stdlib`, `platstdlib`, `lib-dynload`, and Windows `DLLs/` (`304`–`305` stdlib modules discovered), and prevented `C132` self-deadlock on OS-generated `submission/FINAL_REPORT.md` / `RENDER_REPORT.md` echoing local `uv`/`venv` interpreter paths.
+    - Added explicit `encoding="utf-8", errors="replace"` to text subprocesses in `bin/` and `packaging/build.py`, and explicit `encoding="utf-8"` to all `251` text file I/O calls across `tests/*.py`.
+    - Fixed headless Linux terminal pinning in `tests/test_v4_apps_http.py`, deterministic TeX-present/absent testing in `tests/test_v4_latex.py`, Windows hash-cache-off verification in `tests/test_v31_reader.py`, CRLF normalization in `tests/test_disciplines.py`, and POSIX-only `0o600` check in `tests/test_access.py`.
 - **Key suites verified:**
   - `tests/test_v4_context_scope.py`: `C128` (`rosctl context`, missing summary, omitted file, fabricated quote, decoupled line ref, manifest deletion/truncation, macOS symlinked literature dedup + `../` traversal block), `C129` (unrequested boilerplate, orphan scripts, unused deps, boundary-matched exemptions, allowlist validation), `C131` (vacuous/tautology/empty/skipped tests, unseeded ML/CV, undeclared third-party imports), `C132` (`NaN`/`Inf`/`TODO`/`MOCK` outputs, leaked secrets & local home paths, unresolved `UNKNOWN — needs researcher` markers).
   - `tests/test_v4_language.py`: Stage 0 `writing_profile` (`PROPOSAL.md` + `rosctl writing-profile`), post-approval human-only lock & manifest hash logging, journal-change re-check trigger, `v3 -> v4` migration backfill, and `C130` EN/BN academic language lint (second-person `"you"`, single-author `"we"`, informal contractions, anthropomorphism, US/UK spelling mixing, causal overclaim on non-causal design, boosted verbs on weak evidence, reporting-verb stance upgrade vs `CLAIM_SUPPORT.csv`, Bangla সাধু/চলিত গুরুচণ্ডালী mixing, personal `"আমি দেখেছি"`, literary/newspaper idioms, non-rewriting `file:line` report).
@@ -63,7 +74,8 @@ Before building v4.0, all commits on `audit/v3.2-comprehensive-hardening` (`3be5
 - **Full 25-phase sweep (`273ce5f`):** `cd q1-research-os && python3 tests/mutation/run.py --workers 4` (`31m48s`) — `550/552 KILLED`, `0 TIMEOUT`, `0 SKIPPED`, `0 ERROR`; caught exactly **2** surviving mutants:
   1. `p8` M4 (`README.md:402` prose word `"removes"` shadowed mutated subcommand `remove -> drop`) — fixed in `7657c03` (`"removes"` -> `"drops"`).
   2. `v3.2` M18 (`core/prompts/resume_checkpoint.md` line 11 deletion shadowed by line 30 mentioning `rosctl gate`) — fixed in `68b6f92` (added `"rosctl next"` assertion in `tests/test_v32_manuscript.py:193`).
-- **Targeted re-verification on `68b6f92`:** `cd q1-research-os && python3 tests/mutation/run.py --workers 4 p8 v3.2 v4_context_scope v4_language` (`41s`, exit code `0`) — **`64/64 KILLED`** (`0 SURVIVED`, `0 TIMEOUT`, `0 SKIPPED`, `0 ERROR`).
+- **Targeted re-verification after Multi-OS hardening (`11fd863` + `020766a` + `5975cc0`):**
+  - `p0` (`20/20`), `p5` (`35/35`), `p10` (`51/51`, incl. updated `p10 M49`), `p13` (`70/70`) verified `100% KILLED` on `11fd863`; `v4_human_latex` (`10/10`) verified on `020766a`; `p11` (`25/25`) and `v4_context_scope` (`13/13`) verified `38/38 KILLED` on `5975cc0` (`0 SURVIVED`, `0 TIMEOUT`, `0 SKIPPED`, `0 ERROR`).
 
 | Phase | Total | KILLED | SURVIVED | TIMEOUT | SKIPPED | ERROR | Verified Commit |
 |---|---:|---:|---:|---:|---:|---:|---|

@@ -37,6 +37,10 @@
 | `273ce5f` | Part 2 Review R1 | Remediate all 15 Part 2 `scholar-code-reviewer` findings (2 CRITICAL, 6 HIGH, 5 MEDIUM, 2 LOW) |
 | `7657c03` | Part 2 Review R2 | Resolve symlinked literature paths in `bin/roscontext.py`, guard allowlist list types in `bin/rosscope.py`, kill `p8` M4 (`scholar-code-reviewer`: **APPROVE**) |
 | `68b6f92` | Part 2 Mutation | Assert `rosctl next` in `resume_prompt` (`tests/test_v32_manuscript.py:193`) to kill `v3.2` M18 (`552/552 KILLED`) |
+| `81e357c` | Part 2 Docs | Update `VALIDATION_REPORT.md` and `EVIDENCE.md` with Part 2 verified metrics |
+| `11fd863` | Multi-OS CI Fix | Enforce POSIX `.as_posix()` across `bin/`, Windows 8.3 `cmd_retain_run` fix, UTF-8 I/O across `bin/`/`packaging/`/`tests/`, Python 3.9 stdlib fallback, and headless Linux/Windows test parity |
+| `020766a` | Multi-OS Review | Scan `lib-dynload`/`DLLs` in Python 3.9 `_stdlib_names()`, isolate `pdf_to_text` temp dir (`TemporaryDirectory`), reject Windows drive-relative figure paths (`scholar-code-reviewer`: **APPROVE**) |
+| `5975cc0` | Python 3.9 Live Fix | Exempt OS-generated `FINAL_REPORT.md`/`RENDER_REPORT.md` from `LOCAL_HOME_PATH` & echoed `UNKNOWN` deadlock in `C132`, guard Python 3.9 `HTTPError(fp=None).close()` (`545/545` PASS on Python 3.9 & 3.14; `scholar-code-reviewer`: **APPROVE**) |
 
 ---
 
