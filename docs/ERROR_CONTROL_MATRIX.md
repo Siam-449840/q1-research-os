@@ -81,7 +81,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 69 | Manuscript | Subtle terminology errors | H15, C109, C112, C114, C119 | mandatory human gate | high |
 | 70 | Manuscript | Bangla-English mistranslation of terms | H15 | mandatory human gate | high |
 | 71 | Manuscript | Close paraphrase / tortured phrases | C14, H24 | fail-closed gate + human gate | medium |
-| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94, C105, C106, C107 | fail-closed gate + human gate | low |
+| 72 | Manuscript | Fabricated journal guidelines | C51, H23, C72, C73, C94, C105, C106, C107, C127 | fail-closed gate + human gate | low |
 | 73 | Submission | Fabricated journal facts | C50, H23, C107 | fail-closed gate + human gate | low |
 | 74 | Submission | Recommending predatory journals | C50, H23 | fail-closed gate + human gate | low |
 | 75 | Submission | Wrong AI-disclosure policy | C43, H23, H28, C99, C117 | fail-closed gate + human gate | low |
@@ -137,7 +137,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 125 | Domain | Subtle equation errors | H15, C93 | mandatory human gate | high |
 | 126 | Domain | Misleading figures | C45, H12, C79, C92, C93 | fail-closed gate + human gate | medium |
 | 127 | Publication | False claims in the rebuttal | C52, C96 | fail-closed gate | low |
-| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94 | fail-closed gate | low |
+| 128 | Publication | Manuscript and analysis versions differ | C30, C39, C76, C94, C127 | fail-closed gate | low |
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
 | 130 | Publication | Leaking confidential material to AI | H25 | mandatory human gate | high |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
@@ -307,3 +307,4 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C125 | auto | manuscript | `check_hermes_rules` | Hermes always-on local learning: captures scrubbed researcher edits into ~/.local/share/q1-research-os/lessons/, clusters repeated lessons into versioned context-aware rule proposals, enforces human-accepted rules, injects them into brain prompts, and pins rule sets per project so core logic never mutates mid-study |
 | C126 | auto | human_review | `check_human_review_lock` | Human-only edit enforcement during human_review: requires bilingual HUMAN_REVIEW_BRIEF.md and analysed rounds, blocks AI edit markers, logged direct AI manuscript edits, unapproved script overwrites, and post-sign-off tampering of the frozen manuscript |
 | H30 | human | human_review | `rosctl approve human_review` | I personally read and revised the final manuscript, figures, captions, tables, and AI disclosure in my own editor, reviewed all suggestions myself, and accept full responsibility by typing 'I ACCEPT FINAL MANUSCRIPT'. |
+| C127 | auto | submission | `check_latex_submission` | LaTeX-first submission & Aries Editorial Manager March 2025 compliance: makes LaTeX mandatory whenever the journal accepts it, verifies official publisher template provenance (TEMPLATE_SOURCE.csv SHA-256; blocks invented classes), enforces EM flat folder / filename / graphics / no-shell-escape rules, audits compile logs (0 errors, 0 undefined refs, overfull box tolerance), and polishes Word-only DOCX exports |

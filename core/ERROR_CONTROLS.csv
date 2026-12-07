@@ -70,7 +70,7 @@ error_id,category,error,controls,enforcement,residual_risk
 69,Manuscript,Subtle terminology errors,H15;C109;C112;C114;C119,mandatory human gate,high
 70,Manuscript,Bangla-English mistranslation of terms,H15,mandatory human gate,high
 71,Manuscript,Close paraphrase / tortured phrases,C14;H24,fail-closed gate + human gate,medium
-72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107,fail-closed gate + human gate,low
+72,Manuscript,Fabricated journal guidelines,C51;H23;C72;C73;C94;C105;C106;C107;C127,fail-closed gate + human gate,low
 73,Submission,Fabricated journal facts,C50;H23;C107,fail-closed gate + human gate,low
 74,Submission,Recommending predatory journals,C50;H23,fail-closed gate + human gate,low
 75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99;C117,fail-closed gate + human gate,low
@@ -126,7 +126,7 @@ error_id,category,error,controls,enforcement,residual_risk
 125,Domain,Subtle equation errors,H15;C93,mandatory human gate,high
 126,Domain,Misleading figures,C45;H12;C79;C92;C93,fail-closed gate + human gate,medium
 127,Publication,False claims in the rebuttal,C52;C96,fail-closed gate,low
-128,Publication,Manuscript and analysis versions differ,C30;C39;C76;C94,fail-closed gate,low
+128,Publication,Manuscript and analysis versions differ,C30;C39;C76;C94;C127,fail-closed gate,low
 129,Publication,Supplement differs from main text,C39;H12,fail-closed gate + human gate,medium
 130,Publication,Leaking confidential material to AI,H25,mandatory human gate,high
 131,Publication,Copyright infringement,C45;H24,fail-closed gate + human gate,medium

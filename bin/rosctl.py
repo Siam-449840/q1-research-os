@@ -38,6 +38,7 @@ import rossetup  # noqa: E402
 import rosapps  # noqa: E402
 import roshermes  # noqa: E402
 import roshuman  # noqa: E402
+import roslatex  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
@@ -1662,6 +1663,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "ref-completeness": lambda root: check_reference_completeness(root, strict_unused_bib=True),
     "hermes-rules": check_hermes_rules,
     "human-review-lock": lambda root: check_human_review_lock(root, load_state(root)),
+    "latex-submission": check_latex_submission,
 }
 
 
@@ -1912,9 +1914,73 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
         return 1
     for line in proc.stderr.strip().splitlines():
         print(f"pandoc: {line}")
+    want_ln = roslatex.journal_wants_line_numbers(root)
+    roslatex.polish_docx(out, line_numbers=want_ln)
     print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'manuscript gate passed'})")
     print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
-          f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}")
+          f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}; "
+          f"line numbers: {'on' if want_ln else 'off'}")
+    return 0
+
+
+def cmd_template(args: argparse.Namespace) -> int:
+    """Official publisher LaTeX template registry: list, fetch (from official archive/cache), or verify SHA-256. [C127]"""
+    if args.action == "list":
+        for tid, meta in sorted(roslatex.TEMPLATE_CATALOG.items()):
+            print(f"  {tid:<12} {meta['publisher']:<18} class={meta['doc_class']:<14} {meta['source_url']}")
+        return 0
+    root = find_root(Path.cwd())
+    if args.action == "verify":
+        rep = roslatex.verify_template_source(root)
+        rep.print()
+        return 0 if rep.ok else 1
+    if not args.template_id:
+        print(f"error: `rosctl template fetch` needs a template id ({', '.join(sorted(roslatex.TEMPLATE_CATALOG))})")
+        return 2
+    from_p = Path(args.from_path).expanduser().resolve() if args.from_path else None
+    try:
+        rows = roslatex.install_template(
+            root, args.template_id, from_path=from_p, source_url=args.url or "", version=args.version or "",
+        )
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"error: {exc}")
+        return 2
+    print(f"installed {len(rows)} official template file(s) into submission/template/ and recorded {roslatex.TEMPLATE_SOURCE_REL}")
+    return 0
+
+
+def cmd_export_latex(args: argparse.Namespace) -> int:
+    """Export checked Markdown manuscript to official-template, Aries-EM-compliant LaTeX (+ optional compile). [C127]"""
+    root = find_root(Path.cwd())
+    rep = run_stage_checks(root, load_state(root), "manuscript")
+    if (not rep.ok) and (not args.draft):
+        rep.print()
+        print(f"refusing to export LaTeX: manuscript gate has {len(rep.blockers)} blocker(s). Fix them or pass --draft.")
+        return 1
+    try:
+        info = roslatex.export_latex(root, template_id=args.template or "")
+    except ValueError as exc:
+        print(f"error: {exc}")
+        return 2
+    print(f"wrote {info['tex']} (template={info['template_id']}, bib_entries={info['bib_entries']}, "
+          f"figures={len(info['figures'])}, upload_order={info['upload_order']})")
+    em_rep = roslatex.check_em_compliance(root / "submission/out")
+    if not em_rep.ok:
+        em_rep.print()
+        return 1
+    if args.compile:
+        code, log_rep, _ = roslatex.compile_latex(root / info["tex"])
+        log_rep.print()
+        return code
+    return 0
+
+
+def cmd_build_pack(args: argparse.Namespace) -> int:
+    """Assemble the complete flat submission pack under submission/out/pack/ (NEVER submits). [C127]"""
+    root = find_root(Path.cwd())
+    info = roslatex.build_submission_pack(root)
+    print(f"built {info['pack_dir']}/ ({len(info['files'])} files, format={info['format']}: {info['note']})")
+    print("Remember: Q1 Research OS never submits. Review submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md and upload yourself.")
     return 0
 
 
@@ -2402,6 +2468,20 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--note", default="", help="optional note for sign-off")
     s.add_argument("--reset-baseline", action="store_true", help="reset diff baseline when regenerating brief")
     s.set_defaults(fn=cmd_human_review)
+    s = sub.add_parser("template", help="official publisher LaTeX templates: list|fetch|verify (SHA-256 provenance) [C127]")
+    s.add_argument("action", choices=["list", "fetch", "verify"])
+    s.add_argument("template_id", nargs="?", default="", help="template id (elsarticle, sn-jnl, IEEEtran, mdpi, frontiers, plos, wiley, tandf)")
+    s.add_argument("--from", dest="from_path", default="", help="official local archive (.zip/.tar.gz) or folder")
+    s.add_argument("--url", default="", help="official publisher URL (overrides catalog default)")
+    s.add_argument("--version", default="", help="official template version label")
+    s.set_defaults(fn=cmd_template)
+    s = sub.add_parser("export-latex", help="build submission/out/manuscript.tex in official publisher template (Aries EM 2025 compliant) [C127]")
+    s.add_argument("--template", default="", help="official template id (default: auto-detected from JOURNAL_PROFILE.md)")
+    s.add_argument("--compile", action="store_true", help="compile with latexmk/pdflatex/xelatex and audit the .log")
+    s.add_argument("--draft", action="store_true", help="export even if manuscript gate has blockers")
+    s.set_defaults(fn=cmd_export_latex)
+    sub.add_parser("build-pack", help="assemble flat submission/out/pack/ with upload order & human playbook (never submits) [C127]").set_defaults(
+        fn=cmd_build_pack)
     return p
 
 

@@ -29,9 +29,11 @@ import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
 import roshermes  # noqa: E402  (v4.0 local learning agent)
 import roshuman  # noqa: E402  (v4.0 human_review stage & deep revision loop)
+import roslatex  # noqa: E402  (v4.0 LaTeX-first submission & Aries EM 2025 compliance)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roslatex import check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_captions,
     check_cleaning_truth,
@@ -1005,6 +1007,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_render_report(root))
     rep.extend(check_separation(root))
     rep.extend(check_reference_completeness(root))
+    rep.extend(check_latex_submission(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
     for rel in SUBMISSION_TEXTS:
