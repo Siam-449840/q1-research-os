@@ -242,6 +242,23 @@ Expected output:
 
 You do: read the reviews, answer the checklist and the random spot-check, then `rosctl approve review`.
 
+### human_review: Human review and final sign-off
+
+```
+Stage human_review. Generate or refresh review/HUMAN_REVIEW_BRIEF.md with `rosctl human-review brief`.
+Do NOT edit manuscript/*.md directly. Wait for my edits, then run `rosctl human-review analyse` so my
+changes are diffed, logged as scrubbed Hermes lessons, and checked by every gate. Write optional
+suggestions ONLY in review/HUMAN_REVIEW_SUGGESTIONS_rN.md. When I am ready, run `rosctl gate human_review`
+and `rosctl packet human_review`, then stop.
+```
+
+Expected output:
+- `review/HUMAN_REVIEW_BRIEF.md` (bilingual EN + BN map of every project output and edit target)
+- `review/HUMAN_REVIEW_ROUNDS.csv` and `review/HUMAN_REVIEW_SUGGESTIONS_rN.md` (AI suggestions-only)
+- Gate: **NEEDS APPROVAL**
+
+You do: read the brief, edit `manuscript/*.md` directly in your own editor across as many rounds as you need, run `rosctl human-review analyse`, then in your own terminal run `rosctl approve human_review` (or `rosctl human-review sign-off`) and type `I ACCEPT FINAL MANUSCRIPT`.
+
 ### submission: Submission
 
 ```

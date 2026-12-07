@@ -28,8 +28,10 @@ import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this laye
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
 import roshermes  # noqa: E402  (v4.0 local learning agent)
+import roshuman  # noqa: E402  (v4.0 human_review stage & deep revision loop)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_captions,
     check_cleaning_truth,
@@ -961,8 +963,32 @@ def check_reviewer_diversity(root: Path) -> Report:
     return rep
 
 
+def stage_human_review(root: Path, state: dict) -> Report:
+    """Human-only review & multi-round deep revision stage before submission. [C126, H30]"""
+    rep = Report("human_review")
+    rep.extend(check_human_review_lock(root, state))
+    rounds = read_csv(root / roshuman.ROUNDS_REL)
+    if not rounds:
+        rep.block(
+            f"{roshuman.ROUNDS_REL} has no analysed round yet: review {roshuman.BRIEF_REL}, make any edits in your "
+            f"editor, and run `rosctl human-review analyse` before signing off [C126]"
+        )
+    # Re-verify manuscript integrity after human edits so accidental breaks are caught before sign-off
+    rep.extend(check_numbers(root))
+    rep.extend(check_citations(root))
+    rep.extend(check_captions(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_stats_rigor(root))
+    rep.extend(check_ledger_integrity(root))
+    rep.extend(check_ai_wording(root))
+    rep.extend(check_hermes_rules(root, stage="human_review"))
+    return rep
+
+
 def stage_submission(root: Path, state: dict) -> Report:
     rep = Report("submission")
+    if state.get("human_review_freeze"):
+        rep.extend(check_human_review_lock(root, state))
     for f in sorted((root / "manuscript").glob("_*.md")):
         rep.block(f"manuscript/{f.name} was never checked (leading underscore): merge it into a checked file or remove it "
                   f"before submission [E39,E1]")

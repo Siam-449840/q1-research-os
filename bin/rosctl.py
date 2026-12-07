@@ -37,6 +37,7 @@ from rospacket import *  # noqa: E402,F401,F403
 import rossetup  # noqa: E402
 import rosapps  # noqa: E402
 import roshermes  # noqa: E402
+import roshuman  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 
@@ -239,8 +240,8 @@ PRE_REVIEW_RENAMES = {"PRE_REVIEW_S1.md": "PRE_REVIEW_literature.md", "PRE_REVIE
 
 
 def migrate_state(state: dict) -> dict:
-    """v1 (S0-S10) -> v2 (named stages). Passes and approvals keep their records under the new name; the new
-    understanding stage starts open, so every later gate waits for it."""
+    """v1 (S0-S10) or v2/v3.x (12 stages) -> v4 (13 named stages incl. human_review). Passes and approvals keep
+    their records under canonical names; any new stage starts open."""
     new = dict(state)
     for key in ("passed", "approvals"):
         new[key] = {LEGACY_STAGE_IDS.get(k, k): v for k, v in state.get(key, {}).items()}
@@ -252,15 +253,54 @@ def migrate_state(state: dict) -> dict:
     return new
 
 
+def _upgrade_figure_manifest_caption(root: Path) -> bool:
+    """Add `caption` column to ledgers/FIGURE_MANIFEST.csv when migrating older v1-v3 projects."""
+    path = root / "ledgers/FIGURE_MANIFEST.csv"
+    if not path.is_file():
+        return False
+    rows = read_csv(path)
+    with path.open(encoding="utf-8", newline="") as fh:
+        reader = csv.reader(fh)
+        header = next(reader, [])
+    if not header or "caption" in header:
+        return False
+    new_header = [*header, "caption"]
+    with path.open("w", encoding="utf-8", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=new_header, lineterminator="\n")
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k, "") for k in new_header})
+    return True
+
+
+def _upgrade_claude_settings_deny(root: Path) -> bool:
+    """Non-destructively append newly required v4 deny rules to .claude/settings.json."""
+    path = root / ".claude/settings.json"
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    deny = data.setdefault("permissions", {}).setdefault("deny", [])
+    added = [r for r in CLAUDE_REQUIRED_DENY if r not in deny]
+    if not added:
+        return False
+    deny.extend(added)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
     state = json.loads(path.read_text(encoding="utf-8"))
-    if state.get("version", 1) >= STATE_VERSION:
-        print("Already on the v2 stage registry; nothing to do.")
+    old_ver = int(state.get("version", 1))
+    if old_ver >= STATE_VERSION:
+        print(f"Already on the latest v4 stage registry (state v{STATE_VERSION}); nothing to do.")
         return 0
     new = migrate_state(state)
-    backup = path.with_name("state.v1.json")
+    backup = path.with_name(f"state.v{old_ver}.json")
     if not backup.exists():
         backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     for old, newname in PRE_REVIEW_RENAMES.items():
@@ -268,13 +308,19 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         if src.exists() and not dst.exists():
             src.rename(dst)
             print(f"renamed review/{old} -> review/{newname}")
+    if _upgrade_figure_manifest_caption(root):
+        print("upgraded ledgers/FIGURE_MANIFEST.csv header with 'caption' column")
+    if _upgrade_claude_settings_deny(root):
+        print("upgraded .claude/settings.json with v4 human-review & Hermes deny rules")
     shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
     save_state(root, new)
-    print(f"Migrated to v2 (backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
-    print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
-    if new.get("approvals"):
-        print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
-              "`rosctl approve` for each once.")
+    print(f"Migrated to v4 (state v{STATE_VERSION}; backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
+    if old_ver == 1:
+        print("New stage 'understanding' is open: every later gate waits for it (see the 01_understanding playbook).")
+        if new.get("approvals"):
+            print(f"Approvals from v1 ({', '.join(new['approvals'])}) have no STAGE_MANIFEST entry: the owner re-runs "
+                  "`rosctl approve` for each once.")
+    print("New stage 'human_review' sits between 'review' and 'submission' (see the 10_human_review playbook).")
     print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
     print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
     return 0
@@ -554,7 +600,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
         if input("    Open the source yourself. Type 'checked' if it is correct: ").strip().lower() != "checked":
             print("Not approved: spot-check failed or skipped. Fix the item and re-run.")
             return 1
-    phrase = f"I APPROVE {stage}"
+    phrase = roshuman.SIGN_OFF_PHRASE if stage == "human_review" else f"I APPROVE {stage}"
     if input(f"You are the accountable researcher. Type exactly '{phrase}': ").strip() != phrase:
         print(f"Not approved: the final confirmation must be the exact sentence '{phrase}'. Nothing was recorded.")
         return 1
@@ -668,13 +714,23 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
                     checklist: Optional[List[str]] = None, spots: Optional[List[str]] = None) -> None:
     record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
               "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
+    extra_manifest: Dict[str, object] = {}
+    if stage == "human_review":
+        freeze = roshuman.freeze_manuscript(root, state)
+        state["human_review_freeze"] = freeze
+        extra_manifest["freeze_sha"] = freeze["bundle_sha256"]
+        print(f"Manuscript frozen as submission candidate (sha256 {str(freeze['bundle_sha256'])[:16]}).")
     record["manifest"] = append_manifest(root, "approve", stage, inputs=fingerprint(root, approval_window(stage)),
-                                         checklist=record["checklist"], spot_checks=record["spot_checks"])
+                                         checklist=record["checklist"], spot_checks=record["spot_checks"],
+                                         **extra_manifest)
     state.setdefault("approvals", {})[stage] = record
     if stage == "protocol":
         state["protocol_hash"] = protocol_hash(root)
         state["protocol_frozen_at"] = now_utc()
         print("Protocol frozen. Future changes go ONLY under '## Deviations'.")
+    elif stage == "review":
+        brief = roshuman.write_brief(root, state)
+        print(f"Human review brief ready: {brief.relative_to(root)} (stage `human_review` starts now; only you edit manuscript files).")
     save_state(root, state)
 
 
@@ -1549,6 +1605,36 @@ def cmd_add_data(args: argparse.Namespace) -> int:
     return code
 
 
+def cmd_human_review(args: argparse.Namespace) -> int:
+    """Manage stage `human_review`: brief (EN+BN), multi-round analyse (diff+Hermes+gates), status, or TTY sign-off."""
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    if args.action == "brief":
+        brief = roshuman.write_brief(root, state, reset_baseline=bool(getattr(args, "reset_baseline", False)))
+        print(f"wrote {brief.relative_to(root)} (baseline: {roshuman.BASELINE_REL})")
+        return 0
+    if args.action == "analyse":
+        res = roshuman.analyse_round(root, state, lambda r, s: stage_manuscript(r, s))
+        print(f"Round {res['round']} analysed: {len(res['files_changed'])} file(s) changed "
+              f"(+{res['lines_added']}/-{res['lines_removed']}), {res['lessons_recorded']} Hermes lesson(s) recorded, "
+              f"gate={'PASS' if res['gate_ok'] else 'FAIL'} ({len(res['blockers'])} blockers, {len(res['warnings'])} warnings).")
+        print(f"AI suggestions workspace (suggestions-only): {res['suggestions_file']}")
+        return 0 if res["gate_ok"] else 1
+    if args.action == "status":
+        rounds = read_csv(root / roshuman.ROUNDS_REL)
+        freeze = state.get("human_review_freeze")
+        print(f"Brief: {'present' if (root / roshuman.BRIEF_REL).is_file() else 'missing'} ({roshuman.BRIEF_REL})")
+        print(f"Rounds analysed: {len(rounds)} ({roshuman.ROUNDS_REL})")
+        if freeze:
+            print(f"Frozen manuscript sha256: {str(freeze.get('bundle_sha256', ''))[:16]} at {freeze.get('at', '')}")
+        else:
+            print("Not yet signed off. Run `rosctl approve human_review` or `rosctl human-review sign-off` in your terminal.")
+        return 0
+    # sign-off -> canonical human-only TTY approval path with exact phrase `I ACCEPT FINAL MANUSCRIPT`
+    args.stage = "human_review"
+    return cmd_approve(args)
+
+
 def cmd_sync_captions(args: argparse.Namespace) -> int:
     """Render canonical captions from ledgers/FIGURE_MANIFEST.csv into manuscript ![caption](...) embeds. [C120]"""
     root = find_root(Path.cwd())
@@ -1575,6 +1661,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "cleaning-truth": check_cleaning_truth, "ledger-integrity": check_ledger_integrity,
     "ref-completeness": lambda root: check_reference_completeness(root, strict_unused_bib=True),
     "hermes-rules": check_hermes_rules,
+    "human-review-lock": lambda root: check_human_review_lock(root, load_state(root)),
 }
 
 
@@ -2310,6 +2397,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_render)
     sub.add_parser("sync-captions", help="render canonical captions from FIGURE_MANIFEST.csv into manuscript embeds [C120]").set_defaults(
         fn=cmd_sync_captions)
+    s = sub.add_parser("human-review", help="stage `human_review`: brief|analyse|status|sign-off (sign-off is HUMAN ONLY)")
+    s.add_argument("action", choices=["brief", "analyse", "status", "sign-off"])
+    s.add_argument("--note", default="", help="optional note for sign-off")
+    s.add_argument("--reset-baseline", action="store_true", help="reset diff baseline when regenerating brief")
+    s.set_defaults(fn=cmd_human_review)
     return p
 
 

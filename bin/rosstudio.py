@@ -53,7 +53,7 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "code", "schema", "outputs", "environment", "ai-log", "cleaning", "quotes", "metric-split",
                "reviewers", "permissions", "execution", "journal", "style", "readability", "figure-text",
                "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
-               "ref-completeness", "hermes-rules"]
+               "ref-completeness", "hermes-rules", "human-review-lock"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -202,7 +202,8 @@ ACTIONS: List[dict] = [
      "label_bn": "রিভিউ প্যাকেট তৈরি",
      "help": "Writes the one-page summary you read before an approval: decision, evidence, risks.",
      "help_bn": "অনুমোদনের আগে পড়ার জন্য এক পাতার সারাংশ লেখে: সিদ্ধান্ত, প্রমাণ, ঝুঁকি।",
-     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+     "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "protocol", "review",
+                                                      "human_review", "submission"],
                    label_bn="ধাপ")],
      "argv": lambda v: ["packet", v["stage"]]},
     {"id": "cite-number", "group": "writing", "kind": "job", "label": "Bind a number to its source",
@@ -235,6 +236,17 @@ ACTIONS: List[dict] = [
              "exists in one place only.",
      "help_bn": "ledgers/FIGURE_MANIFEST.csv থেকে পাণ্ডুলিপির ছবির caption এক জায়গায় সিঙ্ক করে।",
      "fields": [], "argv": lambda v: ["sync-captions"]},
+    {"id": "human-review-brief", "group": "writing", "kind": "job", "label": "Generate Human Review brief",
+     "label_bn": "হিউম্যান রিভিউ ব্রিফ তৈরি",
+     "help": "Writes review/HUMAN_REVIEW_BRIEF.md (EN + BN) mapping every project output and edit target.",
+     "help_bn": "প্রজেক্টের সব আউটপুট ফোল্ডার ও সম্পাদনার ফাইলসহ review/HUMAN_REVIEW_BRIEF.md (EN + BN) তৈরি করে।",
+     "fields": [], "argv": lambda v: ["human-review", "brief"]},
+    {"id": "human-review-analyse", "group": "writing", "kind": "job", "label": "Analyse my Human Review edits",
+     "label_bn": "আমার সম্পাদনা বিশ্লেষণ করুন",
+     "help": "Diffs your manual edits, teaches Hermes locally (scrubbed), re-runs all gates, and creates "
+             "review/HUMAN_REVIEW_SUGGESTIONS_rN.md for AI suggestions only.",
+     "help_bn": "আপনার সম্পাদনা diff করে, Hermes-কে শেখায়, সব gate চালায় আর AI পরামর্শের ফাইল তৈরি করে।",
+     "fields": [], "argv": lambda v: ["human-review", "analyse"]},
     {"id": "hermes-pin-rules", "group": "records", "kind": "job", "label": "Pin learned Hermes rules",
      "label_bn": "শেখা Hermes নিয়ম পিন করুন",
      "help": "Pins currently accepted local Hermes rules to this study so new rules never alter rules mid-study.",
@@ -272,7 +284,8 @@ ACTIONS: List[dict] = [
      "label_bn": "অনুমোদনের checklist-এ যোগ",
      "help": "Adds something you want to verify yourself before approving a stage.",
      "help_bn": "কোনো ধাপ অনুমোদনের আগে নিজে যাচাই করতে চান এমন কিছু যোগ করে।",
-     "fields": [_f("target", "Stage", "select", True, ["understanding", "literature", "protocol", "review", "submission"],
+     "fields": [_f("target", "Stage", "select", True, ["understanding", "literature", "protocol", "review",
+                                                       "human_review", "submission"],
                    label_bn="ধাপ"), _f("text", "Item", required=True, label_bn="বিষয়")],
      "argv": lambda v: ["checklist", "add", v["target"], "--text", v["text"]]},
     {"id": "knowledge-list", "group": "records", "kind": "job", "label": "Knowledge proposals",
@@ -325,8 +338,14 @@ HUMAN_ACTIONS: List[dict] = [
      "help": "Your personal sign-off. You will confirm each checklist item and type one sentence.",
      "help_bn": "আপনার নিজের অনুমোদন। প্রতিটি checklist বিষয় নিশ্চিত করে একটি বাক্য লিখবেন।",
      "fields": [_f("stage", "Stage", "select", True, ["understanding", "literature", "proposal", "protocol", "review",
-                                                     "submission"], label_bn="ধাপ")],
+                                                     "human_review", "submission"], label_bn="ধাপ")],
      "argv": lambda v: ["approve", v["stage"]]},
+    {"id": "human-review-sign-off", "label": "Sign off final manuscript (human review)",
+     "label_bn": "চূড়ান্ত পাণ্ডুলিপি সাইন-অফ করুন",
+     "help": "Human-only terminal sign-off (`I ACCEPT FINAL MANUSCRIPT`) that freezes the accepted manuscript for submission.",
+     "help_bn": "টার্মিনালে `I ACCEPT FINAL MANUSCRIPT` লিখে চূড়ান্ত পাণ্ডুলিপি submission-এর জন্য স্থির করুন।",
+     "fields": [_f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
+     "argv": lambda v: ["human-review", "sign-off", *_opt("--note", v.get("note", ""))]},
     {"id": "retain-run", "label": "Keep a failed run as evidence", "label_bn": "ব্যর্থ রান প্রমাণ হিসেবে রাখুন",
      "help": "Keeps a failed or stopped run's folder unchanged and never cited.",
      "help_bn": "ব্যর্থ বা থামানো রানের ফোল্ডার অপরিবর্তিত রাখে, কখনো উদ্ধৃত হয় না।",
@@ -1469,6 +1488,19 @@ class Studio:
         p = self.ros.roshermes.pin_project_rules(root)
         return 200, {"pinned": str(p.relative_to(root))}
 
+    def human_review_state(self, q, b):
+        root = self.need_root()
+        rh = self.ros.roshuman
+        state = self.ros.load_state(root)
+        rounds = self.ros.read_csv(root / rh.ROUNDS_REL)
+        return 200, {
+            "brief_exists": (root / rh.BRIEF_REL).is_file(),
+            "brief_path": rh.BRIEF_REL,
+            "rounds": rounds,
+            "freeze": state.get("human_review_freeze"),
+            "sign_off_phrase": rh.SIGN_OFF_PHRASE,
+        }
+
     def routes(self) -> Dict[Tuple[str, str], Callable]:
         # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
         return {
@@ -1494,6 +1526,7 @@ class Studio:
             ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
             ("POST", "/api/hermes/propose"): self.hermes_propose, ("POST", "/api/hermes/rules/reject"): self.hermes_rule_reject,
             ("POST", "/api/hermes/rules/pin"): self.hermes_rule_pin,
+            ("GET", "/api/human-review"): self.human_review_state,
         }
 
     def status_compat(self, q, b):

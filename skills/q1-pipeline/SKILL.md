@@ -44,8 +44,9 @@ they must give again, and redo from the stage it names. Never edit `.ros/state.j
 | figures | `stages/07_figures.md` | every figure has a script, ≥300 dpi, colour-blind safe | no |
 | manuscript | `stages/08_manuscript.md` | required sections, no placeholders, every number traced to an exact located cell, every citation verified with a (machine-checked) quote, every reported p-value recomputed, journal limits met, no chatbot residue or truncation | no |
 | review | `stages/09_review.md` | four independent reviewer reports; 15-dimension scorecard all ≥4 with evidence; no open major issue | **yes** |
-| submission | `stages/10_submission.md` | cover letter, checklist fully ticked, journal verified by owner | **yes** |
-| revision | `stages/11_revision.md` | every reviewer comment has a response | no |
+| human_review | `stages/10_human_review.md` | human-only edits, `HUMAN_REVIEW_BRIEF.md`, analysed round(s) in `HUMAN_REVIEW_ROUNDS.csv`, 0 gate blockers, frozen SHA-256 via `I ACCEPT FINAL MANUSCRIPT` | **yes** (freezes manuscript) |
+| submission | `stages/11_submission.md` | LaTeX-first (or Word-only) package, cover letter, checklist fully ticked, journal verified by owner | **yes** |
+| revision | `stages/12_revision.md` | every reviewer comment has a response | no |
 
 Gates are **cumulative**: `rosctl gate manuscript` re-checks intake–manuscript, so a later edit cannot silently break an
 earlier guarantee (for example, editing the frozen protocol or raw data).

@@ -37,7 +37,7 @@ def section(text: str, start: str, end: str) -> str:
 
 def stage_sections():
     body = section(WORKFLOW, "## 1. The stages", "## 2. ")
-    return {m.group(1): m.group(0) for m in re.finditer(r"^### ([a-z]+):.*?(?=^### |\Z)", body, re.M | re.S)}
+    return {m.group(1): m.group(0) for m in re.finditer(r"^### ([a-z_]+):.*?(?=^### |\Z)", body, re.M | re.S)}
 
 
 class TestCommandsDocumented(unittest.TestCase):

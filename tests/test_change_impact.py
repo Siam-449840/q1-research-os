@@ -30,6 +30,7 @@ class TestChangeImpact(TestEndToEnd):
         self.s6_figures(); self.assert_gate("figures")
         self.s7_manuscript(); self.assert_gate("manuscript")
         self.s8_review(); self.approve("review")
+        quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
         self.s9_submission(); self.approve("submission")
 
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
@@ -61,7 +62,7 @@ class TestChangeImpact(TestEndToEnd):
         with (self.proj / rosctl.CHANGE_LOG).open() as fh:
             row = list(csv.DictReader(fh))[-1]
         self.assertEqual(row["changed"], "submission/JOURNAL_PROFILE.md")
-        self.assertEqual(row["approvals_reset"], "review;submission")
+        self.assertEqual(row["approvals_reset"], "review;human_review;submission")
         self.assertEqual(quiet(rosctl.main, ["verify"])[0], 0)
 
         self.assert_gate("manuscript")
@@ -124,7 +125,7 @@ class TestChangeImpact(TestEndToEnd):
         entries, problems = rosctl.read_manifest(self.proj)
         self.assertEqual(problems, [])
         approvals = [e["stage"] for e in entries if e["event"] == "approve"]
-        self.assertEqual(approvals, ["understanding", "literature", "protocol", "review", "submission"])
+        self.assertEqual(approvals, ["understanding", "literature", "protocol", "review", "human_review", "submission"])
         review = next(e for e in entries if e["event"] == "approve" and e["stage"] == "review")
         self.assertIn("data/DATA_CARD.md", review["inputs"])  # the owner judged the whole paper, data included
         self.assertNotIn("PROPOSAL.md", review["inputs"])  # earlier stages are covered by their own approvals

@@ -375,6 +375,11 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.assertEqual(rosctl.check_stats(self.proj).warnings, [])  # the t-test was found and recomputed
         self.assertFalse(any("unverifiable" in w and "work00" in w for w in rosctl.check_citations(self.proj).warnings))
         self.s8_review(); self.approve("review")
+        self.assertTrue((self.proj / "review/HUMAN_REVIEW_BRIEF.md").is_file())
+        code, out = quiet(rosctl.main, ["human-review", "analyse"])
+        self.assertEqual(code, 0, out)
+        self.approve("human_review")
+        self.assertTrue(rosctl.load_state(self.proj).get("human_review_freeze"))
         self.s9_submission(); self.approve("submission")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)

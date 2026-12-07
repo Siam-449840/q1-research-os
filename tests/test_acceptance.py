@@ -32,6 +32,7 @@ class TestAcceptance(TestEndToEnd):
         self.s6_figures(); self.assert_gate("figures")
         self.s7_manuscript(); self.assert_gate("manuscript")
         self.s8_review(); self.approve("review")
+        quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
         self.s9_submission(); self.approve("submission")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
@@ -50,7 +51,7 @@ class TestAcceptance(TestEndToEnd):
         code, out, sections = self.report()
         self.assertEqual(code, 0, out)
         self.assertIn("0 failed", out)
-        passed = sections["Passed (19)"]
+        passed = sections["Passed (20)"]
         for st in rosctl.STAGES:
             self.assertIn(f"stage `{st}`: gate passed", passed)
         self.assertIn("approved by", passed)

@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "3.2.0"
+VERSION = "4.0.0"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
@@ -56,6 +56,9 @@ CLAUDE_REQUIRED_DENY = [
     "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
     "Bash(rosctl track set *)", "Bash(rosctl knowledge accept *)",
     "Bash(rosctl knowledge rollback *)",
+    "Edit(/review/HUMAN_REVIEW_SIGN_OFF*)", "Write(/review/HUMAN_REVIEW_SIGN_OFF*)",
+    "Bash(rosctl human-review sign-off *)",
+    "Bash(rosctl hermes accept-rule *)", "Bash(rosctl hermes rollback-rule *)",
 ]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
@@ -263,8 +266,8 @@ def load_state(root: Path) -> dict:
         raise SystemExit(f"error: {path} not found. Run `rosctl init <dir>` or cd into a project.")
     state = json.loads(path.read_text(encoding="utf-8"))
     if state.get("version", 1) < STATE_VERSION:
-        raise SystemExit("error: this project uses the v1 stage numbering (S0-S10). Run `rosctl migrate` once; it backs "
-                         "up the state and maps each stage to its v2 name.")
+        raise SystemExit("error: this project uses an older state schema. Run `rosctl migrate` once; it backs "
+                         "up the state and upgrades to the v4 stage registry (including `human_review`).")
     return state
 
 
@@ -289,7 +292,7 @@ def protocol_hash(root: Path) -> str:
 
 # --------------------------------------------------------------------------- stage registry (v2)
 
-STATE_VERSION = 2
+STATE_VERSION = 3
 STAGE_REGISTRY = FRAMEWORK_ROOT / "core/STAGES.csv"
 
 

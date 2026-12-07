@@ -147,13 +147,38 @@ class TestMigration(ProjectCase):
         new = json.loads(st.read_text())
         self.assertEqual(sorted(new["passed"]), ["intake", "literature"])
         self.assertEqual(sorted(new["approvals"]), ["literature"])
-        self.assertEqual((new["version"], new["protocol_hash"]), (2, "abc"))
+        self.assertEqual((new["version"], new["protocol_hash"]), (rosctl.STATE_VERSION, "abc"))
         self.assertEqual(json.loads((self.proj / ".ros/state.v1.json").read_text()), v1)
         self.assertTrue((self.proj / "review/PRE_REVIEW_literature.md").is_file())
         self.assertFalse((self.proj / "review/PRE_REVIEW_S1.md").exists())
-        self.assertIn("Already on the v2", quiet(rosctl.main, ["migrate"])[1])
+        self.assertIn("Already on the latest v4", quiet(rosctl.main, ["migrate"])[1])
         self.assertIn("understanding needs owner approval",
                       " ".join(rosctl.run_stage_checks(self.proj, new, "protocol").blockers))
+
+    def test_migrate_upgrades_v2_v3_project_to_v4_with_backup_caption_col_and_deny_rules(self):
+        st = self.proj / ".ros/state.json"
+        v2 = {"version": 2, "framework_version": "3.2.0", "domain": "agriculture",
+              "passed": {"intake": {"at": "a"}, "review": {"at": "b"}},
+              "approvals": {"review": {"at": "b", "checklist": []}}, "protocol_hash": "xyz"}
+        st.write_text(json.dumps(v2))
+        self.write("ledgers/FIGURE_MANIFEST.csv",
+                   "figure_id,script,inputs,dpi,palette,error_bar_type,figure_file,caption_matches_numbers\n"
+                   "F1,analysis/fig1.py,results/a.csv,300,Okabe-Ito,95% CI,manuscript/figures/fig1.svg,yes\n")
+        self.write(".claude/settings.json", json.dumps({"permissions": {"deny": ["Edit(/data/raw/**)"]}}))
+        with self.assertRaises(SystemExit) as ctx:
+            rosctl.main(["status"])
+        self.assertIn("rosctl migrate", str(ctx.exception))
+        code, out = quiet(rosctl.main, ["migrate"])
+        self.assertEqual(code, 0, out)
+        new = json.loads(st.read_text())
+        self.assertEqual(new["version"], rosctl.STATE_VERSION)
+        self.assertEqual(new["framework_version"], rosctl.VERSION)
+        self.assertEqual(json.loads((self.proj / ".ros/state.v2.json").read_text()), v2)
+        self.assertIn("caption", (self.proj / "ledgers/FIGURE_MANIFEST.csv").read_text().splitlines()[0])
+        deny = json.loads((self.proj / ".claude/settings.json").read_text())["permissions"]["deny"]
+        self.assertIn("Bash(rosctl human-review sign-off *)", deny)
+        self.assertIn("human_review needs owner approval",
+                      " ".join(rosctl.run_stage_checks(self.proj, new, "submission").blockers))
 
 
 if __name__ == "__main__":

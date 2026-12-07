@@ -35,6 +35,11 @@ DECISION: Dict[str, Tuple[str, str]] = {
         "and you checked sampled numbers and claims against their sources yourself.",
         "আপনি মেনে নিচ্ছেন যে manuscript কঠোর review পার হয়েছে: প্রতিটি major issue সমাধান বা যুক্তিসহ ব্যাখ্যা করা "
         "হয়েছে, আর নমুনা হিসেবে বাছাই করা সংখ্যা ও দাবি আপনি নিজে মূল source-এর সাথে মিলিয়ে দেখেছেন।"),
+    "human_review": (
+        "You personally read and revised the final manuscript, reviewed all figures, captions, tables, and AI "
+        "suggestions in your own editor, and freeze this exact manuscript as the submission candidate.",
+        "আপনি নিজে চূড়ান্ত পাণ্ডুলিপি পড়ে ও সম্পাদনা করে সব ছবি, ক্যাপশন, টেবিল ও AI পরামর্শ যাচাই করেছেন, "
+        "এবং এই হুবহু পাণ্ডুলিপিটি submission-এর জন্য স্থির (freeze) করছেন।"),
     "submission": (
         "You confirm the package can go to the journal under your name: statements are true, the journal is verified, "
         "every rendered page is clean, and the AI declaration is accurate. You submit it yourself.",
@@ -77,6 +82,14 @@ QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
         ("How do the limitations change the interpretation of the main result?",
          "Limitation-গুলো মূল ফলাফলের ব্যাখ্যাকে কীভাবে বদলায়?"),
     ],
+    "human_review": [
+        ("Did you personally read every section, figure caption, table, and limitation in the final manuscript?",
+         "আপনি কি চূড়ান্ত পাণ্ডুলিপির প্রতিটি অনুচ্ছেদ, ছবির ক্যাপশন, টেবিল ও সীমাবদ্ধতা নিজে পড়ে দেখেছেন?"),
+        ("Were all AI suggestions in HUMAN_REVIEW_SUGGESTIONS_rN.md evaluated by you (never auto-applied)?",
+         "HUMAN_REVIEW_SUGGESTIONS_rN.md-এর প্রতিটি AI পরামর্শ কি আপনি নিজে যাচাই করে সিদ্ধান্ত নিয়েছেন?"),
+        ("Are you ready to freeze this exact manuscript and stand behind every word under your name?",
+         "আপনি কি এই হুবহু পাণ্ডুলিপিটি স্থির করে নিজের নামে প্রতিটি শব্দের দায় নিতে প্রস্তুত?"),
+    ],
     "submission": [
         ("Why is this journal the right venue, and does the paper meet every author guideline?",
          "এই journal কেন সঠিক জায়গা, আর paper কি প্রতিটি author guideline মানে?"),
@@ -117,7 +130,7 @@ def risk_lines(root: Path, stage: str, rep: Report) -> List[str]:
         rel = f"review/GAP_HUNT_{st}.md"
         out += [f"Open gap ({rel}): {line.strip()}" for line in read_text(root / rel).splitlines()
                 if OPEN_LABEL_RE.search(line)]
-    if stage in {"review", "submission"}:
+    if stage in {"review", "human_review", "submission"}:
         out += [f"Issue {r.get('issue_id')} ({r.get('severity')}, {r.get('status')}): {r.get('issue', '')[:120]}"
                 for r in read_csv(root / "review/ISSUES.csv") if r.get("status", "").lower() != "resolved"]
     return out

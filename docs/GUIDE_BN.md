@@ -91,7 +91,8 @@ version, licence, coverage, unit, access। WORKFLOW.md-এর section 0-তে 
 | `figures` | প্রতিটা figure-এর জন্য আলাদা script, colour-blind safe, 300 dpi | প্রতিটা figure-এর বার্তা পরিষ্কার কিনা দেখবেন | PASS |
 | `manuscript` | journal-এর ক্রমে খসড়া লেখে, প্রতিটা সংখ্যার উৎস দেখায় | ভাষা আর ব্যাখ্যা নিজের মতো করে লিখবেন | PASS |
 | `review` | স্বাধীন চার reviewer-এর panel চালায়, ধরা পড়া সমস্যা ঠিক করে | review পড়বেন, spot-check করবেন, তারপর `rosctl approve review` | NEEDS APPROVAL |
-| `submission` | cover letter, Word ফাইল, প্রতিটা পাতা যাচাই করে | journal আর similarity check নিজে যাচাই করবেন, তারপর `rosctl approve submission`, তারপর নিজে জমা দেবেন | NEEDS APPROVAL |
+| `human_review` | `HUMAN_REVIEW_BRIEF.md` তৈরি করে, আপনার সম্পাদনা `rosctl human-review analyse` দিয়ে diff ও যাচাই করে, আর শুধু পরামর্শ লেখে | নিজে পাণ্ডুলিপি পড়ে ও সম্পাদনা করে টার্মিনালে `rosctl approve human_review` (`I ACCEPT FINAL MANUSCRIPT`) দিয়ে স্থির করবেন | NEEDS APPROVAL |
+| `submission` | cover letter, LaTeX/Word ফাইল, প্রতিটা পাতা যাচাই করে | journal আর similarity check নিজে যাচাই করবেন, তারপর `rosctl approve submission`, তারপর নিজে জমা দেবেন | NEEDS APPROVAL |
 | `revision` | reviewer-এর প্রতিটা মন্তব্যের উত্তর দেয়, পরিবর্তনগুলো করে | যেখানে দ্বিমত, সেখানে আপনি সিদ্ধান্ত নেবেন | PASS |
 
 প্রতিটা stage-এর prompt আর কোন কোন ফাইল তৈরি হওয়ার কথা, তা আছে [WORKFLOW.md](WORKFLOW.md)-তে।
