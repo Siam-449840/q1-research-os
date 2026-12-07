@@ -1,0 +1,687 @@
+"""Q1 Research OS v4.0 fail-closed integrity & presentation gates (stdlib only).
+
+Implements C120–C124 from docs/v4/ERROR_ROOT_CAUSE_MAP.md:
+- C120 check_captions: single source of truth for captions + standalone completeness rules + sync_captions helper.
+- C121 check_figure_consistency: panel letter existence, axis/colourbar units, legend-series parity, SVG text
+       overlap detection, caption number provenance, variable-name consistency.
+- C122 check_stats_rigor: bootstrap (k+1)/(B+1) p-value formula, Holm bound vs hypothesis count m, vacuous CV
+       control detection, extreme skewness/kurtosis outlier disclosure, effect sizes & CIs, temporal split coverage.
+- C123 check_cleaning_truth: dict-key collision detection in cleaning scripts, raw-to-processed CSV row-count
+       verification, sequential step chaining, silent-drop blocking.
+- C124 check_ledger_integrity & check_reference_completeness: unique number_id/claim_id, exact CLAIM_SUPPORT
+       file:line citation verification, uncited refs.bib blocking, rendered References check, no dangling [Source:].
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import re
+import zipfile
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+from rosbase import (
+    CITE_RE,
+    Report,
+    read_csv,
+    read_text,
+    strip_code,
+    to_float,
+    words,
+)
+from roschecks import body_without_references, manuscript_files, parse_bib
+import rosjournal
+import rosmanu
+
+# ----------------------------------------------------------------------------- C120: Captions (SSOT + completeness)
+
+PROSE_FIG_CAP_RE = re.compile(r"^\s*(?:\*{0,2})(?:Fig(?:ure)?\.?\s*\d+[a-z]?)(?:\*{0,2})\s*[.:—–-]\s+(.+)$", re.I)
+PANEL_SENT_RE = re.compile(r"\(([a-h])\)\s+([^();.\n]{25,}[.])")
+PANEL_TOKEN_RE = re.compile(r"\(([a-h])\)")
+PANEL_REF_RE = re.compile(r"\b(?:Fig(?:ure)?\.?\s*\d+)\s*\(?([a-h])\)?(?![A-Za-z])", re.I)
+CAP_UNIT_RE = re.compile(
+    r"\b(?:t/ha|kg/ha|Mg/ha|g/m2|mm|cm|m/s|km|ha|%|percent|°C|K|dS/m|pH|ms|s|Hz|MB|GB|USD|\$|"
+    r"RMSE|MAE|MSE|R2|R²|AUC|F1|precision|recall|NSE|ratio|index|score|proportion|count|rate|density|"
+    r"probability|log-?odds|unitless|dimensionless|years?|days?|months?|hours?|fold|pixels?)\b"
+    r"|\([^()\n]{1,20}(?:/|%|mm|ha|kg|°|ms|s|Hz|pt|t)\)",
+    re.I,
+)
+CAP_COUNT_RE = re.compile(
+    r"\b(?:n\s*=\s*\d+|\d[\d,]*\s+(?:countries|sites|plots|samples|observations|rows|folds|runs|seeds|"
+    r"scenarios|models|studies|years|panels|regions|districts|trials|participants|patients|commits|repos|"
+    r"benchmarks|datasets|projects|replicates)|five|ten|three|four|two|six|seven|eight|nine|twenty|"
+    r"all\s+\d+|across\s+\d+|per\s+year|country-years?|site-years?)\b",
+    re.I,
+)
+CAP_VISUAL_RE = re.compile(
+    r"\b(?:bars?|lines?|curves?|points?|markers?|dots?|squares?|circles?|triangles?|shaded|ribbons?|"
+    r"bands?|whiskers?|error\s+bars?|colours?|colors?|blue|orange|green|purple|red|grey|gray|black|"
+    r"dashed|solid|dotted|hatching|heatmap|heat\s*map|colour\s*bar|color\s*bar|scale|gradient|"
+    r"box(?:plot)?|violin|arrows?|lanes?|boxes?|CI|SD|SE|IQR|PI95|confidence\s+interval|bootstrap)\b",
+    re.I,
+)
+CAP_WHAT_RE = re.compile(
+    r"\b(?:shows?|displays?|compares?|plots?|illustrates?|depicts?|summarises?|summarizes?|"
+    r"distribution|relationship|error|RMSE|MAE|yield|drift|performance|coverage|accuracy|change|"
+    r"trend|difference|gap|flow(?:chart)?|overview|effect|response|residual|matrix|correlation|"
+    r"sensitivity|ablation|comparison|profile|rate|score)\b",
+    re.I,
+)
+
+
+def _norm_space(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _norm_low(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _manifest_has_caption_col(root: Path) -> bool:
+    p = root / "ledgers/FIGURE_MANIFEST.csv"
+    if not p.is_file():
+        return False
+    first = read_text(p).splitlines()[:1]
+    if not first:
+        return False
+    cols = [c.strip() for c in next(csv.reader(first))]
+    return "caption" in cols
+
+
+def _figure_embedded_text(root: Path, rel: str) -> str:
+    p = root / rel
+    if not p.is_file():
+        return ""
+    if p.suffix.lower() == ".svg":
+        return rosmanu.svg_text(p) or ""
+    return ""
+
+
+def _caption_completeness_issues(fig_rel: str, caption: str, error_bars: str, fig_text: str) -> List[str]:
+    """Content-based standalone caption rules (not a word cap). [C120]"""
+    issues: List[str] = []
+    cap = _norm_space(caption)
+    if not cap:
+        return [f"{fig_rel}: missing caption in ledgers/FIGURE_MANIFEST.csv [C120]"]
+    if not CAP_WHAT_RE.search(cap):
+        issues.append(f"{fig_rel}: caption does not clearly state what metric, variable, or relationship is plotted [C120]")
+    if not CAP_UNIT_RE.search(cap):
+        issues.append(f"{fig_rel}: caption omits units or dimensionless scale (e.g. t/ha, %, mm, RMSE, count, unitless) [C120]")
+    if not CAP_COUNT_RE.search(cap):
+        issues.append(f"{fig_rel}: caption omits sample, scenario, fold, or panel count (e.g. n = ..., across N sites/years) [C120]")
+    needs_visual = error_bars.strip().lower() not in {"", "none"} or bool(PANEL_TOKEN_RE.search(cap))
+    if needs_visual and not CAP_VISUAL_RE.search(cap):
+        issues.append(f"{fig_rel}: caption must explain what symbols, colours, lines, or error bars ({error_bars}) mean [C120]")
+    # Multi-panel check: every panel letter drawn in SVG/PDF must be explained in caption
+    svg_panels = set(re.findall(r"\(([a-h])\)", fig_text))
+    if len(svg_panels) >= 2:
+        cap_panels = set(PANEL_TOKEN_RE.findall(cap.lower()))
+        missing = sorted(svg_panels - cap_panels)
+        if missing:
+            issues.append(
+                f"{fig_rel}: multi-panel figure has panel(s) {', '.join(f'({m})' for m in missing)} "
+                f"not described in the caption [C120]"
+            )
+    return issues
+
+
+def sync_captions(root: Path) -> Tuple[int, List[str]]:
+    """Render canonical captions from FIGURE_MANIFEST.csv into manuscript ![caption](figures/...) embeds. [C120]"""
+    rows = read_csv(root / "ledgers/FIGURE_MANIFEST.csv")
+    by_name = {Path(r.get("figure_file", "")).name: _norm_space(r.get("caption", ""))
+               for r in rows if r.get("figure_file") and r.get("caption", "").strip()}
+    if not by_name:
+        return 0, []
+    changed = 0
+    touched: List[str] = []
+    for mf in manuscript_files(root):
+        orig = read_text(mf)
+        def repl(m: re.Match) -> str:
+            nonlocal changed
+            path = m.group(2)
+            name = Path(path).name
+            if name in by_name and _norm_space(m.group(1)) != by_name[name]:
+                changed += 1
+                return f"![{by_name[name]}]({path})"
+            return m.group(0)
+        new = rosjournal.CAPTIONED_IMAGE_RE.sub(repl, orig)
+        if new != orig:
+            mf.write_text(new, encoding="utf-8")
+            touched.append(mf.relative_to(root).as_posix())
+    return changed, touched
+
+
+def check_captions(root: Path) -> Report:
+    """Single source of truth for figure captions + standalone completeness rules. [C120]"""
+    rep = Report("captions")
+    manifest_rows = read_csv(root / "ledgers/FIGURE_MANIFEST.csv")
+    has_cap_col = _manifest_has_caption_col(root)
+    manifest_by_name = {Path(r.get("figure_file", "")).name: r for r in manifest_rows if r.get("figure_file")}
+
+    all_embeds: Dict[str, Tuple[str, str]] = {}
+    for mf in manuscript_files(root):
+        rel = mf.relative_to(root).as_posix()
+        lines = strip_code(body_without_references(read_text(mf))).splitlines()
+        embed_lines: Dict[int, Tuple[str, str]] = {}
+        for idx, line in enumerate(lines, 1):
+            for cap, path in rosjournal.CAPTIONED_IMAGE_RE.findall(line):
+                name = Path(path).name
+                all_embeds[name] = (cap, f"{rel}:{idx}")
+                embed_lines[idx] = (cap, name)
+        # 1) Block duplicate prose caption directly above or below an embedded figure (within 2 non-blank lines)
+        for idx, (_cap, name) in embed_lines.items():
+            for off in (-2, -1, 1, 2):
+                j = idx + off
+                if 1 <= j <= len(lines):
+                    neighbor = lines[j - 1].strip()
+                    if neighbor and not neighbor.startswith("![") and PROSE_FIG_CAP_RE.match(neighbor):
+                        rep.block(
+                            f"{rel}:{j} duplicates a figure caption in prose next to embedded {name}; "
+                            f"keep the caption in one place (FIGURE_MANIFEST.csv -> ![caption](...)) [C120]"
+                        )
+        # 2) Block panel caption clauses repeated verbatim in main prose outside the embed line
+        prose_lines = [ln for idx, ln in enumerate(lines, 1) if idx not in embed_lines]
+        prose_norm = _norm_low(" ".join(prose_lines))
+        for _idx, (cap, name) in embed_lines.items():
+            for _letter, clause in PANEL_SENT_RE.findall(cap):
+                cn = _norm_low(clause)
+                if len(cn.split()) >= 10 and cn in prose_norm:
+                    rep.block(
+                        f"{rel}: panel caption clause from {name} is repeated verbatim in main prose; "
+                        f"keep panel descriptions in the caption only [C120]"
+                    )
+
+    # 3) Single source of truth: manifest caption vs markdown embed + duplicate caption inside SVG/PDF
+    for name, row in manifest_by_name.items():
+        fig_rel = row.get("figure_file", "")
+        man_cap = _norm_space(row.get("caption", ""))
+        emb_cap, emb_loc = all_embeds.get(name, ("", ""))
+        fig_txt = _figure_embedded_text(root, fig_rel)
+        active_cap = man_cap or emb_cap
+        # Duplicate caption baked inside the image itself (>= 8 consecutive words of the caption in SVG text)
+        if active_cap and fig_txt:
+            cap_words = _norm_low(active_cap).split()
+            fig_norm = _norm_low(fig_txt)
+            if len(cap_words) >= 8:
+                probe = " ".join(cap_words[:8])
+                if probe in fig_norm:
+                    rep.block(
+                        f"{fig_rel}: figure caption text is duplicated inside the image itself; "
+                        f"remove embedded caption text from the graphic and keep it only in FIGURE_MANIFEST.csv [C120]"
+                    )
+        # Manifest vs embed single source of truth
+        if has_cap_col:
+            if man_cap and emb_cap and _norm_low(man_cap) != _norm_low(emb_cap):
+                rep.block(
+                    f"{emb_loc} ({fig_rel}): manuscript caption disagrees with FIGURE_MANIFEST.csv caption; "
+                    f"run `rosctl sync-captions` so captions have one single source of truth [C120]"
+                )
+            elif not man_cap and not re.search(r"flowchart", fig_rel, re.I):
+                rep.block(
+                    f"{fig_rel}: FIGURE_MANIFEST.csv has a 'caption' column but this row is empty; "
+                    f"fill the standalone caption there and run `rosctl sync-captions` [C120]"
+                )
+            if man_cap and not re.search(r"flowchart", fig_rel, re.I):
+                for msg in _caption_completeness_issues(fig_rel, man_cap, row.get("error_bars", ""), fig_txt):
+                    rep.block(msg)
+    return rep
+
+
+# ----------------------------------------------------------------------------- C121: Figure-text & visual consistency
+
+AXIS_CALL_RE = re.compile(r"\b(?:set_)?([xy]label|colorbar\s*\([^)]*label)\s*(?:\(|=)\s*['\"]([^'\"\n]+)['\"]")
+PLOT_SERIES_RE = re.compile(r"\b(?:plot|bar|barh|scatter|errorbar|fill_between|hist)\s*\([^)\n]*\blabel\s*=")
+LEGEND_LABELS_RE = re.compile(r"\blegend\s*\(\s*\[([^\]]+)\]")
+AXIS_UNIT_HINT_RE = re.compile(
+    r"\([^)]+\)|\[[^\]]+\]|%|t/ha|kg/ha|mm\b|cm\b|km\b|°C|year|date|time|count|number|fold|"
+    r"index|score|ratio|proportion|probability|rate|RMSE|MAE|R2|R²|AUC|F1|p-?value|depth|day|month|hour|site|country|model|design",
+    re.I,
+)
+SVG_TEXT_BOX_RE = re.compile(
+    r"<text\b([^>]*)>([^<]+)</text>", re.I
+)
+SNAKE_VAR_RE = re.compile(r"\b[a-z]{2,}_[a-z0-9_]{2,}\b")
+
+
+def _attr_float(attrs: str, name: str, default: Optional[float] = None) -> Optional[float]:
+    m = re.search(rf'\b{name}\s*=\s*["\']([-+]?\d+(?:\.\d+)?)', attrs)
+    return float(m.group(1)) if m else default
+
+
+def _svg_text_overlaps(svg_text: str) -> List[str]:
+    """Heuristic bounding-box collision check for SVG <text> labels (catches overlapping ticks/annotations)."""
+    boxes: List[Tuple[float, float, float, float, str]] = []
+    for attrs, raw in SVG_TEXT_BOX_RE.findall(svg_text):
+        label = _norm_space(raw)
+        if not label:
+            continue
+        x = _attr_float(attrs, "x")
+        y = _attr_float(attrs, "y")
+        if x is None or y is None:
+            continue
+        fs = _attr_float(attrs, "font-size", 10.0) or 10.0
+        w = max(fs * 0.55 * len(label), fs)
+        h = fs * 0.9
+        anchor = (re.search(r'text-anchor\s*=\s*["\'](\w+)', attrs) or [None, "start"])[1]
+        if anchor == "middle":
+            x0, x1 = x - w / 2, x + w / 2
+        elif anchor == "end":
+            x0, x1 = x - w, x
+        else:
+            x0, x1 = x, x + w
+        y0, y1 = y - h, y
+        boxes.append((x0, y0, x1, y1, label))
+    overlaps: List[str] = []
+    for i in range(len(boxes)):
+        ax0, ay0, ax1, ay1, al = boxes[i]
+        for j in range(i + 1, len(boxes)):
+            bx0, by0, bx1, by1, bl = boxes[j]
+            ox = min(ax1, bx1) - max(ax0, bx0)
+            oy = min(ay1, by1) - max(ay0, by0)
+            if ox > 2.0 and oy > 2.0:
+                overlaps.append(f"'{al[:24]}' overlaps '{bl[:24]}'")
+                if len(overlaps) >= 3:
+                    return overlaps
+    return overlaps
+
+
+def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> Report:
+    """Panel letters exist, axis labels have units, legend matches series, no SVG text overlap, clean var names. [C121]"""
+    rep = Report("figure consistency")
+    keyed = keyed_codes or set()
+    manifest_rows = read_csv(root / "ledgers/FIGURE_MANIFEST.csv")
+    ms_text = "\n".join(strip_code(body_without_references(read_text(p))) for p in manuscript_files(root))
+    prov_vals = {(r.get("value") or "").strip() for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv") if r.get("value")}
+
+    # Map figure numbers -> known panels from caption + SVG text
+    fig_panels: Dict[str, set] = {}
+    for cap, path in rosjournal.CAPTIONED_IMAGE_RE.findall(ms_text):
+        m = re.match(r"^\s*Fig(?:ure)?\.?\s*(\d+)", cap, re.I)
+        if m:
+            fnum = m.group(1)
+            fig_panels.setdefault(fnum, set()).update(PANEL_TOKEN_RE.findall(cap.lower()))
+            svg_p = (root / "manuscript" / path) if (root / "manuscript" / path).is_file() else (root / path)
+            if svg_p.is_file() and svg_p.suffix.lower() == ".svg":
+                fig_panels[fnum].update(re.findall(r"\(([a-h])\)", rosmanu.svg_text(svg_p) or ""))
+    # Verify every panel letter referenced in prose exists on that figure
+    for m in re.finditer(r"\bFig(?:ure)?\.?\s*(\d+)\s*\(?([a-h])\)?(?![A-Za-z])", ms_text, re.I):
+        fnum, letter = m.group(1), m.group(2).lower()
+        if fnum in fig_panels and letter not in fig_panels[fnum]:
+            rep.block(
+                f"manuscript references Fig. {fnum}({letter}) but panel '({letter})' is not present in "
+                f"Fig. {fnum}'s caption or SVG labels [C121]"
+            )
+
+    for row in manifest_rows:
+        fig_rel = row.get("figure_file", "")
+        script_rel = row.get("script", "")
+        if not fig_rel:
+            continue
+        # 0) Numbers in manifest caption must appear in NUMBER_PROVENANCE.csv (decimals / percentages)
+        cap_txt = (row.get("caption") or "").strip()
+        if cap_txt and prov_vals:
+            for num in re.findall(r"(?<![A-Za-z0-9_.])(?:-?\d+\.\d+%?)(?![A-Za-z0-9_])", cap_txt):
+                if num not in prov_vals and num.rstrip("%") not in prov_vals:
+                    rep.block(
+                        f"{fig_rel}: manifest caption reports number '{num}' not found in ledgers/NUMBER_PROVENANCE.csv [C121]"
+                    )
+        fig_path = root / fig_rel
+        # 1) SVG text overlap + raw snake_case variable names inside drawn figure text
+        if fig_path.is_file() and fig_path.suffix.lower() == ".svg":
+            svg_raw = read_text(fig_path)
+            for ov in _svg_text_overlaps(svg_raw):
+                rep.block(f"{fig_rel}: overlapping SVG text labels detected ({ov}) [C121]")
+            drawn = rosmanu.svg_text(fig_path) or ""
+            raw_vars = sorted({v for v in SNAKE_VAR_RE.findall(drawn) if not v.startswith("fig_") and v not in keyed})
+            if raw_vars:
+                rep.block(
+                    f"{fig_rel}: raw snake_case variable name(s) {', '.join(raw_vars[:4])} drawn in figure; "
+                    f"use plain human-readable labels matching the manuscript text [C121]"
+                )
+        # 2) Script axis units & legend-series parity (only for code scripts, not flowchart JSON)
+        script_path = root / script_rel if script_rel else None
+        if script_path and script_path.is_file() and script_path.suffix.lower() in {".py", ".r"}:
+            src = read_text(script_path)
+            for _kind, lbl in AXIS_CALL_RE.findall(src):
+                if not AXIS_UNIT_HINT_RE.search(lbl):
+                    rep.block(
+                        f"{fig_rel}: {script_rel} axis/colourbar label {lbl!r} has no unit or scale "
+                        f"(add units in parentheses, e.g. '{lbl} (t/ha)' or '(%)') [C121]"
+                    )
+            leg_m = LEGEND_LABELS_RE.search(src)
+            if leg_m:
+                leg_items = [x.strip() for x in leg_m.group(1).split(",") if x.strip()]
+                series_n = len(PLOT_SERIES_RE.findall(src))
+                if series_n and len(leg_items) != series_n:
+                    rep.block(
+                        f"{fig_rel}: {script_rel} explicit legend has {len(leg_items)} entries for {series_n} "
+                        f"labelled plot series [C121]"
+                    )
+    return rep
+
+
+# ----------------------------------------------------------------------------- C122: Advanced statistics correctness
+
+BOOT_NAIVE_P_RE = re.compile(
+    r"(?:np\.mean|statistics\.mean|mean)\s*\([^)\n]*(?:gap|boot|diff|perm|resamp|null)[^)\n]*(?:<=|>=|<|>)[^)\n]*\)",
+    re.I,
+)
+HOLM_P_CLAIM_RE = re.compile(
+    r"holm[^\n.]{0,80}(?:below|<|less than)\s*1\s*/\s*(\d[\d,]*)",
+    re.I,
+)
+PVAL_TEXT_RE = re.compile(r"\bp\s*[=<>]\s*\.?\d", re.I)
+CI_EFFECT_RE = re.compile(r"\b(?:CI|confidence\s+interval|credible\s+interval|95%|±|SD|SE|IQR|effect\s+size|Cohen|hedge|gap|RMSE|MAE|R2|R²|OR|HR|RR)\b", re.I)
+OUTLIER_WORD_RE = re.compile(r"\b(?:outlier|extreme|skew(?:ed|ness)?|kurtosis|heavy[- ]tail|influential|winsor|trim|robust)\b", re.I)
+
+
+def _walk_numbers(obj, prefix: str = "") -> List[Tuple[str, float]]:
+    out: List[Tuple[str, float]] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.extend(_walk_numbers(v, f"{prefix}.{k}" if prefix else str(k)))
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            out.extend(_walk_numbers(v, f"{prefix}[{i}]"))
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool) and math.isfinite(float(obj)):
+        out.append((prefix, float(obj)))
+    return out
+
+
+def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
+    """Bootstrap (k+1)/(B+1), Holm bound vs m hypotheses, vacuous CV controls, outliers, temporal coverage. [C122]"""
+    rep = Report("statistics rigor")
+    # 1) Code-level checks in analysis/
+    analysis_dir = root / "analysis"
+    for f in sorted(analysis_dir.rglob("*.py")) if analysis_dir.is_dir() else []:
+        if "tests" in f.relative_to(analysis_dir).parts or "__pycache__" in f.parts:
+            continue
+        rel = f.relative_to(root).as_posix()
+        text = read_text(f)
+        for ln, line in enumerate(text.splitlines(), 1):
+            if BOOT_NAIVE_P_RE.search(line) and "+ 1" not in line and "+1" not in line:
+                rep.block(
+                    f"{rel}:{ln} computes a bootstrap/permutation p-value without +1 smoothing; "
+                    f"use (k + 1) / (B + 1) (Phipson & Smyth 2010) so p is never 0 [C122]"
+                )
+        # Detect vacuous size-matching cap: KFold(k) vs GroupKFold(k) with cap = mean(len(t) for t in group_kfold)
+        if re.search(r"KFold\s*\(\s*(\d+)", text) and re.search(r"GroupKFold\s*\(\s*(\d+)", text):
+            kf = re.search(r"KFold\s*\(\s*(\d+)", text).group(1)
+            gk = re.search(r"GroupKFold\s*\(\s*(\d+)", text).group(1)
+            if kf == gk and re.search(r"train_cap\s*=\s*int\s*\(\s*(?:np\.)?mean\s*\(\s*\[\s*len\(", text):
+                rep.block(
+                    f"{rel}: size-matching cap equals mean GroupKFold({gk}) training size which matches KFold({kf}) "
+                    f"(vacuous control: verify subsampling actually reduces training size or use smaller cap) [C122]"
+                )
+
+    # 2) Results-level checks: vacuous equal CV metrics + extreme skewness/kurtosis outlier disclosure
+    ms_text = "\n".join(strip_code(body_without_references(read_text(p))) for p in manuscript_files(root))
+    results_dir = root / "results"
+    has_ci_in_results = False
+    for jf in sorted(results_dir.rglob("*.json")) if results_dir.is_dir() else []:
+        try:
+            data = json.loads(read_text(jf))
+        except ValueError:
+            continue
+        rel = jf.relative_to(root).as_posix()
+        flat = dict(_walk_numbers(data))
+        # Check vacuous identical random vs sizematched RMSE
+        for k, v in flat.items():
+            if "ci" in k.lower():
+                has_ci_in_results = True
+            if k.endswith("rmse_random.mean") or k.endswith("rmse_random"):
+                alt = k.replace("rmse_random", "rmse_random_sizematched")
+                if alt in flat and math.isclose(v, flat[alt], abs_tol=1e-12, rel_tol=1e-12):
+                    rep.block(
+                        f"{rel}: {k} ({v}) equals {alt} ({flat[alt]}) identically; "
+                        f"the size-matched CV control had no effect (vacuous control) [C122]"
+                    )
+            if ("skew" in k.lower() and abs(v) > 2.0) or ("kurt" in k.lower() and v > 7.0):
+                if ms_text and not OUTLIER_WORD_RE.search(ms_text):
+                    rep.block(
+                        f"{rel}: {k} = {v:.2f} indicates severe non-normality/outliers, but the manuscript "
+                        f"never reports outliers, skewness, or heavy-tailed residuals [C122]"
+                    )
+
+    # 3) Holm multiplicity bound vs protocol hypothesis count m
+    prot_hyps = sorted(set(re.findall(r"\bH\d+\b", read_text(root / "protocol/PROTOCOL.md"))))
+    if len(prot_hyps) >= 2 and ms_text:
+        for m in HOLM_P_CLAIM_RE.finditer(ms_text):
+            b_val = int(m.group(1).replace(",", ""))
+            if b_val >= 10:
+                rep.block(
+                    f"manuscript claims a Holm-adjusted bootstrap p-value below 1/{b_val} across {len(prot_hyps)} "
+                    f"hypotheses; Holm multiplies the smallest p-value by m={len(prot_hyps)}, so the minimum "
+                    f"possible bound is {len(prot_hyps)}/{b_val + 1} [C122]"
+                )
+
+    # 4) Effect sizes & CIs reported alongside p-values in Results
+    if ms_text and (strict_ci or has_ci_in_results):
+        res_sec = re.search(r"^##\s+\d*\.?\s*Results\b(.*?)(?=^##\s|\Z)", ms_text, re.M | re.S | re.I)
+        if res_sec and PVAL_TEXT_RE.search(res_sec.group(1)) and not CI_EFFECT_RE.search(res_sec.group(1)):
+            rep.block("Results reports p-values without effect sizes or uncertainty intervals (CI/SD/SE) [C122]")
+
+    # 5) Temporal / forward split period coverage against data/processed/*.csv
+    splits_dir = root / "results/splits"
+    proc_dir = root / "data/processed"
+    if splits_dir.is_dir() and proc_dir.is_dir():
+        proc_years: set = set()
+        for cf in sorted(proc_dir.glob("*.csv")):
+            for r in read_csv(cf):
+                yr = r.get("year") or r.get("Year")
+                if yr and yr.isdigit():
+                    proc_years.add(int(yr))
+        if proc_years:
+            max_yr = max(proc_years)
+            dev_text = read_text(root / "protocol/PROTOCOL.md")
+            for sf in sorted(splits_dir.glob("*.csv")):
+                if not re.search(r"forward|temporal|time", sf.stem, re.I):
+                    continue
+                test_years = {int(r["group"]) for r in read_csv(sf)
+                              if r.get("split") == "test" and (r.get("group") or "").isdigit()}
+                if test_years and max(test_years) < max_yr - 1 and str(max_yr) not in dev_text:
+                    rep.block(
+                        f"{sf.relative_to(root).as_posix()}: temporal test folds stop at {max(test_years)} "
+                        f"while processed data extend to {max_yr}; cover the full period or log the exclusion "
+                        f"in protocol Deviations [C122]"
+                    )
+    return rep
+
+
+# ----------------------------------------------------------------------------- C123: Data-cleaning truth
+
+DICT_COMP_JOIN_RE = re.compile(r"\{\s*\(\s*r\[[^\]]+\][^}]*:\s*[^}\n]+\bfor\s+r\s+in\b")
+KEY_GUARD_RE = re.compile(r"\b(?:duplicated|drop_duplicates|assert\b|if\s+.*\bin\s+|ValueError|KeyError|duplicate)\b")
+
+
+def _csv_data_rows(path: Path) -> Optional[int]:
+    if not path.is_file():
+        return None
+    try:
+        with path.open(encoding="utf-8", errors="replace", newline="") as fh:
+            reader = csv.reader(fh)
+            next(reader, None)  # header
+            return sum(1 for row in reader if any(c.strip() for c in row))
+    except OSError:
+        return None
+
+
+def check_cleaning_truth(root: Path) -> Report:
+    """Verify cleaning row counts against actual raw/processed CSVs and block unguarded dict-key collisions. [C123]"""
+    rep = Report("cleaning truth")
+    # 1) Dict-key collision scan on analysis scripts reading CSVs
+    analysis_dir = root / "analysis"
+    for f in sorted(analysis_dir.rglob("*.py")) if analysis_dir.is_dir() else []:
+        if "tests" in f.relative_to(analysis_dir).parts or "__pycache__" in f.parts:
+            continue
+        text = read_text(f)
+        rel = f.relative_to(root).as_posix()
+        if DICT_COMP_JOIN_RE.search(text) and not KEY_GUARD_RE.search(text):
+            rep.block(
+                f"{rel}: builds a dict keyed by CSV columns without checking for duplicate or empty keys "
+                f"(silent key-collision risk; assert key uniqueness and reject blank keys before joining) [C123]"
+            )
+
+    # 2) Verify DATA_CLEANING_LOG.csv row counts against actual raw & processed files
+    rows = read_csv(root / "ledgers/DATA_CLEANING_LOG.csv")
+    if not rows:
+        return rep
+    prev_out: Optional[int] = None
+    prev_target: str = ""
+    for i, r in enumerate(rows, 2):
+        inp = (r.get("input_file") or "").strip()
+        outp = (r.get("output_file") or "").strip()
+        rule = (r.get("rule") or "").strip()
+        rin = to_float(r.get("rows_in", ""))
+        rout = to_float(r.get("rows_out", ""))
+        if rin is None or rout is None:
+            continue
+        rin_i, rout_i = int(rin), int(rout)
+        if rout_i < rin_i and not rule:
+            rep.block(f"ledgers/DATA_CLEANING_LOG.csv:{i} drops {rin_i - rout_i} rows with an empty rule (silent drop) [C123]")
+        # If input_file is an actual CSV in data/raw/, verify rows_in matches actual CSV row count
+        if inp.startswith("data/raw/") and inp.lower().endswith(".csv"):
+            actual_in = _csv_data_rows(root / inp)
+            if actual_in is not None and actual_in != rin_i:
+                rep.block(
+                    f"ledgers/DATA_CLEANING_LOG.csv:{i} claims rows_in={rin_i} for {inp}, "
+                    f"but the raw file actually has {actual_in} data rows [C123]"
+                )
+        # Sequential chaining on intermediate table steps ("joined" / same output_file)
+        if prev_out is not None and inp.lower() in {"joined", "filtered", "panel", prev_target.lower()}:
+            if rin_i != prev_out:
+                rep.block(
+                    f"ledgers/DATA_CLEANING_LOG.csv:{i} breaks row-count chain: previous step output {prev_out} rows "
+                    f"but this step starts with rows_in={rin_i} [C123]"
+                )
+        prev_out, prev_target = rout_i, outp
+    # Final rows_out must equal actual row count of final output_file if it is a CSV in data/processed/
+    last = rows[-1]
+    last_out = (last.get("output_file") or "").strip()
+    last_n = to_float(last.get("rows_out", ""))
+    if last_out.startswith("data/processed/") and last_out.lower().endswith(".csv") and last_n is not None:
+        actual_out = _csv_data_rows(root / last_out)
+        if actual_out is not None and actual_out != int(last_n):
+            rep.block(
+                f"ledgers/DATA_CLEANING_LOG.csv: final rows_out={int(last_n)} does not match "
+                f"{last_out} ({actual_out} actual data rows) [C123]"
+            )
+    return rep
+
+
+# ----------------------------------------------------------------------------- C124: Ledger integrity & reference completeness
+
+SOURCE_TAG_RE = re.compile(r"\[Source:\s*[^\]]+\]")
+LOC_LINE_RE = re.compile(r"^(.+\.md):(\d+)$")
+
+
+def check_ledger_integrity(root: Path) -> Report:
+    """Unique number_id/claim_id + exact file:line binding in CLAIM_SUPPORT.csv. [C124]"""
+    rep = Report("ledger integrity")
+    # 1) Unique number_id in NUMBER_PROVENANCE.csv
+    seen_num: Dict[str, int] = {}
+    for ln, r in enumerate(read_csv(root / "ledgers/NUMBER_PROVENANCE.csv"), 2):
+        nid = (r.get("number_id") or "").strip()
+        if nid:
+            if nid in seen_num:
+                rep.block(
+                    f"ledgers/NUMBER_PROVENANCE.csv:{ln} duplicates number_id '{nid}' "
+                    f"(first seen on line {seen_num[nid]}) [C124]"
+                )
+            else:
+                seen_num[nid] = ln
+
+    # 2) Unique claim_id + exact file:line check in CLAIM_SUPPORT.csv
+    seen_claim: Dict[str, int] = {}
+    for ln, r in enumerate(read_csv(root / "ledgers/CLAIM_SUPPORT.csv"), 2):
+        cid = (r.get("claim_id") or "").strip()
+        if cid:
+            if cid in seen_claim:
+                rep.block(
+                    f"ledgers/CLAIM_SUPPORT.csv:{ln} duplicates claim_id '{cid}' "
+                    f"(first seen on line {seen_claim[cid]}) [C124]"
+                )
+            else:
+                seen_claim[cid] = ln
+        loc = (r.get("manuscript_location") or "").strip()
+        key = (r.get("citekey") or "").strip()
+        m = LOC_LINE_RE.match(loc)
+        if m and key:
+            rel_f, line_no = m.group(1), int(m.group(2))
+            cand = root / rel_f
+            if not cand.is_file():
+                cand = root / "manuscript" / rel_f
+            if cand.is_file():
+                mlines = read_text(cand).splitlines()
+                if line_no < 1 or line_no > len(mlines) or f"@{key}" not in mlines[line_no - 1]:
+                    rep.block(
+                        f"ledgers/CLAIM_SUPPORT.csv:{ln} points '{key}' at {loc}, "
+                        f"but @{key} does not occur on line {line_no} (off-by-one or stale line) [C124]"
+                    )
+    return rep
+
+
+def _docx_text(path: Path) -> str:
+    try:
+        with zipfile.ZipFile(path) as zf:
+            xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+        return re.sub(r"<[^>]+>", " ", xml)
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return ""
+
+
+def check_reference_completeness(root: Path, strict_unused_bib: bool = False) -> Report:
+    """No dangling [Source:] in submission files, rendered References non-empty, all refs.bib entries cited. [C124]"""
+    rep = Report("reference completeness")
+    bib = parse_bib(root / "refs/refs.bib")
+    ms_text = "\n".join(strip_code(body_without_references(read_text(p))) for p in manuscript_files(root))
+    cited_ms = set(CITE_RE.findall(ms_text))
+
+    # 1) Uncited refs.bib entries
+    if bib:
+        background = set(CITE_RE.findall(read_text(root / "understanding/UNDERSTANDING.md")))
+        background |= {r.get("citekey", "") for r in read_csv(root / "literature/CLOSEST_WORK.csv")}
+        for key in sorted(set(bib) - cited_ms):
+            if strict_unused_bib or key not in background:
+                rep.block(
+                    f"refs/refs.bib entry '{key}' is never cited in manuscript/ "
+                    f"(cite it or remove unused entries from the submission bibliography) [C124]"
+                )
+
+    # 2) No dangling [Source: ...] markers in final submission files (skip *_DRAFT* / INTERNAL_*)
+    sub_dir = root / "submission"
+    if sub_dir.is_dir():
+        for p in sorted(sub_dir.rglob("*")):
+            if not p.is_file() or re.search(r"draft|internal", p.name, re.I):
+                continue
+            if p.parent.name in {"guide", "exemplars", "discovery_raw", "pages"}:
+                continue
+            if p.suffix.lower() in {".md", ".tex", ".txt"}:
+                txt = read_text(p)
+                if SOURCE_TAG_RE.search(txt):
+                    rep.block(
+                        f"{p.relative_to(root).as_posix()}: dangling [Source: ...] tag in submission file; "
+                        f"strip internal source bindings before submission [C124]"
+                    )
+            elif p.suffix.lower() == ".docx":
+                txt = _docx_text(p)
+                if SOURCE_TAG_RE.search(txt):
+                    rep.block(
+                        f"{p.relative_to(root).as_posix()}: dangling [Source: ...] tag in exported Word document [C124]"
+                    )
+                if cited_ms and re.search(r"\bReferences\b\s*$", txt.strip(), re.I):
+                    rep.block(
+                        f"{p.relative_to(root).as_posix()}: References section is empty in exported Word document [C124]"
+                    )
+        # Check LaTeX submission main file for rendered bibliography
+        for tex in sorted((sub_dir / "out").glob("*.tex")) if (sub_dir / "out").is_dir() else []:
+            if re.search(r"draft|internal", tex.name, re.I):
+                continue
+            ttxt = read_text(tex)
+            if cited_ms and not re.search(r"\\(?:bibliography|printbibliography|begin\{thebibliography\})", ttxt):
+                rep.block(
+                    f"{tex.relative_to(root).as_posix()}: LaTeX manuscript has citations but no bibliography command [C124]"
+                )
+    return rep

@@ -32,15 +32,15 @@ error_id,category,error,controls,enforcement,residual_risk
 31,Dataset,Fabricating data,C31;C30;C25;C64;C78,fail-closed gate,low
 32,Dataset,Non-existent dataset,C25;C26;C77;C103,fail-closed gate,low
 33,Dataset,Misread units or codebook,C27,fail-closed gate,medium
-34,Dataset,Silent data cleaning,C58;H13,fail-closed gate + human gate,medium
+34,Dataset,Silent data cleaning,C58;C123;H13,fail-closed gate + human gate,medium
 35,Dataset,Data leakage,C36;C24,fail-closed gate,medium
 36,Dataset,Assuming representativeness,H11,mandatory human gate,high
 37,Dataset,Ignoring license and privacy,C26;C28;H22;C77;C80,fail-closed gate + human gate,medium
 38,Statistics,Mental arithmetic instead of code,C39;C29;C65,fail-closed gate,low
-39,Statistics,Text numbers differ from code output,C39;C60;C61;C66,fail-closed gate,low
+39,Statistics,Text numbers differ from code output,C39;C60;C61;C66;C124,fail-closed gate,low
 40,Statistics,Unchecked test assumptions,C24;H09,fail-closed gate + human gate,medium
 41,Statistics,p-value misinterpretation,C11,fail-closed gate,medium
-42,Statistics,No multiple-comparison correction,C24;C23;H09,fail-closed gate + human gate,medium
+42,Statistics,No multiple-comparison correction,C24;C23;C122;H09,fail-closed gate + human gate,medium
 43,Statistics,Wrong post-hoc test,C24;H09,fail-closed gate + human gate,medium
 44,Statistics,SD/SE/CI confusion,C12;C45,fail-closed gate,medium
 45,Statistics,Ignoring interactions,C24;H09,fail-closed gate + human gate,medium
@@ -64,7 +64,7 @@ error_id,category,error,controls,enforcement,residual_risk
 63,Interpretation,Changing position under pressure,C23;H21,fail-closed gate + human gate,medium
 64,Manuscript,Claims without citation,C09;C07;H10;C62;C66,fail-closed gate + human gate,high
 65,Manuscript,Internal inconsistency (abstract vs results),C39;C115,fail-closed gate,medium
-66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94;C113;C116;C118;C119,fail-closed gate + human gate,medium
+66,Manuscript,Figure/table/text mismatch,C45;H12;C93;C94;C113;C116;C118;C119;C120;C121,fail-closed gate + human gate,medium
 67,Manuscript,Methods describe work not done,C59;H13;H27;C29,fail-closed gate + human gate,medium
 68,Manuscript,Fabricated administrative statements,C44;H22;C108;C110;C111,fail-closed gate + human gate,medium
 69,Manuscript,Subtle terminology errors,H15;C109;C112;C114;C119,mandatory human gate,high

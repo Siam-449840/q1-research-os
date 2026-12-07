@@ -43,15 +43,15 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 31 | Dataset | Fabricating data | C31, C30, C25, C64, C78 | fail-closed gate | low |
 | 32 | Dataset | Non-existent dataset | C25, C26, C77, C103 | fail-closed gate | low |
 | 33 | Dataset | Misread units or codebook | C27 | fail-closed gate | medium |
-| 34 | Dataset | Silent data cleaning | C58, H13 | fail-closed gate + human gate | medium |
+| 34 | Dataset | Silent data cleaning | C58, C123, H13 | fail-closed gate + human gate | medium |
 | 35 | Dataset | Data leakage | C36, C24 | fail-closed gate | medium |
 | 36 | Dataset | Assuming representativeness | H11 | mandatory human gate | high |
 | 37 | Dataset | Ignoring license and privacy | C26, C28, H22, C77, C80 | fail-closed gate + human gate | medium |
 | 38 | Statistics | Mental arithmetic instead of code | C39, C29, C65 | fail-closed gate | low |
-| 39 | Statistics | Text numbers differ from code output | C39, C60, C61, C66 | fail-closed gate | low |
+| 39 | Statistics | Text numbers differ from code output | C39, C60, C61, C66, C124 | fail-closed gate | low |
 | 40 | Statistics | Unchecked test assumptions | C24, H09 | fail-closed gate + human gate | medium |
 | 41 | Statistics | p-value misinterpretation | C11 | fail-closed gate | medium |
-| 42 | Statistics | No multiple-comparison correction | C24, C23, H09 | fail-closed gate + human gate | medium |
+| 42 | Statistics | No multiple-comparison correction | C24, C23, C122, H09 | fail-closed gate + human gate | medium |
 | 43 | Statistics | Wrong post-hoc test | C24, H09 | fail-closed gate + human gate | medium |
 | 44 | Statistics | SD/SE/CI confusion | C12, C45 | fail-closed gate | medium |
 | 45 | Statistics | Ignoring interactions | C24, H09 | fail-closed gate + human gate | medium |
@@ -75,7 +75,7 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | 63 | Interpretation | Changing position under pressure | C23, H21 | fail-closed gate + human gate | medium |
 | 64 | Manuscript | Claims without citation | C09, C07, H10, C62, C66 | fail-closed gate + human gate | high |
 | 65 | Manuscript | Internal inconsistency (abstract vs results) | C39, C115 | fail-closed gate | medium |
-| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94, C113, C116, C118, C119 | fail-closed gate + human gate | medium |
+| 66 | Manuscript | Figure/table/text mismatch | C45, H12, C93, C94, C113, C116, C118, C119, C120, C121 | fail-closed gate + human gate | medium |
 | 67 | Manuscript | Methods describe work not done | C59, H13, H27, C29 | fail-closed gate + human gate | medium |
 | 68 | Manuscript | Fabricated administrative statements | C44, H22, C108, C110, C111 | fail-closed gate + human gate | medium |
 | 69 | Manuscript | Subtle terminology errors | H15, C109, C112, C114, C119 | mandatory human gate | high |
@@ -299,3 +299,8 @@ Enforcement: fail-closed gate: 58, fail-closed gate + human gate: 59, mandatory 
 | C117 | auto | manuscript | `check_ai_wording` | No 'written entirely by AI' / 'the AI wrote the manuscript' text in any file the journal receives; `rosctl declare-ai` drafts an accurate, publisher-aware statement from the AI usage log |
 | C118 | auto | submission | `check_separation` | Separate journal parts: main manuscript without a bulky appendix, supplement without per-run tables (> 60 rows go to the archive), vector + PNG per figure, the submission pack incl. HUMAN_SUBMISSION_PLAYBOOK.md, combined builds named INTERNAL_ |
 | C119 | auto | manuscript | `check_readability` | A code left in the main text (A1, S01, Deviation 3, NC-/PC- names) is defined at first use or listed in a name-to-code table in the supplement; keyed codes are allowed in figures |
+| C120 | auto | manuscript | `check_captions` | Single source of truth for figure captions (FIGURE_MANIFEST.csv -> ![caption](...) via `rosctl sync-captions`); blocks prose caption duplicates, captions baked into images, verbatim panel prose repetition, and incomplete standalone captions (missing metric, units, count, panels or symbols) |
+| C121 | auto | figures | `check_figure_consistency` | Figure-text consistency: referenced panel letters exist, axis/colourbar labels carry units, matplotlib legend count matches plotted series, SVG text labels do not overlap, caption numbers appear in NUMBER_PROVENANCE, and no raw snake_case variable names appear in figures |
+| C122 | auto | analysis | `check_stats_rigor` | Statistics rigor: bootstrap/permutation p-values use (k+1)/(B+1), Holm bounds respect m hypotheses, vacuous CV size-matching controls are blocked, severe residual skewness/kurtosis requires outlier disclosure, Results p-values carry effect sizes/CIs, and temporal splits cover the full period |
+| C123 | auto | data | `check_cleaning_truth` | Data-cleaning truth: blocks unguarded CSV dict-key collisions, verifies DATA_CLEANING_LOG rows_in/rows_out against actual raw and processed CSVs, enforces chained intermediate row counts, and blocks silent drops |
+| C124 | auto | manuscript | `check_ledger_integrity` | Ledger integrity and reference completeness: unique number_id/claim_id, exact CLAIM_SUPPORT file:line citation matching, no uncited submission bib entries, rendered References non-empty, and no dangling [Source:] tags in submission files |

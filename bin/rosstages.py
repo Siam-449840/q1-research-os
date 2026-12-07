@@ -26,7 +26,17 @@ from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
+import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosv4 import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
+    check_captions,
+    check_cleaning_truth,
+    check_figure_consistency,
+    check_ledger_integrity,
+    check_reference_completeness,
+    check_stats_rigor,
+    sync_captions,
+)
 # --------------------------------------------------------------------------- stage checks
 
 def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
@@ -546,6 +556,7 @@ def stage_data(root: Path, state: dict) -> Report:
                       f"every file in it [C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
+    rep.extend(check_cleaning_truth(root))
     if "primary-data" in project_modes(state):
         rep.extend(check_participant_ethics(root, rows))
     return rep
@@ -586,6 +597,7 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_outputs(root))
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
+    rep.extend(check_stats_rigor(root))
     return rep
 
 
@@ -618,6 +630,7 @@ def stage_figures(root: Path, state: dict) -> Report:
         if row.get("error_bars", "").strip().lower() not in {"none", "sd", "se", "ci95", "ci", "iqr", "range", "pi95"}:
             rep.block(f"{rel}: error_bars must be declared (none|SD|SE|CI95|IQR|range|PI95) [E44,E126]")
     rep.extend(check_figure_text(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
     return rep
 
 
@@ -728,6 +741,10 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_journal_declarations(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
+    rep.extend(check_captions(root))
+    rep.extend(check_figure_consistency(root, supplement_key(root)))
+    rep.extend(check_stats_rigor(root))
+    rep.extend(check_ledger_integrity(root))
     return rep
 
 
@@ -958,6 +975,7 @@ def stage_submission(root: Path, state: dict) -> Report:
                   "as pages under submission/guide/ - never rely on remembered guidelines [E72]")
     rep.extend(check_render_report(root))
     rep.extend(check_separation(root))
+    rep.extend(check_reference_completeness(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
     for rel in SUBMISSION_TEXTS:

@@ -435,6 +435,7 @@ review with another (which is exactly what review needs).
 | `rosctl log-ai --tool --model --purpose` | records AI assistance for the disclosure statement | — |
 | `rosctl declare-ai [--publisher P] [--authors N]` | writes `submission/AI_DECLARATION.md`: an accurate statement from the AI usage log, worded and placed for the journal's publisher (Elsevier, Springer Nature, IEEE, PLOS, Wiley, Taylor & Francis, MDPI, Frontiers or generic). It names the tasks the tools assisted with and never says the AI wrote the work (C117) | — |
 | `rosctl flowchart [--spec F] [--out F]` | draws the study flowchart (inputs → design and controls → analysis → verification → outputs) as an SVG from `manuscript/flowchart.json`, through a logged run; it goes right before Methods (C116) | — |
+| `rosctl sync-captions` | renders canonical captions from `ledgers/FIGURE_MANIFEST.csv` into manuscript `![caption](...)` embeds so every figure caption has a single source of truth (C120) | — |
 | `rosctl brain status\|resume\|clear [--with antigravity\|claude\|codex\|opencode] [--print]` | the AI brain checkpoint: whether the last background run finished, stopped, or paused because the brain's quota ran out (`Paused - Brain Quota Exhausted`); resume with the same brain or switch to another from the same checkpoint | — |
 | `rosctl run -- <command>` | runs your analysis and logs it (time, commit, exit code, outputs) | — (a failed run blocks the gate) |
 | `rosctl hash <paths>` | prints file hashes for manual provenance | — |
@@ -455,7 +456,7 @@ review with another (which is exactly what review needs).
 | `rosctl lint-proposal` | check the proposal (0–100 readiness score) |
 | `rosctl verify-refs` | re-verify every reference against registries (doi.org, OpenAlex retraction status) |
 | `rosctl verify-deps` | check every declared package exists and is not brand new (anti-"slopsquatting") |
-| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution`, `readability` (internal IDs, length, leak words), `figure-text` (words drawn in figure PDFs). Add `--json` to `status`, `gate`, `next` or `check` for machine-readable output |
+| `rosctl check <name>` | run one check: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `code`, `schema`, `outputs`, `environment`, `ai-log`, `cleaning`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution`, `readability` (internal IDs, length, leak words), `figure-text` (words drawn in figure PDFs), `captions` (single source of truth & standalone completeness), `figure-consistency` (panels, axis units, legend-series parity, SVG text overlaps), `stats-rigor` (bootstrap smoothing, Holm bounds, vacuous CV controls, outliers, temporal coverage), `cleaning-truth` (dict-key collisions & row-count verification), `ledger-integrity` (unique IDs & exact claim lines), `ref-completeness` (cited refs, rendered References, no dangling `[Source:]`). Add `--json` to `status`, `gate`, `next` or `check` for machine-readable output |
 
 **Human only (refused inside AI sessions)**
 
