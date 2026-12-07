@@ -25,6 +25,15 @@ class TestVersionedPromptTemplates(ProjectCase):
             self.assertIn("UNKNOWN — needs researcher", raw, f"{name} missing UNKNOWN stop-marker rule")
             self.assertIn("Mandatory Self-Check List", raw, f"{name} missing end self-check list")
             self.assertIn("rosctl context", raw, f"{name} missing context step")
+        # Missing or mismatched prompt_version header must raise ValueError
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_dir = Path(tmp)
+            (bad_dir / "bad_tpl.md").write_text("# No version header\nBody\n", encoding="utf-8")
+            with mock.patch.object(rosprompts, "PROMPTS_DIR", bad_dir):
+                with self.assertRaises(ValueError):
+                    rosprompts.load_template("bad_tpl")
 
     def test_stage_task_prompt_injects_writing_profile_context_hermes_and_stays_bounded(self):
         # Missing writing_profile surfaces 'UNKNOWN — needs researcher'
