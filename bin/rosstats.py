@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import re
+from fractions import Fraction
 from typing import List, NamedTuple, Optional, Tuple
 
 _EPS = 3e-14
@@ -154,3 +155,106 @@ def check_text(text: str, alpha: float = 0.05) -> List[StatResult]:
             out.append(StatResult(ln, m.group(0), f"p {m.group('cmp')} {m.group('p')}", lo, hi, ok,
                                   (not ok) and reported_sig != computed_sig))
     return out
+
+
+# --------------------------------------------------------------------------- Exact-rational reported-stats math [C136, E154]
+
+class MathFinding(NamedTuple):
+    line: int
+    kind: str
+    message: str
+
+
+_NUM_S = r"[-−]?\d+(?:\.\d+)?"
+_CI_EST_RE = re.compile(
+    rf"(?P<est>{_NUM_S})(?P<pct>%?)\s*(?:,\s*|\(\s*)?(?:9[059]%\s*)?CI\s*(?:=|:)?\s*"
+    rf"(?:\[\s*(?P<lo1>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi1>{_NUM_S})%?\s*\]"
+    rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\))",
+    re.I,
+)
+_GRIM_CTX_RE = re.compile(r"\b(?:likert|integer|count|score|points?|scale|rating|items?)\b", re.I)
+_GRIM_MEAN_RE = re.compile(r"\b(?:M|mean)\s*=\s*(?P<mean>\d+\.\d+)\b")
+_N_RE = re.compile(r"\b[Nn]\s*=\s*(?P<n>\d+)\b")
+_DF_TR_RE = re.compile(r"\b(?P<test>[tr])\s*\(\s*(?P<df>\d+(?:\.\d+)?)\s*\)\s*=", re.I)
+
+
+def grim_possible(mean_str: str, n: int, items: int = 1) -> Optional[bool]:
+    """Exact-rational GRIM test (Brown & Heathers 2017): can an integer sum over `n * items`
+    observations round to `mean_str` (under either round-half-up or round-half-even)? [C136]"""
+    if n <= 0 or items <= 0:
+        return None
+    s = mean_str.strip().replace("−", "-")
+    if "." not in s:
+        return True
+    dec = len(s.split(".", 1)[1])
+    if dec == 0:
+        return True
+    denom = n * items
+    if 10 ** dec <= denom:
+        return True  # granularity is at least as fine as reported decimals
+    try:
+        m = Fraction(s)
+    except ValueError:
+        return None
+    half = Fraction(1, 2 * (10 ** dec))
+    lo = (m - half) * denom
+    hi = (m + half) * denom
+    lo_int = math.ceil(lo)
+    hi_int = math.floor(hi)
+    return lo_int <= hi_int
+
+
+def _dec_tol(*tokens: str) -> float:
+    decs = [len(t.split(".", 1)[1]) if "." in t else 0 for t in tokens]
+    return 0.5 * (10 ** -min(decs)) + 1e-9 if decs else 1e-9
+
+
+def check_math_consistency(text: str) -> List[MathFinding]:
+    """Check reported-statistics internal mathematical consistency: CI containment/order,
+    exact-rational GRIM on integer-scale means, and df <= N - 1 / N - 2 plausibility. [C136, E154]"""
+    findings: List[MathFinding] = []
+    for ln, line in enumerate(text.splitlines(), 1):
+        # 1. CI containment and ordering
+        for m in _CI_EST_RE.finditer(line):
+            est_s = m.group("est").replace("−", "-")
+            lo_s = (m.group("lo1") or m.group("lo2") or "").replace("−", "-")
+            hi_s = (m.group("hi1") or m.group("hi2") or "").replace("−", "-")
+            try:
+                est, lo, hi = float(est_s), float(lo_s), float(hi_s)
+            except ValueError:
+                continue
+            tol = _dec_tol(est_s, lo_s, hi_s)
+            if lo > hi + 1e-12:
+                findings.append(MathFinding(
+                    ln, "ci_order",
+                    f"inverted confidence interval [{lo_s}, {hi_s}] (lower bound exceeds upper bound) [C136, E154]",
+                ))
+            elif est < lo - tol or est > hi + tol:
+                findings.append(MathFinding(
+                    ln, "ci_containment",
+                    f"point estimate {est_s} lies outside its reported CI [{lo_s}, {hi_s}] [C136, E154]",
+                ))
+
+        # 2. Exact-rational GRIM when integer/Likert/count scale + M= and N= co-occur on the same line
+        n_matches = [int(nm.group("n")) for nm in _N_RE.finditer(line)]
+        if len(n_matches) == 1:
+            n_val = n_matches[0]
+            if _GRIM_CTX_RE.search(line):
+                for mm in _GRIM_MEAN_RE.finditer(line):
+                    ms = mm.group("mean")
+                    if grim_possible(ms, n_val) is False:
+                        findings.append(MathFinding(
+                            ln, "grim",
+                            f"GRIM impossibility: integer-scale mean M = {ms} cannot arise from N = {n_val} [C136, E154]",
+                        ))
+            # 3. df vs N plausibility for t(df) and r(df)
+            for dm in _DF_TR_RE.finditer(line):
+                tname = dm.group("test").lower()
+                df_val = float(dm.group("df"))
+                max_df = n_val - 2 if tname == "r" else n_val - 1
+                if n_val >= 3 and df_val > max_df + 1e-9:
+                    findings.append(MathFinding(
+                        ln, "df_n_mismatch",
+                        f"{tname}({dm.group('df')}) exceeds maximum plausible df ({max_df}) for reported N = {n_val} [C136, E154]",
+                    ))
+    return findings

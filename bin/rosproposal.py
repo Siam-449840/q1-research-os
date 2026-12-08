@@ -80,7 +80,7 @@ MIN_PROPOSAL_REFS = 5
 def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
     """A gap is a claim about the literature: it needs named, identifiable prior work and a type. [C67, E17, E19]"""
     body = find_section(sections, "gap") or ""
-    refs = set(re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", body)) | set(CITE_RE.findall(body))
+    refs = set(extract_dois(body)) | set(CITE_RE.findall(body))
     if len(refs) < MIN_PROPOSAL_REFS:
         rep.block(f"State of Knowledge and Gap cites {len(refs)} prior works by DOI or [@citekey] (need >= "
                   f"{MIN_PROPOSAL_REFS}): name the closest works so the literature stage can verify the gap [C67]")

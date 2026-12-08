@@ -44,6 +44,10 @@ import rosscope  # noqa: E402
 import roslang  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
+import rossearch  # noqa: E402
+import rossnowball  # noqa: E402
+import rosscreen  # noqa: E402
+import roszotero  # noqa: E402
 
 
 # --------------------------------------------------------------------------- commands
@@ -1186,6 +1190,94 @@ def cmd_search(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_snowball(args: argparse.Namespace) -> int:
+    """Forward/backward citation-graph snowballing via OpenAlex (+ S2 fallback) with co-citation counts."""
+    root = find_root(Path.cwd())
+    try:
+        info = rossnowball.snowball_seeds(
+            root, list(args.seeds), direction=args.direction, limit=args.limit, fetch=rosrefs.http_fetch,
+        )
+    except (RuntimeError, ValueError) as exc:
+        print(f"SNOWBALL FAILED: {exc}")
+        return 1
+    print(
+        f"snowball ({info['direction']}): {info['fetched']} edge hits, {info['new_candidates']} new "
+        f"({info['total_unique']} unique total) -> {info['ledger']} (raw: {info['raw_output']})"
+    )
+    return 0
+
+
+def cmd_screen(args: argparse.Namespace) -> int:
+    """Structured literature screening ledger & exact PRISMA 2020 flow generator/checker. [C133, E151]"""
+    root = find_root(Path.cwd())
+    if args.action == "init":
+        p = rosscreen.init_screening(root)
+        print(f"ready: {p.relative_to(root)}")
+        return 0
+    if args.action == "import":
+        res = rosscreen.import_candidates(root)
+        print(
+            f"imported into {rosscreen.SCREENING_LEDGER}: +{res['added_unique']} unique, "
+            f"+{res['added_duplicates']} duplicates ({res['total_rows']} total)"
+        )
+        return 0
+    if args.action == "decide":
+        if not args.record_id or not args.decision:
+            print("error: `rosctl screen decide` requires --id <R00001> and --decision include|exclude|duplicate|pending")
+            return 2
+        try:
+            row = rosscreen.record_decision(
+                root, args.record_id, args.decision,
+                stage_screened=args.stage_screened, exclusion_reason=args.reason,
+                evidence_tier=args.tier, notes=args.note,
+            )
+        except ValueError as exc:
+            print(f"REFUSED: {exc}")
+            return 2
+        print(f"updated {row['record_id']}: decision={row['decision']} stage={row['stage_screened']}")
+        return 0
+    if args.action == "prisma":
+        out, counts = rosscreen.write_prisma_flow(root)
+        print(
+            f"wrote {out.relative_to(root)}: identified={counts['identified']}, duplicates={counts['duplicates']}, "
+            f"screened={counts['screened']}, included={counts['included']}, pending={counts['pending']}"
+        )
+        return 0
+    rep = rosscreen.check_screening(root)
+    if getattr(args, "json", False):
+        emit_json({"command": "screen", "report": report_dict(rep)})
+    else:
+        rep.print()
+    return 0 if rep.ok else 1
+
+
+def cmd_zotero(args: argparse.Namespace) -> int:
+    """Loopback-only Zotero 7 local Connector integration (pushes verified refs only)."""
+    if args.action == "ping":
+        ok, msg = roszotero.connector_ping()
+        print(msg)
+        return 0 if ok else 1
+    if args.action == "list":
+        try:
+            info = roszotero.list_target()
+        except RuntimeError as exc:
+            print(f"ZOTERO FAILED: {exc}")
+            return 1
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+        return 0
+    root = find_root(Path.cwd())
+    keys = list(args.keys) if args.keys else None
+    try:
+        rows = roszotero.push_references(root, keys=keys, include_pdf=bool(args.with_pdf))
+    except (RuntimeError, ValueError) as exc:
+        print(f"ZOTERO PUSH FAILED: {exc}")
+        return 1
+    for r in rows:
+        extra = f" ({r['pdf']})" if r["pdf"] else ""
+        print(f"  {r['status']:<16} @{r['citekey']}{extra}")
+    return 0
+
+
 def cmd_add_ref(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     rc = 0
@@ -1730,6 +1822,9 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "output-hygiene": check_output_hygiene,
     "academic-language": lambda root: check_academic_language(root, load_state(root)),
     "writing-profile": lambda root: check_writing_profile(root, load_state(root)),
+    "screening": check_screening,
+    "stats-math": check_stats_math,
+    "blind-review": lambda root: check_blind_review(root, force=True),
 }
 
 
@@ -2447,12 +2542,36 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("verify-refs", help="resolve refs.bib DOIs/URLs against registries (network)").set_defaults(fn=cmd_verify_refs)
     sub.add_parser("verify-deps", help="check declared packages exist and are >= 90 days old (network)").set_defaults(fn=cmd_verify_deps)
     sub.add_parser("next", help="current blockers grouped by the command that fixes them").set_defaults(fn=cmd_next)
-    s = sub.add_parser("search", help="search literature, save raw output, log it (network)")
+    s = sub.add_parser("search", help="search literature across built-in open APIs, save raw output, log it (network)")
     s.add_argument("query")
-    s.add_argument("--source", default="openalex", help="openalex (built in) or any paper-search source")
+    s.add_argument(
+        "--source",
+        default="openalex",
+        help="built-in: openalex, crossref, semantic_scholar, arxiv, pubmed, europe_pmc, dblp (or optional paper-search source)",
+    )
     s.add_argument("--purpose", default="main", help="main | counter-evidence | grey/regional | snowball")
     s.add_argument("--year-from", default="")
     s.set_defaults(fn=cmd_search)
+    s = sub.add_parser("snowball", help="forward/backward citation snowballing via OpenAlex (+ S2 fallback) with co-citation counts (network)")
+    s.add_argument("seeds", nargs="+", help="one or more seed DOIs or @citekeys from refs/refs.bib")
+    s.add_argument("--direction", choices=list(rossnowball.VALID_DIRECTIONS), default="both")
+    s.add_argument("--limit", type=int, default=25, help="max citing/referenced records per seed per direction")
+    s.set_defaults(fn=cmd_snowball)
+    s = sub.add_parser("screen", help="literature screening ledger & exact PRISMA 2020 flow: init|import|decide|prisma|check [C133]")
+    s.add_argument("action", choices=["init", "import", "decide", "prisma", "check"])
+    s.add_argument("--id", dest="record_id", default="", help="record_id (e.g. R00001) for decide")
+    s.add_argument("--decision", default="", help="include | exclude | duplicate | pending")
+    s.add_argument("--stage-screened", dest="stage_screened", default="title_abstract",
+                   help="title_abstract | full_text | dedup")
+    s.add_argument("--reason", default="", help="mandatory exclusion reason when --decision exclude")
+    s.add_argument("--tier", default="", help="evidence tier: primary_empirical | systematic_review | methods_theory | preprint | grey_regional | other")
+    s.add_argument("--note", default="", help="optional screening note")
+    s.set_defaults(fn=cmd_screen)
+    s = sub.add_parser("zotero", help="loopback-only Zotero 7 desktop Connector: ping | list | push (verified refs only)")
+    s.add_argument("action", choices=["ping", "list", "push"])
+    s.add_argument("keys", nargs="*", help="citekeys to push (default: all verified entries in refs/refs.bib)")
+    s.add_argument("--with-pdf", action="store_true", help="also attach verified local legal PDFs from literature/pdfs/")
+    s.set_defaults(fn=cmd_zotero)
     s = sub.add_parser("add-ref", help="add references by DOI: registry BibTeX + citekey + verification (network)")
     s.add_argument("dois", nargs="+")
     s.add_argument("--key", default="")

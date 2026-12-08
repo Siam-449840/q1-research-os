@@ -24,8 +24,17 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 LEDGER = Path("ledgers/REFERENCE_VERIFICATION.csv")
 COLUMNS = ["citekey", "doi", "url", "status", "title_similarity", "registered_title", "registered_year",
-           "bib_year", "first_author_bib", "first_author_registered", "work_type", "is_retracted", "source", "checked_at"]
+           "bib_year", "first_author_bib", "first_author_registered", "work_type", "is_retracted", "source",
+           "checked_at", "published_doi", "venue_status"]
 PREPRINT_SERVERS = re.compile(r"arxiv|biorxiv|medrxiv|ssrn|research square|preprints\.org|osf preprints|agrirxiv|eartharxiv|techrxiv", re.I)
+PREPRINT_DOI_RE = re.compile(r"^10\.(?:48550/arxiv\.|1101/|21203/|20944/|31219/|31234/|31235/|31223/|26434/|36227/)", re.I)
+OPENREVIEW_ID_RE = re.compile(r"openreview\.net/(?:forum|pdf|note)\?[^#\s]*\bid=([A-Za-z0-9_-]+)", re.I)
+OPENREVIEW_CLAIMED_VENUE_RE = re.compile(
+    r"\b(?:ICLR|NeurIPS|NIPS|ICML|AAAI|IJCAI|ACL|EMNLP|NAACL|CVPR|ICCV|ECCV|KDD|COLM|AISTATS|UAI|CoRL|ICRA|IROS)\b",
+    re.I,
+)
+OPENREVIEW_REJECTED_RE = re.compile(r"\b(?:withdrawn|desk\s+rejected|rejected|submitted\s+to)\b", re.I)
+RETRACT_REL_RE = re.compile(r"retract|withdraw", re.I)
 MIN_PACKAGE_AGE_DAYS = 90
 DEP_LEDGER = Path("ledgers/DEPENDENCY_VERIFICATION.csv")
 DEP_COLUMNS = ["package", "ecosystem", "status", "first_release", "latest_version", "checked_at"]
@@ -139,20 +148,112 @@ def _csl_year(meta: dict) -> str:
     return ""
 
 
-def _retracted(doi: str, fetch: Fetch) -> str:
+def _csl_retracted(meta: dict) -> bool:
+    """Detect retraction/withdrawal notices directly inside Crossref CSL-JSON metadata. [C134]"""
+    for upd in (meta.get("update-to") or []):
+        if isinstance(upd, dict) and RETRACT_REL_RE.search(str(upd.get("type") or "") + " " + str(upd.get("label") or "")):
+            return True
+    rel = meta.get("relation") or {}
+    if isinstance(rel, dict) and any(RETRACT_REL_RE.search(str(k)) and rel.get(k) for k in rel):
+        return True
+    return False
+
+
+def _csl_published_doi(meta: dict, preprint_doi: str) -> str:
+    """Extract a peer-reviewed published DOI from Crossref `relation.is-preprint-of` if present. [C134]"""
+    rel = meta.get("relation") or {}
+    if not isinstance(rel, dict):
+        return ""
+    for item in (rel.get("is-preprint-of") or []):
+        if isinstance(item, dict) and item.get("id-type") == "doi" and item.get("id"):
+            cand = norm_doi(str(item["id"]))
+            if cand and cand != preprint_doi and not PREPRINT_DOI_RE.match(cand):
+                return cand
+    return ""
+
+
+def _openalex_info(doi: str, fetch: Fetch) -> Tuple[str, str]:
+    """Return (retracted_status, published_doi_if_superseded) from OpenAlex. [C134]"""
     status, body = fetch(f"https://api.openalex.org/works/doi:{urllib.parse.quote(doi)}", {"Accept": "application/json"})
     if status != 200:
-        return "unknown"
+        return "unknown", ""
     try:
-        return "yes" if json.loads(body).get("is_retracted") else "no"
+        data = json.loads(body)
     except ValueError:
-        return "unknown"
+        return "unknown", ""
+    if not isinstance(data, dict):
+        return "unknown", ""
+    retracted = "yes" if data.get("is_retracted") else "no"
+    pub_doi = ""
+    # Check if OpenAlex records a published non-preprint location with a different DOI or journal source
+    oa_doi = norm_doi(str(data.get("doi") or "")) if data.get("doi") else ""
+    if oa_doi and oa_doi != doi and not PREPRINT_DOI_RE.match(oa_doi):
+        pub_doi = oa_doi
+    return retracted, pub_doi
+
+
+def _s2_published_doi(preprint_doi: str, fetch: Fetch) -> str:
+    """Query Semantic Scholar for a peer-reviewed published DOI superseding an arXiv/preprint DOI. [C134]"""
+    url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{urllib.parse.quote(preprint_doi)}?fields=externalIds,venue,publicationTypes"
+    status, body = fetch(url, {"Accept": "application/json"})
+    if status != 200:
+        return ""
+    try:
+        data = json.loads(body)
+    except ValueError:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    ext = data.get("externalIds") or {}
+    cand = norm_doi(str(ext.get("DOI") or "")) if isinstance(ext, dict) and ext.get("DOI") else ""
+    if cand and cand != preprint_doi and not PREPRINT_DOI_RE.match(cand):
+        return cand
+    return ""
+
+
+def _openreview_acceptance(url: str, fields: Dict[str, str], fetch: Fetch) -> str:
+    """Verify OpenReview venue status when an OpenReview link is cited as a peer-reviewed conference. [C134, E152]"""
+    m = OPENREVIEW_ID_RE.search(url or "")
+    if not m:
+        return ""
+    claimed = " ".join([fields.get("booktitle", ""), fields.get("journal", ""), fields.get("venue", "")])
+    if not OPENREVIEW_CLAIMED_VENUE_RE.search(claimed):
+        return ""
+    note_id = m.group(1)
+    for api_url in (
+        f"https://api2.openreview.net/notes?id={urllib.parse.quote(note_id)}",
+        f"https://api.openreview.net/notes?id={urllib.parse.quote(note_id)}",
+    ):
+        status, body = fetch(api_url, {"Accept": "application/json"})
+        if status != 200:
+            continue
+        try:
+            data = json.loads(body)
+        except ValueError:
+            continue
+        notes = data.get("notes") if isinstance(data, dict) else None
+        if not isinstance(notes, list) or not notes:
+            continue
+        content = (notes[0].get("content") or {}) if isinstance(notes[0], dict) else {}
+        venue_raw = content.get("venue")
+        venue = venue_raw.get("value") if isinstance(venue_raw, dict) else (venue_raw or "")
+        venue_str = str(venue).strip()
+        if not venue_str:
+            continue
+        if OPENREVIEW_REJECTED_RE.search(venue_str):
+            return f"not_accepted:{venue_str}"
+        return f"accepted:{venue_str}"
+    return "unverified"
+
+
+def _retracted(doi: str, fetch: Fetch) -> str:
+    return _openalex_info(doi, fetch)[0]
 
 
 def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
     doi = norm_doi(fields["doi"])
     row = {"citekey": key, "doi": doi, "url": fields.get("url", ""), "bib_year": fields.get("year", ""),
-           "source": "doi.org"}
+           "source": "doi.org", "published_doi": "", "venue_status": ""}
     status, body = fetch(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}",
                          {"Accept": "application/vnd.citationstyles.csl+json"})
     if status == 404:
@@ -166,19 +267,29 @@ def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
     reg_title = meta.get("title") if isinstance(meta.get("title"), str) else " ".join(meta.get("title") or [])
     reg_title = " ".join(re.sub(r"<[^>]+>", "", reg_title).split())  # Crossref titles may carry JATS markup
     sim = title_similarity(fields.get("title", ""), reg_title) if fields.get("title") else 0.0
-    retracted = _retracted(doi, fetch)
+    oa_retracted, oa_pub_doi = _openalex_info(doi, fetch)
+    retracted = "yes" if (oa_retracted == "yes" or _csl_retracted(meta)) else oa_retracted
+    wtype = work_type(meta)
+    pub_doi = ""
+    if wtype == "preprint" or PREPRINT_DOI_RE.match(doi):
+        pub_doi = _csl_published_doi(meta, doi) or oa_pub_doi or _s2_published_doi(doi, fetch)
+    venue_status = _openreview_acceptance(fields.get("url", ""), fields, fetch)
     reg_year, bib_author, reg_author = _csl_year(meta), first_author(fields.get("author", "")), _csl_first_author(meta)
     if retracted == "yes" or norm_title(reg_title).startswith("retracted"):
         verdict = "retracted"
+    elif venue_status.startswith("not_accepted:"):
+        verdict = "openreview_not_accepted"
     elif sim < MIN_TITLE_SIMILARITY:
         verdict = "title_mismatch"
     elif _year_mismatch(fields.get("year", ""), reg_year) or (bib_author and reg_author and bib_author != reg_author):
         verdict = "metadata_mismatch"
+    elif pub_doi:
+        verdict = "preprint_superseded"
     else:
         verdict = "verified"
     return {**row, "status": verdict, "title_similarity": f"{sim:.3f}", "registered_title": reg_title,
             "registered_year": reg_year, "first_author_bib": bib_author, "first_author_registered": reg_author,
-            "work_type": work_type(meta), "is_retracted": retracted}
+            "work_type": wtype, "is_retracted": retracted, "published_doi": pub_doi, "venue_status": venue_status}
 
 
 def first_author(author_field: str) -> str:
@@ -208,9 +319,14 @@ def work_type(meta: dict) -> str:
 
 
 def verify_url(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
+    venue_status = _openreview_acceptance(fields["url"], fields, fetch)
+    if venue_status.startswith("not_accepted:"):
+        return {"citekey": key, "doi": "", "url": fields["url"], "bib_year": fields.get("year", ""),
+                "status": "openreview_not_accepted", "source": "openreview", "venue_status": venue_status}
     status, _ = fetch(fields["url"], {"Accept": "*/*"})
     return {"citekey": key, "doi": "", "url": fields["url"], "bib_year": fields.get("year", ""),
-            "status": "url_reachable" if 200 <= status < 400 else f"url_unreachable_{status}", "source": "http"}
+            "status": "url_reachable" if 200 <= status < 400 else f"url_unreachable_{status}",
+            "source": "http", "venue_status": venue_status}
 
 
 def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: float = 0.2) -> List[Dict[str, str]]:

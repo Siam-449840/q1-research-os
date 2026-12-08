@@ -33,12 +33,14 @@ import roslatex  # noqa: E402  (v4.0 LaTeX-first submission & Aries EM 2025 comp
 import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verbatim summary gate)
 import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
 import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
+import rosscreen  # noqa: E402  (v4.1 structured literature screening & PRISMA 2020 gate)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
-from roslatex import check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roslatex import check_blind_review, check_latex_submission  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roscontext import check_context_summary  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roslang import check_academic_language, check_writing_profile  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosscreen import check_screening  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosscope import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_analysis_hygiene,
     check_output_hygiene,
@@ -89,7 +91,7 @@ def check_gap_grounded(root: Path) -> Report:
     gap = find_section(split_sections(read_text(root / "PROPOSAL.md")), "gap") or ""
     bib = parse_bib(root / "refs/refs.bib")
     dois = {rosrefs.norm_doi(rosrefs.bib_fields(body).get("doi", "")) for body in bib.values()}
-    for doi in sorted({d.rstrip(".").lower() for d in re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", gap)}):
+    for doi in sorted(set(extract_dois(gap))):
         if doi not in dois:
             rep.block(f"the proposal's gap cites {doi}, which is not in refs/refs.bib: verify it (`rosctl add-ref {doi}`) or, "
                       f"if it does not hold up, revise the gap and run `rosctl change PROPOSAL.md --reason ...` [C85]")
@@ -182,6 +184,7 @@ def stage_literature(root: Path, state: dict) -> Report:
         if not heading_body(verdict, need).strip():
             rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
     _check_search_log(root, log, rep)
+    rep.extend(check_screening(root))
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
     rep.extend(check_pre_review(root, "literature"))
@@ -754,6 +757,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_execution(root, state))
     rep.extend(check_citations(root))
     rep.extend(check_stats(root))
+    rep.extend(check_stats_math(root))
     rep.extend(check_language(root))
     rep.extend(check_academic_language(root, state))
     rep.extend(check_style(root))
@@ -1002,6 +1006,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
     rep.extend(check_captions(root))
     rep.extend(check_figure_consistency(root, supplement_key(root)))
     rep.extend(check_stats_rigor(root, strict_ci=True))
+    rep.extend(check_stats_math(root))
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
@@ -1033,6 +1038,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_separation(root))
     rep.extend(check_reference_completeness(root))
     rep.extend(check_latex_submission(root))
+    rep.extend(check_blind_review(root))
     rep.extend(check_scope(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))

@@ -5,7 +5,7 @@
 **A research framework and desktop app for AI coding agents (Antigravity, Claude Code, Codex, OpenCode, and any agent
 that reads `AGENTS.md`). You write one clear research proposal and fix your manuscript `writing_profile`. Your AI
 brain reads the stage context manifest first, searches literature, acquires hashed data, runs tested analyses, builds
-figures, and drafts the paper. `rosctl` enforces 132 automated fail-closed gates and 30 mandatory human checks across
+figures, and drafts the paper. `rosctl` enforces 137 automated fail-closed gates and 30 mandatory human checks across
 13 stages (including a protected human-only `human_review` stage and LaTeX-first submission), so only you approve
 major decisions and only you submit.**
 
@@ -17,8 +17,8 @@ major decisions and only you submit.**
 > **Honest promise.** No tool can guarantee that a journal accepts your paper. What Q1 Research OS removes are the
 > avoidable, mechanical, and integrity reasons for desk rejection or retraction: invented references, unprovenanced
 > numbers, data leakage, vacuous tests, silent scope creep, unseeded ML runs, caption/figure mismatches, academic
-> language violations, and unverified LaTeX templates. It maps **150 known failure modes** to **162 controls**
-> (**132 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
+> language violations, and unverified LaTeX templates. It maps **155 known failure modes** to **167 controls**
+> (**137 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
 
 ---
 
@@ -349,9 +349,12 @@ Copy-paste prompts: [docs/WORKFLOW.md](docs/WORKFLOW.md) · Stage playbooks: [`s
 | Command | What it does | Refuses when |
 |---|---|---|
 | `rosctl writing-profile show\|check\|set [...]` | displays, verifies (`--strict-guide`), or updates Stage 0 `writing_profile` (`author_count`, `language`, `english_variant`, `discipline_style`, `voice`, journal guide quotes); post-approval `set` is human-only and logged (`C130`) | invalid/conflicting profile, or AI session after proposal approval |
-| `rosctl search "<query>" [--source S] [--purpose P] [--year-from Y]` | searches OpenAlex or paper-search source, saves raw output, logs `SEARCH_LOG.csv` (`C16`–`C19`) | search fails (nothing logged) |
-| `rosctl add-ref <DOI> [<DOI> ...]` | fetches official BibTeX, assigns citekey, verifies metadata & retraction status (`C01`–`C04`) | DOI does not resolve |
-| `rosctl fetch-text <citekey> ...` | legal full-text ladder (local PDF → Zotero → OpenAlex OA → Semantic Scholar → Europe PMC → Unpaywall → CORE → abstract) with `ACCESS:` + `VERSION:` headers and `ACCESS_LOG.csv` (`C63`, `C100`) | shadow library or no legal text |
+| `rosctl search "<query>" [--source S] [--purpose P] [--year-from Y]` | searches built-in open APIs (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `europe_pmc`, `dblp`) or optional paper-search source, saves raw output, logs `SEARCH_LOG.csv` (`C16`–`C19`) | search fails or blocked source (nothing logged) |
+| `rosctl snowball <DOI\|@citekey>... [--direction both\|citing\|references] [--limit N]` | forward/backward citation snowballing (OpenAlex + Semantic Scholar fallback) with co-citation counts, `refs.bib`/screening markers, raw JSON, and `SEARCH_LOG.csv` logging | invalid seed or all APIs fail |
+| `rosctl screen init\|import\|decide\|prisma\|check [...]` | structured literature screening ledger (`ledgers/SCREENING_LOG.csv`) with DOI+title dedup guard, mandatory exclusion reasons, and SHA-256-verified `literature/PRISMA_FLOW.md` (`C133`) | missing exclusion reason, pending records, or PRISMA count mismatch |
+| `rosctl zotero ping\|list\|push [keys...] [--with-pdf]` | loopback-only Zotero 7 desktop Connector (`127.0.0.1:23119`) pushing verified `refs.bib` entries and optional local legal PDFs | unverified/retracted ref or Zotero desktop offline |
+| `rosctl add-ref <DOI> [<DOI> ...]` | fetches official BibTeX, assigns citekey, verifies metadata, Crossref+OpenAlex retractions, superseded preprints, and OpenReview acceptance (`C01`–`C04`, `C134`) | DOI does not resolve |
+| `rosctl fetch-text <citekey> ...` | legal full-text ladder (local PDF → Zotero → OpenAlex OA → Semantic Scholar → Europe PMC → Unpaywall → CORE → abstract) with `ACCESS:` + `VERSION:` + PDF preflight & content-mismatch checks (`C63`, `C100`, `C135`) | shadow library, mismatch/garbled PDF, or no legal text |
 | `rosctl search-data "<query>" [--source datacite\|zenodo\|dataverse]` | queries DataCite, Zenodo, and Dataverse, saves raw answers and `DATA_CANDIDATES.csv` (`C103`) | all sources fail |
 | `rosctl journal discover "<journal>" [--type article\|review] [--years N]` / `rosctl journal save <url> --to guide\|exemplar --name <name>` | exact-match OpenAlex journal metadata + OA exemplars; saves guide/exemplar pages with SHA-256 provenance (`C107`) | non-exact name, 403/login, overwrite, shadow library |
 | `rosctl track show` | displays proposal track (`A`/`B`) and any integrity conflict (`C104`) | — |
@@ -389,7 +392,7 @@ Copy-paste prompts: [docs/WORKFLOW.md](docs/WORKFLOW.md) · Stage playbooks: [`s
 | `rosctl lint-proposal` | validates `PROPOSAL.md` + Stage 0 `writing_profile` (0–100 score; `C21`, `C67`, `C84`, `C85`, `C130`) |
 | `rosctl verify-refs` | resolves every `refs.bib` DOI/URL against doi.org & OpenAlex (`C01`–`C04`, `C06`) |
 | `rosctl verify-deps` | verifies every declared package exists and is ≥90 days old (`C33`, `C34`) |
-| `rosctl check <name>` | runs one verifier: `refs`, `numbers`, `citations`, `stats`, `splits`, `recompute`, `review`, `manuscript`, `language`, `academic-language`, `writing-profile`, `code`, `analysis-hygiene`, `schema`, `outputs`, `output-hygiene`, `scope-creep`, `context`, `environment`, `ai-log`, `cleaning`, `cleaning-truth`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution`, `readability`, `figure-text`, `captions`, `figure-consistency`, `stats-rigor`, `ledger-integrity`, `ref-completeness`, `hermes-rules`, `human-review-lock`, `latex-submission`. Add `--json` to `status`, `gate`, `next`, `context`, `writing-profile`, or `check` |
+| `rosctl check <name>` | runs one verifier: `refs`, `numbers`, `citations`, `stats`, `stats-math`, `splits`, `recompute`, `review`, `manuscript`, `language`, `academic-language`, `writing-profile`, `code`, `analysis-hygiene`, `schema`, `outputs`, `output-hygiene`, `scope-creep`, `context`, `environment`, `ai-log`, `cleaning`, `cleaning-truth`, `quotes`, `metric-split`, `reviewers`, `permissions`, `journal`, `style`, `execution`, `readability`, `figure-text`, `captions`, `figure-consistency`, `stats-rigor`, `ledger-integrity`, `ref-completeness`, `hermes-rules`, `human-review-lock`, `latex-submission`, `screening`, `blind-review`. Add `--json` to `status`, `gate`, `next`, `context`, `writing-profile`, `screen`, or `check` |
 
 **Human only (refused inside AI sessions, `C53`)**
 
@@ -426,9 +429,9 @@ asks you to confirm **30 human checklist items** (`H01`–`H30`) across the **6 
 
 ## 12. How fabrication and mistakes are blocked
 
-Q1 Research OS maps **150 known failure modes** (`E1`–`E150`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
-[v4 failure-mode hunt](docs/v4/NEW_FAILURE_MODES.md)) to **162 controls**: **132 automated** fail-closed checks
-(`C01`–`C132`) and **30 human** checklist items (`H01`–`H30`). `tests/test_controls.py` fails CI if any error lacks a
+Q1 Research OS maps **155 known failure modes** (`E1`–`E155`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
+[v4 failure-mode hunt](docs/v4/NEW_FAILURE_MODES.md), [AST-pinned data-flow map](docs/DATA_FLOWS.md)) to **167 controls**: **137 automated** fail-closed checks
+(`C01`–`C137`) and **30 human** checklist items (`H01`–`H30`). `tests/test_controls.py` fails CI if any error lacks a
 control, or any control lacks a live implementation or passing test.
 
 | Failure Class | Fail-Closed Enforcement |
@@ -462,8 +465,8 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **545 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **552 mutants** across **25 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Automated tests:** **556 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Targeted mutation testing:** **574 mutants** across **26 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
 - **Pilot study** ([docs/PILOT_2026-11.md](docs/PILOT_2026-11.md)): Cross-country cereal-yield study whose real defects (`RC-01`–`RC-14`) directly drove `C120`–`C127`. *(Time saved vs a manual baseline is **unverified**.)*
 - **Four brains & desktop platforms:** Multi-brain instruction/skill/context/shim/gate parity is verified via `tests/test_v4_brains.py` (using recorded transcripts where external CLIs are absent; live CLI invocation on `claude`/`codex`/`opencode`/`agy` on this host is **unverified**). Desktop macOS/Windows/Linux builds + bundle-parity smoke checks run in GitHub Actions (`.github/workflows/release.yml`).
@@ -471,7 +474,7 @@ control, or any control lacks a live implementation or passing test.
 ## 15. Honest limits
 
 - **No acceptance guarantee.** Scientific significance, novelty, and editorial taste remain human judgments.
-- **27 of 150 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
+- **27 of 155 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
 - **No AI-detector guarantee.** `C74`/`C130` enforce formal academic register and remove chatbot residue; they never promise "undetectable" prose. Declare AI use accurately (`C117`, `H28`).
 - **Unverified items are stated plainly.** Time saved vs manual workflows ("90–95%" — *unverified*), live external brain CLIs not installed on the verification host, and live `latexmk`/LibreOffice compilation on hosts lacking TeX/LibreOffice are reported honestly in `docs/v4/VALIDATION_REPORT.md`.
 

@@ -182,22 +182,38 @@ def openalex_search(query: str, fetch: Fetch, year_from: str = "", per_page: int
 
 def run_search(root: Path, query: str, source: str, purpose: str, year_from: str, fetch: Fetch) -> Dict[str, str]:
     """Run one search, keep the raw output, and log it. Returns the SEARCH_LOG row (or raises on failure)."""
+    import rossearch
+
+    src = source.strip().lower()
+    if src in rossearch.BLOCKED_SEARCH_SOURCES:
+        raise ValueError(
+            f"source '{source}' is refused (shadow libraries and ToS-violating scraping are forbidden); "
+            f"use a legal open API: {', '.join(rossearch.BUILTIN_SOURCES)}"
+        )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    raw = root / "literature/search_raw" / f"{stamp}_{source}_{slug(query)}.json"
+    raw = root / "literature/search_raw" / f"{stamp}_{src}_{slug(query)}.json"
     raw.parent.mkdir(parents=True, exist_ok=True)
-    if source == "openalex":
+    if src == "openalex":
         status, body = openalex_search(query, fetch, year_from)
         if status != 200:
             raise RuntimeError(f"OpenAlex returned HTTP {status}; nothing logged")
         data = json.loads(body)
         total = int(data.get("meta", {}).get("count", 0))
         data["total"] = total
+        data["papers"] = rossearch.normalize_openalex(data)
+        raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    elif src in rossearch.PROVIDERS:
+        data = rossearch.PROVIDERS[src](query, fetch, year_from, 25)
+        total = int(data.get("total", len(data.get("papers", []))))
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
     else:
         exe = shutil.which("paper-search")
         if not exe:
-            raise RuntimeError("source needs the paper-search CLI (uv tool install paper-search-mcp); nothing logged")
-        cmd = [exe, "search", query, "-n", "25", "-s", source] + (["-y", f"{year_from}-"] if year_from else [])
+            raise RuntimeError(
+                f"source '{source}' is not built in ({', '.join(rossearch.BUILTIN_SOURCES)}) and needs "
+                "the optional paper-search CLI (uv tool install paper-search-mcp); nothing logged"
+            )
+        cmd = [exe, "search", query, "-n", "25", "-s", src] + (["-y", f"{year_from}-"] if year_from else [])
         out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         start = out.stdout.find("{")
         if out.returncode != 0 or start < 0:
@@ -205,7 +221,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         data = json.loads(out.stdout[start:])
         total = int(data.get("total", len(data.get("papers", []))))
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
-    row = {"date": today(), "source": source, "query": query, "filters": f"from {year_from}" if year_from else "",
+    row = {"date": today(), "source": src, "query": query, "filters": f"from {year_from}" if year_from else "",
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
            "raw_output": raw.relative_to(root).as_posix(), "notes": "logged by rosctl search"}
     append_row(root / "ledgers/SEARCH_LOG.csv", SEARCH_HEADER, row)
@@ -274,8 +290,14 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
     m = re.search(rf"@\w+\s*\{{\s*{re.escape(key)}\s*,(.*?)(?=\n@\w+\s*\{{|\Z)", bib, re.S)
     if not m:
         raise RuntimeError(f"'{key}' is not in refs/refs.bib (add it with rosctl add-ref first)")
-    doi = rosrefs.norm_doi(rosrefs.bib_fields(m.group(1)).get("doi", ""))
-    level, work = rosaccess.run(root, key, doi, fetch, get_bytes, env)
+    fields = rosrefs.bib_fields(m.group(1))
+    doi = rosrefs.norm_doi(fields.get("doi", ""))
+    expected_title = fields.get("title", "")
+    expected_author = rosrefs.first_author(fields.get("author", ""))
+    level, work = rosaccess.run(
+        root, key, doi, fetch, get_bytes, env,
+        expected_title=expected_title, expected_author=expected_author,
+    )
     if level:
         return level
     if not doi:

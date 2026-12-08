@@ -128,7 +128,7 @@ def cited_refs(text: str, bib: Dict[str, str]) -> Tuple[set, set]:
     """(verified, unverified) citations in text: @citekeys and DOIs, matched against refs.bib."""
     dois = {rosrefs.norm_doi(rosrefs.bib_fields(body).get("doi", "")) for body in bib.values()}
     keys = set(CITE_RE.findall(text))
-    found = {d.rstrip(".").lower() for d in DOI_IN_TEXT.findall(text)}
+    found = set(extract_dois(text))
     return (keys & set(bib)) | (found & dois), (keys - set(bib)) | (found - dois)
 
 

@@ -15,15 +15,15 @@ Establish a verifiable, counter-evidence-tested novelty verdict grounded in >= 1
    - **If `rosctl context literature --check` fails:** stop and fix the summary first.
 2. Check domain coverage (`C88`): run `rosctl status`. If domain coverage is `weak` (registry-only pack), fill `.ros/domain/METHODS.md`, `.ros/domain/PITFALLS.md`, and `.ros/domain/REPORTING.md` citing ONLY verified `refs/refs.bib` entries.
 3. Write `literature/SEARCH_PROTOCOL.md` (>= 80 words) specifying concept blocks, synonyms from `.ros/domain/DOMAIN.md`, date limits, inclusion/exclusion rules, grey/regional strategy, and stopping rule.
-4. Execute >= 10 logged searches over >= 3 sources (including >= 1 `counter-evidence` and >= 1 `grey/regional`) so raw JSON outputs are saved in `literature/search_raw/` and logged in `ledgers/SEARCH_LOG.csv` (`C16`–`C19`):
+4. Execute >= 10 logged searches over >= 3 built-in open sources (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `europe_pmc`, `dblp`; including >= 1 `counter-evidence` and >= 1 `grey/regional`) and optionally run citation snowballing (`rosctl snowball <DOI> --direction both`) and structured PRISMA screening (`rosctl screen import`, `rosctl screen decide`, `rosctl screen prisma`, `C133`) so raw JSON outputs are saved in `literature/search_raw/` and logged in `ledgers/SEARCH_LOG.csv` (`C16`–`C19`):
    ```bash
    rosctl search "<query>" --source openalex --purpose main --year-from 2015
    rosctl search "<query>" --source crossref --purpose counter-evidence
-   rosctl search "<query>" --source core --purpose grey/regional
+   rosctl search "<query>" --source europe_pmc --purpose grey/regional
    ```
    Exact `ledgers/SEARCH_LOG.csv` header: `date,source,query,filters,purpose,hits,screened,included,raw_output,notes`.
    - **If a search source fails:** stop and report the exact error; never fabricate raw JSON or hit counts (`C19`).
-5. Add every relevant paper ONLY via `rosctl add-ref <DOI>` and verify all references into `ledgers/REFERENCE_VERIFICATION.csv` (`C01`–`C04`, `C06`, `C85`):
+5. Add every relevant paper ONLY via `rosctl add-ref <DOI>` and verify all references into `ledgers/REFERENCE_VERIFICATION.csv` (`C01`–`C04`, `C06`, `C85`, `C134` — catches Crossref+OpenAlex retractions, superseded preprints, and rejected/withdrawn OpenReview papers):
    ```bash
    rosctl add-ref <DOI_1> <DOI_2>
    rosctl verify-refs

@@ -1,4 +1,4 @@
-# 150-Error Control Matrix
+# 155-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 67, fail-closed gate + human gate: 65, mandatory human gate: 18. Residual risk: high: 27, low: 46, medium: 77.
+Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 66, mandatory human gate: 18. Residual risk: high: 27, low: 51, medium: 77.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -160,6 +160,11 @@ Enforcement: fail-closed gate: 67, fail-closed gate + human gate: 65, mandatory 
 | 148 | Interpretation | Causal verbs on non-causal/observational designs or boosted claims over weak/partial evidence | C130, C24, H11 | fail-closed gate + human gate | medium |
 | 149 | Literature | Reporting-verb stance upgrade contradicting CLAIM_SUPPORT.csv (tentative/partial source cited as demonstrated/proved) | C130, C08, H05, H10 | fail-closed gate + human gate | medium |
 | 150 | Manuscript | Bangla academic register violations (সাধু/চলিত গুরুচণ্ডালী mixing, personal 'আমি দেখেছি', literary/newspaper idioms) | C130, H15 | fail-closed gate + human gate | low |
+| 151 | Literature | Undocumented literature exclusions, silent DOI-collision deduplication merges, or fabricated/stale PRISMA 2020 counts | C133, C06 | fail-closed gate | low |
+| 152 | Literature | Superseded preprints cited instead of peer-reviewed versions, truncated pre-2000 parenthesised DOIs, Crossref-only retractions, or rejected/withdrawn OpenReview papers cited as accepted proceedings | C134, C01, C03 | fail-closed gate | low |
+| 153 | Literature | Wrong-paper OA redirects, paywall/Cloudflare stubs, garbled CID PDFs, or structurally truncated PDFs accepted as verified full-text sources | C135, C100, C12 | fail-closed gate | low |
+| 154 | Statistics | Reported-statistics internal mathematical impossibilities (GRIM-impossible integer-scale means, inverted/non-containing confidence intervals, or df exceeding N - 1 / N - 2) | C136, C40 | fail-closed gate | low |
+| 155 | Publication | Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata) | C137, C127, H22 | fail-closed gate + human gate | low |
 
 ## Control registry
 
@@ -327,3 +332,8 @@ Enforcement: fail-closed gate: 67, fail-closed gate + human gate: 65, mandatory 
 | C130 | auto | manuscript | `check_academic_language` | Researcher-fixed Stage 0 writing_profile (author_count, language, US/UK English, discipline style, voice, journal-guide quotes; human-only post-approval edits, journal-change re-check) plus fail-closed academic language linter (blocks 'you', single-author 'we', contractions, US/UK mixing, anthropomorphism, causal verbs on non-causal designs, boosted claims over weak evidence, reporting-verb stance upgrades vs CLAIM_SUPPORT, Bangla সাধু/চলিত mixing/personal/idioms; warns on phrasal verbs, intensifiers, tense, zombie nouns, bias-free hints; never silently rewrites) |
 | C131 | auto | analysis | `check_analysis_hygiene` | Analysis code & test hygiene: AST-blocks vacuous/empty/skipped/assertion-free tests (`assert True`, `pass`) before tests_lock, unseeded stochastic ML/CV estimators missing random_state=, and undeclared third-party imports in analysis/*.py absent from requirements.txt/pyproject.toml |
 | C132 | auto | analysis | `check_output_hygiene` | Output, secret & stop-marker hygiene: blocks NaN/Infinity/TODO/MOCK placeholders in results/ and manuscript/tables/, leaked API keys/private keys/local user home paths in analysis/manuscript/proposal/submission, and unresolved 'UNKNOWN — needs researcher' stop-markers in gated deliverables |
+| C133 | auto | literature | `check_screening` | Structured literature screening ledger & PRISMA 2020 integrity (`rosctl screen init|import|decide|prisma|check`): DOI+title-compatibility deduplication, mandatory non-empty exclusion_reason on every exclude row, controlled decision/stage/evidence_tier vocabularies, and exact SHA-256-bound PRISMA 2020 flow arithmetic verification |
+| C134 | auto | literature | `check_bib` | Hardened citation verification: balanced-parenthesis DOI extraction (pre-2000 Elsevier/Wiley DOIs), dual OpenAlex + Crossref CSL retraction checks, preprint-to-published upgrade detection (blocks superseded preprints with the peer-reviewed DOI), and OpenReview acceptance verification (blocks withdrawn/rejected submissions cited as accepted proceedings) |
+| C135 | auto | manuscript | `check_citations` | PDF read-integrity preflight & content-mismatch guard: 3-signal pure-stdlib PDF page-count preflight, OCR-needed warning, garbled/CID/paywall-stub rejection, and page-1 DOI/title/first-author content-mismatch blocking in `rosctl fetch-text` and `check_citations` |
+| C136 | auto | manuscript | `check_stats_math` | Exact-rational reported-statistics consistency (`rosctl check stats-math`): Fraction-based GRIM granularity test for integer-scale means, CI ordering & point-estimate containment checks, and df <= N - 1 / N - 2 plausibility verification |
+| C137 | auto | submission | `check_blind_review` | Double-blind submission residue audit (`rosctl check blind-review`): when double-blind review is declared, blocks author names, institutional emails, unblinded Acknowledgements/Funding/Contributions, zip-bomb-capped DOCX XML author/comment/tracked-change residue, and PDF /Author metadata |
