@@ -94,6 +94,10 @@ class TestBuiltinMultiSourceSearch(ProjectCase):
         before = len(rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"))
         with self.assertRaises(RuntimeError):
             rosauto.run_search(self.proj, "q", "arxiv", "main", "", lambda u, h: (200, "<html>Rate limit</html>"))
+        # DBLP returning HTML-as-200 on all hosts must explicitly report HTML error page
+        with self.assertRaises(RuntimeError) as ctx_dblp:
+            rosauto.run_search(self.proj, "q", "dblp", "main", "", lambda u, h: (200, "<html><body>Busy</body></html>"))
+        self.assertIn("HTML error page", str(ctx_dblp.exception))
         # Shadow libraries and Google Scholar scraping are explicitly refused
         for bad in ("sci-hub", "annas-archive", "google_scholar"):
             with self.assertRaises(ValueError):
@@ -189,11 +193,11 @@ class TestScreeningAndPrisma(ProjectCase):
 
 class TestHardenedCitationVerification(ProjectCase):
     def test_c134_balanced_doi_dual_retraction_preprint_upgrade_and_openreview_gate(self):
-        # 1. Balanced inner parentheses in pre-2000 Elsevier/Wiley DOIs are preserved while outer prose parens strip
+        # 1. Balanced inner and trailing parentheses in DOIs are preserved while unbalanced outer prose parens strip
         dois = rosctl.extract_dois(
-            "See (doi:10.1016/0022-1694(93)90119-t) and [link](https://doi.org/10.1111/ecog.02881)."
+            "See (doi:10.1016/0022-1694(93)90119-t), (10.1000/spec(2024)) and [link](https://doi.org/10.1111/ecog.02881)."
         )
-        self.assertEqual(dois, ["10.1016/0022-1694(93)90119-t", "10.1111/ecog.02881"])
+        self.assertEqual(dois, ["10.1016/0022-1694(93)90119-t", "10.1000/spec(2024)", "10.1111/ecog.02881"])
 
         # 2. Crossref-only retraction caught even if OpenAlex is_retracted=False
         def cr_retract_fetch(url, headers):
@@ -225,10 +229,17 @@ class TestHardenedCitationVerification(ProjectCase):
         self.assertEqual(row_pre["status"], "preprint_superseded")
         self.assertEqual(row_pre["published_doi"], "10.1145/3600001")
 
-        # 4. Rejected/withdrawn OpenReview paper cited as accepted ICLR proceedings blocks
+        # 4. Rejected/withdrawn OpenReview paper cited as accepted ICLR proceedings blocks (both URL-only and DOI+URL)
         def openreview_fetch(url, headers):
             if "api2.openreview.net" in url:
                 return 200, json.dumps({"notes": [{"content": {"venue": {"value": "Withdrawn from ICLR 2025"}}}]})
+            if "doi.org/" in url:
+                return 200, json.dumps({
+                    "title": "Ghost Paper", "issued": {"date-parts": [[2025]]},
+                    "author": [{"family": "Ghost"}], "type": "posted-content", "publisher": "arXiv",
+                })
+            if "api.openalex.org" in url:
+                return 200, json.dumps({"is_retracted": False})
             return 200, ""
         row_or = rosrefs.verify_url(
             "ghost2025",
@@ -236,6 +247,13 @@ class TestHardenedCitationVerification(ProjectCase):
             openreview_fetch,
         )
         self.assertEqual(row_or["status"], "openreview_not_accepted")
+        row_or_doi = rosrefs.verify_doi(
+            "ghostdoi2025",
+            {"doi": "10.48550/arxiv.2501.00001", "title": "Ghost Paper", "author": "Ghost, A.",
+             "url": "https://openreview.net/forum?id=abc123XYZ", "booktitle": "ICLR 2025", "year": "2025"},
+            openreview_fetch,
+        )
+        self.assertEqual(row_or_doi["status"], "openreview_not_accepted")
 
         # Verify check_bib blocks both preprint_superseded and openreview_not_accepted with clear C134 messages
         self.write("refs/refs.bib",
