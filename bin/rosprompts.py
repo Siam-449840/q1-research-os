@@ -205,3 +205,21 @@ def render_review_panel(
             "role_instructions": ROLE_INSTRUCTIONS[role],
         },
     )
+
+
+def render_blinded_review_5seat(
+    root: Path,
+    journal: str,
+    output_file: str,
+    reviewer_id: str = "<independent-model-or-human>",
+) -> str:
+    """Render the versioned 5-seat blinded peer-review Sprint Contract prompt."""
+    return render_template(
+        "blinded_review_5seat",
+        {
+            "project_root": str(root),
+            "journal": journal or "UNKNOWN — needs researcher",
+            "output_file": output_file,
+            "reviewer_id": reviewer_id,
+        },
+    )
