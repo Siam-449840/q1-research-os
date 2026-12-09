@@ -7,6 +7,7 @@ with emails and keys redacted. Shadow libraries are refused by host, whatever ro
 """
 from __future__ import annotations
 
+import hashlib
 import html
 import http.client
 import json
@@ -476,4 +477,284 @@ def europe_pmc(lad: Ladder) -> Optional[str]:
     return lad.from_text("europe-pmc", xml_url, xml_to_text(body), f"Europe PMC {hit['pmcid']} full-text XML ({xml_url})")
 
 
-ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, unpaywall, core)
+def hal(lad: Ladder) -> Optional[str]:
+    """Legal open-access PDF lookup via HAL (archives-ouvertes.fr; no API key required)."""
+    q = urllib.parse.quote(f'doiId_s:"{lad.doi}"')
+    url = f"https://api.archives-ouvertes.fr/search/?q={q}&wt=json&rows=3&fl=fileMain_s,uri_s,submitType_s"
+    data = lad.json_route("hal", url)
+    docs = (data.get("response") or {}).get("docs") or []
+    locs = [(str(d.get("fileMain_s") or ""), str(d.get("submitType_s") or "")) for d in docs if isinstance(d, dict) and d.get("fileMain_s")]
+    return lad.candidates("hal", url, locs) if data else None
+
+
+def zenodo(lad: Ladder) -> Optional[str]:
+    """Legal open-access PDF lookup for Zenodo DOI records (10.5281/zenodo.<id>)."""
+    m = re.fullmatch(r"10\.5281/zenodo\.(\d+)", lad.doi.strip().lower())
+    if not m:
+        return None
+    url = f"https://zenodo.org/api/records/{m.group(1)}"
+    data = lad.json_route("zenodo", url)
+    if not data:
+        return None
+    meta = data.get("metadata") or {}
+    if str(meta.get("access_right") or "").lower() not in {"open", ""}:
+        lad.log("zenodo", url, 200, "restricted", f"Zenodo record access_right={meta.get('access_right')}")
+        return None
+    locs: List[Tuple[str, str]] = []
+    for fobj in data.get("files") or []:
+        if not isinstance(fobj, dict):
+            continue
+        fname = str(fobj.get("key") or "").lower()
+        link = str((fobj.get("links") or {}).get("self") or "")
+        if fname.endswith(".pdf") and link:
+            locs.append((link, "publishedVersion"))
+    return lad.candidates("zenodo", url, locs)
+
+
+ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, hal, zenodo, unpaywall, core)
+
+
+# ----------------------------------------------------------------------------- legal smart deposit & access help (v4.1)
+
+_SAFE_KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,80}$")
+_BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@\w+\s*\{|\Z)", re.S)
+
+
+def _load_bib_index(root: Path) -> Dict[str, Dict[str, str]]:
+    bib = root / "refs/refs.bib"
+    if not bib.is_file():
+        return {}
+    text = bib.read_text(encoding="utf-8", errors="replace")
+    out: Dict[str, Dict[str, str]] = {}
+    for m in _BIB_ENTRY_RE.finditer(text):
+        key = m.group(2).strip()
+        fields = rosrefs.bib_fields(m.group(3))
+        fields["doi_norm"] = rosrefs.norm_doi(fields.get("doi", "")) if fields.get("doi") else ""
+        fields["first_author"] = rosrefs.first_author(fields.get("author", ""))
+        out[key] = fields
+    return out
+
+
+def _match_pdf_to_bib(text: str, bib_index: Dict[str, Dict[str, str]]) -> Tuple[str, str]:
+    """Match an extracted PDF text uniquely to a refs/refs.bib citekey by DOI or title+author."""
+    low = text.lower()
+    head_low = text[:8000].lower()
+    doi_hits = [k for k, f in bib_index.items() if f["doi_norm"] and f["doi_norm"] in low]
+    if len(doi_hits) == 1:
+        return doi_hits[0], "doi"
+    if len(doi_hits) > 1:
+        head_doi_hits = [k for k in doi_hits if bib_index[k]["doi_norm"] in head_low]
+        if len(head_doi_hits) == 1:
+            return head_doi_hits[0], "page1-doi"
+        raise ValueError(f"ambiguous PDF: matches multiple DOIs in refs.bib ({', '.join(sorted(doi_hits))}); pass --key")
+
+    head_toks = set(re.findall(r"[a-z0-9]{4,}", head_low))
+    scored: List[Tuple[float, str]] = []
+    for k, f in bib_index.items():
+        title_toks = [w for w in re.findall(r"[a-z0-9]{4,}", f.get("title", "").lower()) if w not in _STOPWORDS]
+        if len(title_toks) < 3:
+            continue
+        overlap = sum(1 for w in title_toks if w in head_toks) / len(title_toks)
+        author_ok = bool(f["first_author"] and f["first_author"].lower() in head_low)
+        if overlap >= 0.70 and author_ok:
+            scored.append((overlap, k))
+    scored.sort(reverse=True)
+    if len(scored) == 1:
+        return scored[0][1], "title-author"
+    if len(scored) > 1 and scored[0][0] - scored[1][0] >= 0.2:
+        return scored[0][1], "title-author"
+    if len(scored) > 1:
+        raise ValueError(f"ambiguous PDF title match ({', '.join(k for _, k in scored[:4])}); pass --key")
+    raise ValueError("could not match PDF uniquely to any refs/refs.bib entry; pass --key <citekey>")
+
+
+def deposit_pdf(
+    root: Path,
+    pdf_path: Path,
+    key: str = "",
+    *,
+    env: Optional[Mapping[str, str]] = None,
+) -> Dict[str, str]:
+    """Verify and legally deposit a researcher-obtained PDF into literature/pdfs/<key>.pdf [C135].
+
+    Refuses symlinks, non-PDF bytes, corrupted/truncated PDFs, paywall stubs, garbled fonts,
+    ambiguous auto-matches, and DOI/title mismatches before touching literature/pdfs/.
+    """
+    src = Path(pdf_path)
+    if src.is_symlink() or not src.is_file():
+        raise ValueError(f"not a regular PDF file: {src}")
+    if src.stat().st_size > MAX_PDF_BYTES:
+        raise ValueError(f"PDF exceeds {MAX_PDF_BYTES} byte limit: {src}")
+    raw = src.read_bytes()
+    if not raw.startswith(b"%PDF"):
+        raise ValueError(f"{src.name} is not a valid PDF (missing %PDF magic header)")
+
+    text = pdf_to_text(raw)
+    if not text or not text.strip():
+        raise ValueError(f"no text extracted from {src.name} (pdftotext missing or image-only scanned PDF)")
+
+    pf_status, pf_note = pdf_page_preflight(raw, text)
+    if pf_status == "FAIL":
+        raise ValueError(f"PDF preflight failed for {src.name}: {pf_note}")
+
+    bib_index = _load_bib_index(root)
+    if not bib_index:
+        raise ValueError("refs/refs.bib has no entries; add references with `rosctl add-ref` first")
+
+    matched_by = "explicit"
+    if key:
+        key = key.strip().lstrip("@")
+        if not _SAFE_KEY_RE.fullmatch(key) or ".." in key:
+            raise ValueError(f"invalid citekey {key!r}")
+        if key not in bib_index:
+            raise ValueError(f"citekey '{key}' is not in refs/refs.bib")
+    else:
+        key, matched_by = _match_pdf_to_bib(text, bib_index)
+
+    fields = bib_index[key]
+    q_status, q_note = check_extracted_quality(
+        text,
+        expected_title=fields.get("title", ""),
+        expected_author=fields.get("first_author", ""),
+        expected_doi=fields.get("doi_norm", ""),
+    )
+    if q_status in {"GARBLED", "PAYWALL_STUB", "MISMATCH"}:
+        raise ValueError(f"refused deposit for @{key} ({q_status}): {q_note}")
+
+    pdf_dir = (root / "literature/pdfs").resolve()
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    dest = (pdf_dir / f"{key}.pdf").resolve()
+    if dest.parent != pdf_dir:
+        raise ValueError(f"refused destination outside literature/pdfs: {dest}")
+    dest.write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+
+    lad = Ladder(
+        root, key, fields.get("doi_norm", ""),
+        fetch=lambda _u, _h: (0, ""), get_bytes=None, env=env,
+        expected_title=fields.get("title", ""), expected_author=fields.get("first_author", ""),
+    )
+    access = lad.local_pdf("deposit", f"; legal deposit sha256={digest[:12]} ({matched_by})")
+    if not access:
+        access = lad.write_partial() if lad.partial else "partial"
+    return {
+        "citekey": key,
+        "matched_by": matched_by,
+        "pdf": dest.relative_to(root.resolve()).as_posix(),
+        "text": (root / "literature/text" / f"{key}.txt").relative_to(root).as_posix(),
+        "access": access,
+        "preflight": pf_status,
+        "sha256": digest,
+    }
+
+
+def deposit_from_dir(
+    root: Path,
+    folder: Path,
+    *,
+    env: Optional[Mapping[str, str]] = None,
+    max_files: int = 200,
+) -> Dict[str, list]:
+    """Scan a folder (e.g. ~/Downloads) non-recursively and legally deposit matching missing PDFs."""
+    src_dir = Path(folder)
+    if not src_dir.is_dir():
+        raise ValueError(f"not a directory: {src_dir}")
+    bib_index = _load_bib_index(root)
+    if not bib_index:
+        raise ValueError("refs/refs.bib has no entries; add references with `rosctl add-ref` first")
+
+    deposited: List[Dict[str, str]] = []
+    skipped: List[Dict[str, str]] = []
+    rejected: List[Dict[str, str]] = []
+    pdfs = sorted(p for p in src_dir.iterdir() if p.suffix.lower() == ".pdf")[:max_files]
+    for pdf in pdfs:
+        if pdf.is_symlink() or not pdf.is_file():
+            skipped.append({"file": pdf.name, "reason": "symlink or non-regular file"})
+            continue
+        try:
+            raw = pdf.read_bytes()
+            if not raw.startswith(b"%PDF"):
+                rejected.append({"file": pdf.name, "reason": "missing %PDF magic header"})
+                continue
+            text = pdf_to_text(raw)
+            if not text.strip():
+                skipped.append({"file": pdf.name, "reason": "no extracted text"})
+                continue
+            key, _ = _match_pdf_to_bib(text, bib_index)
+        except ValueError as exc:
+            skipped.append({"file": pdf.name, "reason": str(exc)})
+            continue
+        if (root / "literature/pdfs" / f"{key}.pdf").is_file():
+            skipped.append({"file": pdf.name, "reason": f"literature/pdfs/{key}.pdf already exists"})
+            continue
+        try:
+            res = deposit_pdf(root, pdf, key=key, env=env)
+            deposited.append(res)
+        except ValueError as exc:
+            rejected.append({"file": pdf.name, "citekey": key, "reason": str(exc)})
+    return {"deposited": deposited, "skipped": skipped, "rejected": rejected}
+
+
+def access_help(
+    root: Path,
+    key: str,
+    *,
+    env: Optional[Mapping[str, str]] = None,
+    write_draft: bool = True,
+) -> Dict[str, str]:
+    """Build legal institutional/proxy/reprint access steps for a paywalled citekey (never shadow libraries)."""
+    key = key.strip().lstrip("@")
+    if not _SAFE_KEY_RE.fullmatch(key) or ".." in key:
+        raise ValueError(f"invalid citekey {key!r}")
+    bib_index = _load_bib_index(root)
+    if key not in bib_index:
+        raise ValueError(f"citekey '{key}' is not in refs/refs.bib")
+    f = bib_index[key]
+    doi = f.get("doi_norm", "")
+    title = f.get("title", "") or "(untitled)"
+    year = f.get("year", "") or "n.d."
+    author = f.get("author", "") or "Corresponding Author"
+    doi_url = f"https://doi.org/{doi}" if doi else str(f.get("url") or "")
+    proxy_prefix = rosconfig.get("institution_proxy_prefix", env)
+    proxy_url = ""
+    if proxy_prefix and doi_url:
+        if is_blocked(proxy_prefix):
+            raise ValueError("configured institution_proxy_prefix points to a blocked host")
+        sep = urllib.parse.quote(doi_url, safe="") if proxy_prefix.endswith("=") else doi_url
+        proxy_url = proxy_prefix + sep
+
+    draft_text = (
+        f"Subject: Request for author copy / reprint — {title} ({year})\n"
+        f"To: <look up corresponding author email on publisher page: {doi_url or 'N/A'}>\n\n"
+        f"Dear Dr. {f.get('first_author', 'Author').title() or 'Author'},\n\n"
+        f"I am conducting a scholarly research study and would like to read your paper:\n"
+        f"  Title: {title}\n"
+        f"  Authors: {author}\n"
+        f"  Year: {year}\n"
+        f"  DOI: {doi or 'N/A'}\n\n"
+        f"My institution does not currently have subscription access to the published PDF, and no open-access\n"
+        f"copy was found via OpenAlex, Europe PMC, HAL, or Unpaywall. If permitted by your publisher agreement,\n"
+        f"would you be willing to share an accepted manuscript or personal reprint copy for research review?\n\n"
+        f"Thank you for your time,\n"
+        f"<Your Name & Affiliation>\n"
+    )
+    draft_rel = ""
+    if write_draft:
+        out_dir = (root / "literature/reprint_requests").resolve()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out = (out_dir / f"{key}.txt").resolve()
+        if out.parent != out_dir:
+            raise ValueError("refused reprint draft outside literature/reprint_requests")
+        out.write_text(draft_text, encoding="utf-8")
+        draft_rel = out.relative_to(root.resolve()).as_posix()
+    return {
+        "citekey": key,
+        "doi": doi,
+        "doi_url": doi_url,
+        "institution_proxy_url": proxy_url,
+        "unpaywall_url": f"https://api.unpaywall.org/v2/{urllib.parse.quote(doi)}" if doi else "",
+        "research4life_url": "https://portal.research4life.org/",
+        "deposit_command": f"rosctl deposit <downloaded.pdf> --key {key}",
+        "reprint_draft": draft_rel,
+        "reprint_text": draft_text,
+    }
