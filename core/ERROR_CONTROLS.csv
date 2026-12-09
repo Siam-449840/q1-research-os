@@ -156,3 +156,7 @@ error_id,category,error,controls,enforcement,residual_risk
 155,Publication,"Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata)",C137;C127;H22,fail-closed gate + human gate,low
 156,Manuscript,"Reused, duplicated, or misnumbered figure captions copied across distinct figures in FIGURE_MANIFEST.csv or manuscript prose",C120;H14,fail-closed gate + human gate,low
 157,Agent behaviour,"Learned Hermes rule leaking across stage, project, or discipline scopes via substring matching or overriding the target journal writing_profile",C125;C130;H30,fail-closed gate + human gate,low
+158,Literature,"Unpromoted exploratory quick-mode notes or tampered quick manifests leaking into manuscript/ or submission/ without passing literature gates",C138;C06,fail-closed gate,low
+159,Literature,"Extracted reference PDF figure/page images tampered, untraced, or stale after the underlying reference PDF changed",C139;C135,fail-closed gate,low
+160,Literature,"Derived citation graph or Obsidian literature vault drifting out of sync with Git ledgers, edited directly as source of truth, or mislabeling retracted papers as verified",C140;C134,fail-closed gate,low
+161,Agent behaviour,"Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat peer reviews averaging away BLOCKER defects",C141;C68,fail-closed gate,low

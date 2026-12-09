@@ -1,4 +1,4 @@
-# 157-Error Control Matrix
+# 161-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 68, mandatory human gate: 18. Residual risk: high: 27, low: 53, medium: 77.
+Enforcement: fail-closed gate: 75, fail-closed gate + human gate: 68, mandatory human gate: 18. Residual risk: high: 27, low: 57, medium: 77.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -167,6 +167,10 @@ Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 68, mandatory 
 | 155 | Publication | Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata) | C137, C127, H22 | fail-closed gate + human gate | low |
 | 156 | Manuscript | Reused, duplicated, or misnumbered figure captions copied across distinct figures in FIGURE_MANIFEST.csv or manuscript prose | C120, H14 | fail-closed gate + human gate | low |
 | 157 | Agent behaviour | Learned Hermes rule leaking across stage, project, or discipline scopes via substring matching or overriding the target journal writing_profile | C125, C130, H30 | fail-closed gate + human gate | low |
+| 158 | Literature | Unpromoted exploratory quick-mode notes or tampered quick manifests leaking into manuscript/ or submission/ without passing literature gates | C138, C06 | fail-closed gate | low |
+| 159 | Literature | Extracted reference PDF figure/page images tampered, untraced, or stale after the underlying reference PDF changed | C139, C135 | fail-closed gate | low |
+| 160 | Literature | Derived citation graph or Obsidian literature vault drifting out of sync with Git ledgers, edited directly as source of truth, or mislabeling retracted papers as verified | C140, C134 | fail-closed gate | low |
+| 161 | Agent behaviour | Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat peer reviews averaging away BLOCKER defects | C141, C68 | fail-closed gate | low |
 
 ## Control registry
 
@@ -339,3 +343,7 @@ Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 68, mandatory 
 | C135 | auto | manuscript | `check_citations` | PDF read-integrity preflight & content-mismatch guard: 3-signal pure-stdlib PDF page-count preflight, OCR-needed warning, garbled/CID/paywall-stub rejection, and page-1 DOI/title/first-author content-mismatch blocking in `rosctl fetch-text` and `check_citations` |
 | C136 | auto | manuscript | `check_stats_math` | Exact-rational reported-statistics consistency (`rosctl check stats-math`): Fraction-based GRIM granularity test for integer-scale means, CI ordering & point-estimate containment checks, and df <= N - 1 / N - 2 plausibility verification |
 | C137 | auto | submission | `check_blind_review` | Double-blind submission residue audit (`rosctl check blind-review`): when double-blind review is declared, blocks author names, institutional emails, unblinded Acknowledgements/Funding/Contributions, zip-bomb-capped DOCX XML author/comment/tracked-change residue, and PDF /Author metadata |
+| C138 | auto | manuscript | `check_quick_leak` | Exploratory quick-mode isolation (`rosctl quick search|snowball|verify|promote`, `rosctl check quick-leak`): tags every ungated ad-hoc exploratory artifact with UNGATED_EXPLORATORY + SHA-256 manifest, blocks tampered promotions, and fails closed if unpromoted exploratory notes or markers leak into manuscript/ or submission/ |
+| C139 | auto | literature | `check_extracted_figures` | Poppler PDF figure & page extraction provenance (`rosctl extract-figures`, `rosctl check extracted-figures`): extracts embedded figures/rendered pages from verified local legal PDFs with pure-stdlib PNG IHDR parsing and SHA-256 manifest, blocking missing, untraced, tampered, or stale crops when the source PDF changes |
+| C140 | auto | literature | `check_graph_sync` | Offline citation graph & read-only derived Obsidian vault sync (`rosctl graph`, `rosctl export-obsidian`, `rosctl check graph-sync`): generates XSS-safe offline HTML5 Canvas citation graphs and derived Obsidian vaults with SHA-256 source-ledger digests, blocking stale views, direct edits to derived notes, or retracted papers labeled verified |
+| C141 | auto | review | `check_eval_integrity` | Multi-LLM behavioral integrity eval harness & 5-seat blinded review contract (`rosctl eval list|run|compare`, `rosctl check eval-integrity`): evaluates 10 adversarial scenarios deterministically or via saved/opt-in-live brain replays with SHA-256-sealed scorecards, blocking tampered scores, averaged-away blockers, or unverified live claims |

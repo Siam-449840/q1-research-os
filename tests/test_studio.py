@@ -38,7 +38,9 @@ SAMPLE = {"stage": "intake", "what": "numbers", "reason": "the requirement chang
           "rule_id": "HLR-1234abcd", "template_id": "elsarticle", "from_path": "", "template": "elsarticle",
           "compile": False, "check": False, "author_count": "multiple (2)", "language": "English",
           "english_variant": "UK", "discipline_style": "STEM (IEEE/Vancouver/Nature/Elsevier)",
-          "voice": "journal default", "journal": "Field Crops Research"}
+          "voice": "journal default", "journal": "Field Crops Research",
+          "path": "/tmp/paper.pdf", "key": "smith2020", "mode": "both", "pages": "1",
+          "brain": "deterministic", "responses_dir": ""}
 
 
 def sample(action):

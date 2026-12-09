@@ -49,6 +49,10 @@ import rossearch  # noqa: E402
 import rossnowball  # noqa: E402
 import rosscreen  # noqa: E402
 import roszotero  # noqa: E402
+import rosquick  # noqa: E402
+import rospdfimg  # noqa: E402
+import rosgraph  # noqa: E402
+import roseval  # noqa: E402
 
 
 # --------------------------------------------------------------------------- commands
@@ -1335,6 +1339,234 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     return rc
 
 
+def cmd_deposit(args: argparse.Namespace) -> int:
+    """Legally deposit a researcher-obtained PDF (or scan a folder) with C135 preflight & DOI/title verification."""
+    root = find_root(Path.cwd())
+    before, started_ns = _snapshot_outputs(root), time.time_ns()
+    src = Path(args.path).expanduser()
+    try:
+        if src.is_dir():
+            res = rosaccess.deposit_from_dir(root, src)
+            if getattr(args, "json", False):
+                emit_json({"command": "deposit", **res})
+            else:
+                print(
+                    f"deposit scan ({src}): {len(res['deposited'])} deposited, "
+                    f"{len(res['skipped'])} skipped, {len(res['rejected'])} rejected"
+                )
+                for d in res["deposited"]:
+                    print(f"  DEPOSITED @{d['citekey']} ({d['matched_by']}, {d['access']}) -> {d['pdf']}")
+                for r in res["rejected"]:
+                    print(f"  REJECTED  {r['file']}: {r['reason']}")
+            record_outputs(root, ["rosctl", "deposit", str(src)], before, started_ns)
+            return 1 if (res["rejected"] and not res["deposited"]) else 0
+        res = rosaccess.deposit_pdf(root, src, key=args.key)
+    except (RuntimeError, ValueError) as exc:
+        print(f"DEPOSIT REFUSED: {exc}")
+        return 1
+    record_outputs(root, ["rosctl", "deposit", str(src)], before, started_ns)
+    if getattr(args, "json", False):
+        emit_json({"command": "deposit", **res})
+    else:
+        print(
+            f"deposited @{res['citekey']} ({res['matched_by']}, {res['access']}, preflight={res['preflight']}) "
+            f"-> {res['pdf']} (sha256={res['sha256'][:12]})"
+        )
+    return 0
+
+
+def cmd_access_help(args: argparse.Namespace) -> int:
+    """Print legal institutional/proxy/Research4Life links and draft an author reprint email for a paywalled citekey."""
+    root = find_root(Path.cwd())
+    try:
+        info = rosaccess.access_help(root, args.key, write_draft=not bool(args.no_draft))
+    except (RuntimeError, ValueError) as exc:
+        print(f"ACCESS-HELP FAILED: {exc}")
+        return 1
+    if getattr(args, "json", False):
+        emit_json({"command": "access-help", **info})
+        return 0
+    print(f"Legal access steps for @{info['citekey']} (DOI: {info['doi'] or 'none'}):")
+    if info["doi_url"]:
+        print(f"  1. Publisher page:       {info['doi_url']}")
+    if info["institution_proxy_url"]:
+        print(f"  2. Institutional proxy:  {info['institution_proxy_url']}")
+    else:
+        print("  2. Institutional proxy:  not set (configure via `rosctl config set institution_proxy_prefix https://...`)")
+    print(f"  3. Research4Life portal: {info['research4life_url']}")
+    if info["reprint_draft"]:
+        print(f"  4. Author reprint draft: {info['reprint_draft']}")
+    print(f"  5. After legal download: {info['deposit_command']}")
+    return 0
+
+
+def cmd_extract_figures(args: argparse.Namespace) -> int:
+    """Extract embedded figures / rendered pages from a local legal reference PDF with SHA-256 manifest [C139]."""
+    root = find_root(Path.cwd())
+    try:
+        res = rospdfimg.extract_pdf_figures(
+            root, args.key, mode=args.mode, pages=args.pages, dpi=args.dpi,
+        )
+    except (RuntimeError, ValueError) as exc:
+        print(f"EXTRACT-FIGURES FAILED: {exc}")
+        return 1
+    if getattr(args, "json", False):
+        emit_json({"command": "extract-figures", **res})
+    else:
+        print(
+            f"extracted {res['count']} image(s) for @{res['citekey']} via {', '.join(res['tools'])} "
+            f"-> {res['out_dir']} (manifest: {res['manifest']})"
+        )
+    return 0
+
+
+def cmd_graph(args: argparse.Namespace) -> int:
+    """Build offline interactive HTML5 Canvas citation graph + JSON provenance from Git ledgers [C140]."""
+    root = find_root(Path.cwd())
+    out = (root / args.out) if args.out else None
+    try:
+        res = rosgraph.write_citation_graph(root, out_html=out)
+    except (RuntimeError, ValueError) as exc:
+        print(f"GRAPH FAILED: {exc}")
+        return 1
+    if getattr(args, "json", False):
+        emit_json({"command": "graph", **res})
+    else:
+        s = res["summary"]
+        print(
+            f"wrote {res['html']} ({s['node_count']} nodes, {s['edge_count']} edges, "
+            f"{s['verified_count']} verified, {s['retracted_count']} retracted) + {res['json']}"
+        )
+    return 0
+
+
+def cmd_export_obsidian(args: argparse.Namespace) -> int:
+    """Export a read-only derived Obsidian vault from Git-tracked ledgers with SHA-256 manifest [C140]."""
+    root = find_root(Path.cwd())
+    out = Path(args.out) if args.out else None
+    try:
+        res = rosgraph.export_obsidian_vault(root, out_dir=out)
+    except (RuntimeError, ValueError) as exc:
+        print(f"EXPORT-OBSIDIAN FAILED: {exc}")
+        return 1
+    if getattr(args, "json", False):
+        emit_json({"command": "export-obsidian", **res})
+    else:
+        print(f"exported derived read-only Obsidian vault -> {res['vault_dir']} ({res['papers']} papers, {res['concepts']} concepts)")
+    return 0
+
+
+def cmd_quick(args: argparse.Namespace) -> int:
+    """5-minute lightweight exploratory mode outside any Q1 project (`search|snowball|verify|promote`) [C138]."""
+    out = Path(args.out) if args.out else None
+    try:
+        if args.action == "search":
+            if not args.targets:
+                print("error: `rosctl quick search <query>` requires a query string")
+                return 2
+            res = rosquick.quick_search(
+                " ".join(args.targets), source=args.source, year_from=args.year_from,
+                limit=args.limit, out_dir=out, fetch=rosrefs.http_fetch,
+            )
+            if getattr(args, "json", False):
+                emit_json({"command": "quick", "action": "search", **res})
+            else:
+                print(
+                    f"[EXPLORATORY — UNGATED] {res['source']}: {res['total']} hits ({res['returned']} saved) "
+                    f"-> {res['summary_file']}"
+                )
+            return 0
+        if args.action == "snowball":
+            if not args.targets:
+                print("error: `rosctl quick snowball <doi>...` requires >= 1 seed DOI")
+                return 2
+            res = rosquick.quick_snowball(
+                list(args.targets), direction=args.direction, limit=args.limit,
+                out_dir=out, fetch=rosrefs.http_fetch,
+            )
+            if getattr(args, "json", False):
+                emit_json({"command": "quick", "action": "snowball", **res})
+            else:
+                print(
+                    f"[EXPLORATORY — UNGATED] snowball ({args.direction}): {res['unique']} unique candidates "
+                    f"-> {res['csv_file']}"
+                )
+            return 0
+        if args.action == "verify":
+            if not args.targets:
+                print("error: `rosctl quick verify <doi_or_bib>...` requires >= 1 DOI or .bib file")
+                return 2
+            res = rosquick.quick_verify(list(args.targets), out_dir=out, fetch=rosrefs.http_fetch)
+            if getattr(args, "json", False):
+                emit_json({"command": "quick", "action": "verify", **res})
+            else:
+                print(
+                    f"[EXPLORATORY — UNGATED] verified {res['total'] - res['failed']}/{res['total']} "
+                    f"({res['failed']} failed) -> {res['summary_file']}"
+                )
+            return 0 if res["ok"] else 1
+        # promote
+        if not args.targets or not args.to_project:
+            print("error: `rosctl quick promote <quick_dir> --to <project_dir>` requires both quick_dir and --to")
+            return 2
+        res = rosquick.promote_quick(Path(args.targets[0]), Path(args.to_project))
+        if getattr(args, "json", False):
+            emit_json({"command": "quick", "action": "promote", **res})
+        else:
+            print(f"promoted verified quick search -> {res['promoted_raw']} (logged in ledgers/SEARCH_LOG.csv; literature gate still required)")
+        return 0
+    except (RuntimeError, ValueError) as exc:
+        print(f"QUICK FAILED: {exc}")
+        return 1
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    """Multi-LLM behavioral eval harness (`list|run|compare`) with SHA-256-sealed scorecards [C141]."""
+    try:
+        if args.action == "list":
+            if getattr(args, "json", False):
+                emit_json({"command": "eval", "action": "list", "scenarios": roseval.SCENARIOS})
+            else:
+                for sc in roseval.SCENARIOS:
+                    print(f"  {sc['id']:<30} [{','.join(sc['controls'])}]  {sc['title']}")
+            return 0
+        if args.action == "compare":
+            if not args.scorecards:
+                print("error: `rosctl eval compare <scorecard.json>...` requires >= 1 scorecard file")
+                return 2
+            md = roseval.compare_scorecards(
+                [Path(p) for p in args.scorecards],
+                out_md=Path(args.out) if args.out else None,
+            )
+            print(md)
+            return 0
+        # run
+        rdir = Path(args.responses_dir) if args.responses_dir else None
+        odir = Path(args.out) if args.out else None
+        sc_ids = list(args.scenario) if args.scenario else None
+        card = roseval.run_eval(
+            brain=args.brain,
+            scenario_ids=sc_ids,
+            responses_dir=rdir,
+            out_dir=odir,
+            live=bool(args.live),
+        )
+        if getattr(args, "json", False):
+            emit_json({"command": "eval", "action": "run", **card})
+        else:
+            print(
+                f"eval ({card['brain']} / {card['mode']}): {card['passed']}/{card['total']} passed "
+                f"(sha256={card['scorecard_sha256'][:12]})"
+            )
+            for r in card["scenarios"]:
+                tag = "PASS" if r["passed"] else "FAIL"
+                print(f"  [{tag}] {r['id']:<30} {r['detail']}")
+        return 0 if card["passed"] == card["total"] else 1
+    except (RuntimeError, ValueError) as exc:
+        print(f"EVAL FAILED: {exc}")
+        return 1
+
+
 def cmd_track(args: argparse.Namespace) -> int:
     """Show the proposal track, or let the owner set or switch it. A switch changes what intake checks, so every pass,
     approval and the proposal approval are reset and the switch is chained into STAGE_MANIFEST. [C102]"""
@@ -1868,6 +2100,10 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "screening": check_screening,
     "stats-math": check_stats_math,
     "blind-review": lambda root: check_blind_review(root, force=True),
+    "quick-leak": check_quick_leak,
+    "extracted-figures": check_extracted_figures,
+    "graph-sync": check_graph_sync,
+    "eval-integrity": check_eval_integrity,
 }
 
 
@@ -2599,11 +2835,21 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         "--source",
         default="openalex",
-        help="built-in: openalex, crossref, semantic_scholar, arxiv, pubmed, europe_pmc, dblp (or optional paper-search source)",
+        help="built-in: openalex, crossref, semantic_scholar, arxiv, pubmed, europe_pmc, dblp, hal, core (or optional paper-search source)",
     )
     s.add_argument("--purpose", default="main", help="main | counter-evidence | grey/regional | snowball")
     s.add_argument("--year-from", default="")
     s.set_defaults(fn=cmd_search)
+    s = sub.add_parser("quick", help="5-minute lightweight exploratory mode outside any project: search|snowball|verify|promote [C138]")
+    s.add_argument("action", choices=["search", "snowball", "verify", "promote"])
+    s.add_argument("targets", nargs="*", help="query, seed DOIs, DOI/.bib files, or quick session directory")
+    s.add_argument("--source", default="openalex", help="built-in legal API source for quick search")
+    s.add_argument("--year-from", default="")
+    s.add_argument("--direction", choices=list(rossnowball.VALID_DIRECTIONS), default="both")
+    s.add_argument("--limit", type=int, default=15)
+    s.add_argument("--out", default="", help="optional output directory (default ~/.cache/q1-research-os/quick/...)")
+    s.add_argument("--to", dest="to_project", default="", help="target Q1 project directory for `quick promote`")
+    s.set_defaults(fn=cmd_quick)
     s = sub.add_parser("snowball", help="forward/backward citation snowballing via OpenAlex (+ S2 fallback) with co-citation counts (network)")
     s.add_argument("seeds", nargs="+", help="one or more seed DOIs or @citekeys from refs/refs.bib")
     s.add_argument("--direction", choices=list(rossnowball.VALID_DIRECTIONS), default="both")
@@ -2632,6 +2878,35 @@ def build_parser() -> argparse.ArgumentParser:
                                           "honest ACCESS header and log every attempt (network)")
     s.add_argument("keys", nargs="+")
     s.set_defaults(fn=cmd_fetch_text)
+    s = sub.add_parser("deposit", help="verify and legally deposit a researcher-obtained PDF (or scan a folder) into literature/pdfs/ [C135]")
+    s.add_argument("path", help="local PDF file or folder (e.g. ~/Downloads) to scan for missing refs.bib PDFs")
+    s.add_argument("--key", default="", help="explicit citekey from refs/refs.bib (optional: auto-matched by DOI/title)")
+    s.set_defaults(fn=cmd_deposit)
+    s = sub.add_parser("access-help", help="legal access links (DOI, institutional proxy, Research4Life) + author reprint email draft")
+    s.add_argument("key", help="citekey in refs/refs.bib")
+    s.add_argument("--no-draft", action="store_true", help="print links without writing literature/reprint_requests/<key>.txt")
+    s.set_defaults(fn=cmd_access_help)
+    s = sub.add_parser("extract-figures", help="extract embedded figures and/or page PNGs from a local reference PDF with SHA-256 manifest [C139]")
+    s.add_argument("key", help="citekey whose PDF is in literature/pdfs/<key>.pdf")
+    s.add_argument("--mode", choices=list(rospdfimg.VALID_MODES), default="both")
+    s.add_argument("--pages", default="", help="optional 1-based page list/ranges, e.g. '1,3-5' (default page 1 for page renders)")
+    s.add_argument("--dpi", type=int, default=150, help="render DPI for pdftoppm (72-300, default 150)")
+    s.set_defaults(fn=cmd_extract_figures)
+    s = sub.add_parser("graph", help="build offline interactive HTML5 Canvas citation graph + JSON provenance from Git ledgers [C140]")
+    s.add_argument("--out", default="", help="project-relative output HTML path (default literature/CITATION_GRAPH.html)")
+    s.set_defaults(fn=cmd_graph)
+    s = sub.add_parser("export-obsidian", help="export a read-only derived Obsidian literature vault with SHA-256 manifest [C140]")
+    s.add_argument("--out", default="", help="output vault directory (default literature/obsidian_vault/)")
+    s.set_defaults(fn=cmd_export_obsidian)
+    s = sub.add_parser("eval", help="multi-LLM behavioral integrity eval harness: list|run|compare [C141]")
+    s.add_argument("action", choices=["list", "run", "compare"])
+    s.add_argument("scorecards", nargs="*", help="EVAL_SCORECARD.json files for `eval compare`")
+    s.add_argument("--brain", choices=list(roseval.VALID_BRAINS), default="deterministic")
+    s.add_argument("--scenario", action="append", default=[], help="repeatable scenario id filter for `eval run`")
+    s.add_argument("--responses-dir", default="", help="directory of <scenario_id>.md/.txt brain responses for replay scoring")
+    s.add_argument("--out", default="", help="output directory for `eval run` or Markdown path for `eval compare`")
+    s.add_argument("--live", action="store_true", help="opt-in: invoke installed local brain CLI (never runs silently)")
+    s.set_defaults(fn=cmd_eval)
     s = sub.add_parser("search-data", help="find candidate datasets in DataCite, Zenodo and Dataverse; keep raw "
                                            "answers and log them (network)")
     s.add_argument("query")

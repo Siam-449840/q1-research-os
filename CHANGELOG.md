@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.1.0 (2026-12-09) — Competitor Parity & Zero-Friction Research Ergonomics
+
+Closes all five remaining honest gaps identified in `docs/competitors/BENCHMARK.md` while keeping a 100% pure-stdlib MIT core, zero AGPL dependencies, zero shadow-library/scraping code, and fail-closed provenance:
+
+- **5-Minute Lightweight Exploratory Mode (`bin/rosquick.py` -> `rosctl quick search|snowball|verify|promote`, `C138`/`E158`):** Ad-hoc legal scholarly search, citation snowballing, and dual-registry reference verification outside any project, stamped `EXPLORATORY_STATUS: UNGATED_EXPLORATORY` with SHA-256 manifests; tamper-checked promotion into a real project's `SEARCH_LOG.csv` + `check_quick_leak` blocking unpromoted exploratory artifacts in `manuscript/` or `submission/`.
+- **Legal PDF Friction Reducer (`bin/rosaccess.py`, `bin/rossearch.py`, `bin/rosconfig.py` -> `rosctl deposit`, `rosctl access-help`):** Adds built-in legal OA search/access providers (`hal` and `core`, plus `zenodo` PDF route — 9 built-in legal search APIs total), `institution_proxy_prefix` per-user config, smart legal PDF deposit with DOI/title auto-matching & `C135` preflight/mismatch blocking (single file or folder scan), and one-command institutional proxy link + author reprint email draft generator.
+- **Poppler PDF Figure & Page Extraction (`bin/rospdfimg.py` -> `rosctl extract-figures`, `C139`/`E159`):** Extracts embedded figures (`pdfimages -png`) and/or rendered page PNGs (`pdftoppm -png`) from local legal reference PDFs with pure-stdlib PNG IHDR dimension parsing and SHA-256 manifest verification (`check_extracted_figures`).
+- **Offline Interactive Citation Graph & Read-Only Derived Obsidian Vault (`bin/rosgraph.py` -> `rosctl graph`, `rosctl export-obsidian`, `C140`/`E160`):** Zero-CDN XSS-safe HTML5 Canvas force-directed citation graph (plus Research Studio `/api/graph` endpoint) and read-only derived Obsidian vault (`[[wikilinks]]`, YAML frontmatter, concept hubs, verbatim `CLAIM_SUPPORT.csv` quotes) anchored to Git ledgers via SHA-256 sync checks (`check_graph_sync`).
+- **Multi-LLM Behavioral Integrity Eval Harness & 5-Seat Blinded Review Contract (`bin/roseval.py`, `core/prompts/blinded_review_5seat.md` -> `rosctl eval list|run|compare`, `C141`/`E161`):** 10 adversarial scientific-integrity scenarios runnable offline (`deterministic` baseline, `replay` of saved Claude/Antigravity/Codex/OpenCode responses, or explicit opt-in `--live`) with SHA-256-sealed scorecards and cross-brain comparison tables.
+
 ## Unreleased: v4.0 re-audit hardening & competitor adoptions (2026-12-09)
 
 - **Competitor adoptions (`C133`–`C137`, `E151`–`E155`):** multi-source paper search (`openalex`, `arxiv`, `pubmed`,

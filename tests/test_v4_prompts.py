@@ -12,7 +12,7 @@ from test_rosctl import EXAMPLE, ProjectCase, rosctl  # noqa: E402
 import rosprompts  # noqa: E402
 
 
-REQUIRED_TEMPLATES = ("stage_task", "resume_checkpoint", "human_review_suggest", "review_panel")
+REQUIRED_TEMPLATES = ("stage_task", "resume_checkpoint", "human_review_suggest", "review_panel", "blinded_review_5seat")
 MIN_PROMPT_CHARS = 500
 MAX_PROMPT_CHARS = 8000
 
