@@ -27,6 +27,8 @@ BUILTIN_SOURCES = (
     "pubmed",
     "europe_pmc",
     "dblp",
+    "hal",
+    "core",
 )
 
 BLOCKED_SEARCH_SOURCES = {
@@ -334,6 +336,128 @@ def search_dblp(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) 
     return {"source": "dblp", "host": used_host, "total": total or len(papers), "papers": papers, "raw": data}
 
 
+def _as_str(val: object) -> str:
+    if isinstance(val, list):
+        return _clean_text(val[0] if val else "")
+    return _clean_text(val or "")
+
+
+def _as_int(val: object, default: int = 0) -> int:
+    try:
+        return int(val)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return default
+
+
+def _clamp_limit(limit: int, maximum: int = 100) -> int:
+    try:
+        n = int(limit)
+    except (TypeError, ValueError):
+        return 25
+    return max(1, min(n, maximum))
+
+
+def search_hal(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
+    """Search HAL (Hyper Articles en Ligne) legal open-access archive (no API key needed)."""
+    lim = _clamp_limit(limit, 100)
+    q = f"({query}) AND producedDateY_i:[{year_from.strip()} TO *]" if (year_from and year_from.strip().isdigit()) else query
+    params = {
+        "q": q,
+        "wt": "json",
+        "rows": str(lim),
+        "fl": "docid,title_s,doiId_s,authFullName_s,producedDateY_i,journalTitle_s,uri_s,fileMain_s",
+    }
+    url = "https://api.archives-ouvertes.fr/search/?" + urllib.parse.urlencode(params)
+    status, body = fetch(url, {"Accept": "application/json"})
+    if status != 200:
+        raise RuntimeError(f"HAL returned HTTP {status}; nothing logged")
+    data = _parse_json_safe(body, "HAL")
+    resp = data.get("response") or {}
+    docs = resp.get("docs") or []
+    if not isinstance(docs, list):
+        docs = []
+    total = _as_int(resp.get("numFound"), len(docs))
+    papers: List[Dict[str, object]] = []
+    for d in docs:
+        if not isinstance(d, dict):
+            continue
+        title = _as_str(d.get("title_s"))
+        doi_raw = _as_str(d.get("doiId_s"))
+        doi = rosrefs.norm_doi(doi_raw) if doi_raw else ""
+        auth_raw = d.get("authFullName_s") or []
+        if isinstance(auth_raw, str):
+            auth_raw = [auth_raw]
+        elif not isinstance(auth_raw, list):
+            auth_raw = []
+        authors = ", ".join(_clean_text(a) for a in auth_raw[:5] if a)
+        uri_s = _as_str(d.get("uri_s"))
+        file_s = _as_str(d.get("fileMain_s"))
+        papers.append({
+            "title": title,
+            "doi": doi,
+            "year": _as_str(d.get("producedDateY_i")),
+            "authors": authors,
+            "venue": _as_str(d.get("journalTitle_s")) or "HAL",
+            "url": uri_s or file_s,
+            "pdf_url": file_s,
+            "citations": 0,
+            "source": "hal",
+        })
+    return {"source": "hal", "total": total, "papers": papers, "raw": data}
+
+
+def search_core(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
+    """Search CORE legal open-access aggregator (requires configured core_api_key)."""
+    api_key = rosconfig.get("core_api_key")
+    if not api_key:
+        raise RuntimeError(
+            "CORE search requires a free API key; set it via `rosctl config set core_api_key <KEY>` "
+            "or CORE_API_KEY env var; nothing logged"
+        )
+    lim = _clamp_limit(limit, 50)
+    q = f"({query}) AND yearPublished>={year_from.strip()}" if (year_from and year_from.strip().isdigit()) else query
+    url = "https://api.core.ac.uk/v3/search/works?" + urllib.parse.urlencode({"q": q, "limit": str(lim)})
+    status, body = fetch(url, {"Accept": "application/json", "Authorization": f"Bearer {api_key}"})
+    if status != 200:
+        raise RuntimeError(f"CORE returned HTTP {status}; nothing logged")
+    data = _parse_json_safe(body, "CORE")
+    items = data.get("results") or []
+    if not isinstance(items, list):
+        items = []
+    total = _as_int(data.get("totalHits"), len(items))
+    papers: List[Dict[str, object]] = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        doi_raw = _as_str(it.get("doi"))
+        doi = rosrefs.norm_doi(doi_raw) if doi_raw else ""
+        auth_raw = it.get("authors") or []
+        if isinstance(auth_raw, str):
+            auth_raw = [auth_raw]
+        elif not isinstance(auth_raw, list):
+            auth_raw = []
+        authors = ", ".join(
+            _clean_text(a.get("name") if isinstance(a, dict) else a) for a in auth_raw[:5] if a
+        )
+        journals = it.get("journals") or []
+        venue = ""
+        if isinstance(journals, list) and journals and isinstance(journals[0], dict):
+            venue = _as_str(journals[0].get("title"))
+        dl_url = _as_str(it.get("downloadUrl"))
+        papers.append({
+            "title": _as_str(it.get("title")),
+            "doi": doi,
+            "year": _as_str(it.get("yearPublished")),
+            "authors": authors,
+            "venue": venue or _as_str(it.get("publisher")) or "CORE",
+            "url": dl_url or (f"https://doi.org/{doi}" if doi else ""),
+            "pdf_url": dl_url,
+            "citations": _as_int(it.get("citationCount"), 0),
+            "source": "core",
+        })
+    return {"source": "core", "total": total, "papers": papers, "raw": data}
+
+
 PROVIDERS: Dict[str, Callable[[str, Fetch, str, int], dict]] = {
     "crossref": search_crossref,
     "semantic_scholar": search_semantic_scholar,
@@ -341,4 +465,6 @@ PROVIDERS: Dict[str, Callable[[str, Fetch, str, int], dict]] = {
     "pubmed": search_pubmed,
     "europe_pmc": search_europe_pmc,
     "dblp": search_dblp,
+    "hal": search_hal,
+    "core": search_core,
 }

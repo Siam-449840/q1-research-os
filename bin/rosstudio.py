@@ -55,7 +55,8 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "captions", "figure-consistency", "stats-rigor", "cleaning-truth", "ledger-integrity",
                "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
                "context", "scope-creep", "analysis-hygiene", "output-hygiene",
-               "academic-language", "writing-profile"]
+               "academic-language", "writing-profile", "screening", "stats-math", "blind-review",
+               "quick-leak", "extracted-figures", "graph-sync", "eval-integrity"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -122,7 +123,7 @@ ACTIONS: List[dict] = [
      "help_bn": "একটি ওপেন ডেটাবেসে খোঁজে, মূল উত্তর রেখে দেয় আর সার্চটি লগ করে।",
      "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ"),
                 _f("source", "Source", "select", choices=["openalex", "crossref", "semantic_scholar", "arxiv",
-                                                          "pubmed", "europe_pmc", "dblp", "core"], label_bn="উৎস"),
+                                                          "pubmed", "europe_pmc", "dblp", "hal", "core"], label_bn="উৎস"),
                 _f("purpose", "Purpose", "select", choices=["main", "counter-evidence", "grey/regional", "snowball"],
                    label_bn="উদ্দেশ্য"),
                 _f("year_from", "From year (optional)", label_bn="কোন সাল থেকে (ঐচ্ছিক)")],
@@ -165,6 +166,56 @@ ACTIONS: List[dict] = [
      "help_bn": "প্রতিটি citekey-এর জন্য ওপেন-অ্যাক্সেস পথ চেষ্টা করে আর প্রতিটি চেষ্টা সৎভাবে লগ করে।",
      "fields": [_f("keys", "Citekeys (space-separated)", required=True, label_bn="Citekey (স্পেস দিয়ে আলাদা)")],
      "argv": lambda v: ["fetch-text", *shlex.split(v["keys"])]},
+    {"id": "deposit", "group": "literature", "kind": "job", "label": "Deposit legal PDF (or scan folder)",
+     "label_bn": "বৈধ PDF জমা দিন (বা ফোল্ডার স্ক্যান)",
+     "help": "Verifies a local PDF or Downloads folder against refs.bib (C135 preflight & DOI/title match) and deposits it.",
+     "help_bn": "স্থানীয় PDF বা ফোল্ডার refs.bib-এর সাথে যাচাই (C135 preflight ও DOI/শিরোনাম) করে জমা রাখে।",
+     "fields": [_f("path", "PDF file or folder", "file", True, label_bn="PDF ফাইল বা ফোল্ডার"),
+                _f("key", "Citekey (optional; auto-matched if empty)", label_bn="Citekey (খালি রাখলে অটো-ম্যাচ)")],
+     "argv": lambda v: ["deposit", v["path"], *_opt("--key", v.get("key", ""))]},
+    {"id": "access-help", "group": "literature", "kind": "job", "label": "Legal access & reprint draft",
+     "label_bn": "বৈধ অ্যাক্সেস ও রিপ্রিন্ট ড্রাফট",
+     "help": "Generates official DOI link, institutional proxy link, Research4Life info, and an author reprint request draft.",
+     "help_bn": "অফিশিয়াল DOI লিংক, প্রাতিষ্ঠানিক proxy লিংক, Research4Life তথ্য ও লেখকের কাছে রিপ্রিন্ট ইমেইল ড্রাফট বানায়।",
+     "fields": [_f("key", "Citekey", required=True, label_bn="Citekey")],
+     "argv": lambda v: ["access-help", v["key"]]},
+    {"id": "extract-figures", "group": "literature", "kind": "job", "label": "Extract figures from reference PDF",
+     "label_bn": "রেফারেন্স PDF থেকে ছবি বের করুন",
+     "help": "Extracts embedded figures or rendered page PNGs from literature/pdfs/<key>.pdf with SHA-256 manifest (C139).",
+     "help_bn": "SHA-256 ম্যানিফেস্টসহ literature/pdfs/<key>.pdf থেকে embedded ছবি বা পেজ PNG বের করে (C139)।",
+     "fields": [_f("key", "Citekey", required=True, label_bn="Citekey"),
+                _f("mode", "Mode", "select", choices=["both", "embedded", "pages"], label_bn="মোড"),
+                _f("pages", "Pages (optional, e.g. 1,3-5)", label_bn="পেজ (ঐচ্ছিক, যেমন 1,3-5)")],
+     "argv": lambda v: ["extract-figures", v["key"], *_opt("--mode", v.get("mode", "")),
+                        *_opt("--pages", v.get("pages", ""))]},
+    {"id": "graph", "group": "literature", "kind": "job", "label": "Build interactive citation graph",
+     "label_bn": "ইন্টারেক্টিভ সাইটেশন গ্রাফ তৈরি",
+     "help": "Builds offline zero-CDN HTML5 Canvas citation graph + JSON provenance from Git ledgers (C140).",
+     "help_bn": "Git লেজার থেকে অফলাইন HTML5 Canvas ইন্টারেক্টিভ সাইটেশন গ্রাফ ও JSON প্রমাণ বানায় (C140)।",
+     "fields": [], "argv": lambda v: ["graph"]},
+    {"id": "export-obsidian", "group": "literature", "kind": "job", "label": "Export read-only Obsidian vault",
+     "label_bn": "Obsidian ভল্ট এক্সপোর্ট (Read-only)",
+     "help": "Generates a derived read-only Obsidian vault with YAML frontmatter, wikilinks, and SHA-256 manifest (C140).",
+     "help_bn": "YAML frontmatter, wikilinks ও SHA-256 ম্যানিফেস্টসহ derived read-only Obsidian ভল্ট বানায় (C140)।",
+     "fields": [], "argv": lambda v: ["export-obsidian"]},
+    {"id": "quick-search", "group": "literature", "kind": "job", "network": True, "label": "Quick Explore search (5-min ungated)",
+     "label_bn": "কুইক এক্সপ্লোর সার্চ (৫ মিনিটের)",
+     "help": "Fast exploratory search outside stage gates (marked UNGATED_EXPLORATORY until promoted; C138).",
+     "help_bn": "স্টেজ গেটের বাইরে দ্রুত অনুসন্ধান সার্চ (প্রমোট না করা পর্যন্ত UNGATED_EXPLORATORY চিহ্নিত; C138)।",
+     "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ"),
+                _f("source", "Source", "select", choices=["openalex", "crossref", "semantic_scholar", "arxiv",
+                                                          "pubmed", "europe_pmc", "dblp", "hal", "core"], label_bn="উৎস")],
+     "argv": lambda v: ["quick", "search", v["query"], *_opt("--source", v.get("source", ""))]},
+    {"id": "eval-run", "group": "everyday", "kind": "job", "label": "Run behavioral integrity eval",
+     "label_bn": "বিহেভিয়ারাল ইন্টেগ্রিটি ইভ্যাল চালান",
+     "help": "Runs the 10-scenario behavioral integrity benchmark (deterministic baseline or saved brain replay; C141).",
+     "help_bn": "১০টি সিনারিওর বিহেভিয়ারাল ইন্টেগ্রিটি বেঞ্চমার্ক চালায় (deterministic বা saved brain replay; C141)।",
+     "fields": [_f("brain", "Brain", "select", choices=["deterministic", "claude", "antigravity", "codex", "opencode"],
+                   label_bn="Brain"),
+                _f("responses_dir", "Saved responses folder (required for non-deterministic replay)", "folder",
+                   label_bn="সেভড রেসপন্স ফোল্ডার (replay-এর জন্য)")],
+     "argv": lambda v: ["eval", "run", "--brain", v.get("brain") or "deterministic",
+                        *_opt("--responses-dir", v.get("responses_dir", ""))]},
     {"id": "verify-refs", "group": "literature", "kind": "job", "network": True, "label": "Verify all references",
      "label_bn": "সব reference যাচাই", "help": "Resolves every DOI and URL in refs.bib against registries.",
      "help_bn": "refs.bib-এর প্রতিটি DOI আর URL registry-তে মিলিয়ে দেখে।", "fields": [],
@@ -1581,6 +1632,10 @@ class Studio:
             "sign_off_phrase": rh.SIGN_OFF_PHRASE,
         }
 
+    def citation_graph(self, q, b):
+        root = self.need_root()
+        return 200, self.ros.rosgraph.build_citation_graph(root)
+
     def routes(self) -> Dict[Tuple[str, str], Callable]:
         # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
         return {
@@ -1606,6 +1661,7 @@ class Studio:
             ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
             ("POST", "/api/hermes/propose"): self.hermes_propose,
             ("GET", "/api/human-review"): self.human_review_state,
+            ("GET", "/api/graph"): self.citation_graph,
         }
 
     def status_compat(self, q, b):

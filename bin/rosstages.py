@@ -34,6 +34,10 @@ import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verba
 import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
 import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
 import rosscreen  # noqa: E402  (v4.1 structured literature screening & PRISMA 2020 gate)
+import rosquick  # noqa: E402  (v4.1 5-min exploratory mode & quick-leak guard)
+import rospdfimg  # noqa: E402  (v4.1 Poppler PDF figure extraction & manifest check)
+import rosgraph  # noqa: E402  (v4.1 offline citation graph & derived Obsidian export)
+import roseval  # noqa: E402  (v4.1 multi-LLM behavioral eval harness)
 from rosloop import check_proposal_lock, proposal_findings, track_problems  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshermes import check_hermes_rules  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roshuman import check_human_review_lock  # noqa: E402,F401  (named in core/CONTROLS.csv)
@@ -41,6 +45,10 @@ from roslatex import check_blind_review, check_latex_submission  # noqa: E402,F4
 from roscontext import check_context_summary  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from roslang import check_academic_language, check_writing_profile  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosscreen import check_screening  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosquick import check_quick_leak  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rospdfimg import check_extracted_figures  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from rosgraph import check_graph_sync  # noqa: E402,F401  (named in core/CONTROLS.csv)
+from roseval import check_eval_integrity  # noqa: E402,F401  (named in core/CONTROLS.csv)
 from rosscope import (  # noqa: E402,F401  (named in core/CONTROLS.csv)
     check_analysis_hygiene,
     check_output_hygiene,
@@ -185,6 +193,9 @@ def stage_literature(root: Path, state: dict) -> Report:
             rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
     _check_search_log(root, log, rep)
     rep.extend(check_screening(root))
+    rep.extend(check_quick_leak(root))
+    rep.extend(check_extracted_figures(root))
+    rep.extend(check_graph_sync(root))
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
     rep.extend(check_pre_review(root, "literature"))
@@ -775,6 +786,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_stats_rigor(root, strict_ci=True))
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_output_hygiene(root))
+    rep.extend(check_quick_leak(root))
     rep.extend(check_scope_creep(root, "manuscript"))
     rep.extend(check_hermes_rules(root, stage="manuscript"))
     return rep
@@ -871,6 +883,7 @@ def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
     rep.extend(check_gap_hunt(root, "review"))
+    rep.extend(check_eval_integrity(root))
     return rep
 
 
@@ -1037,6 +1050,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
+    rep.extend(check_quick_leak(root))
     rep.extend(check_hermes_rules(root, stage="human_review"))
     return rep
 
@@ -1070,6 +1084,7 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
     rep.extend(check_output_hygiene(root))
+    rep.extend(check_quick_leak(root))
     rep.extend(check_scope_creep(root, "submission"))
     rep.extend(check_hermes_rules(root, stage="submission"))
     for rel in SUBMISSION_TEXTS:

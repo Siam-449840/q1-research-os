@@ -18,6 +18,7 @@ KEYS: Dict[str, tuple] = {
     "zotero_data_dir": ("ROS_ZOTERO_DATA_DIR", False, "local Zotero data folder (holds zotero.sqlite and storage/)"),
     "dataverse_url": ("ROS_DATAVERSE_URL", False, "Dataverse installation `rosctl search-data` queries "
                                                   "(default https://dataverse.harvard.edu)"),
+    "institution_proxy_prefix": ("ROS_INSTITUTION_PROXY", False, "optional institutional EZproxy/OpenAthens https:// prefix for legal paywalled access"),
     "elsevier_api_key": ("ELSEVIER_API_KEY", True, "Elsevier TDM API key (reserved: route planned for v3.1)"),
     "elsevier_insttoken": ("ELSEVIER_INSTTOKEN", True, "Elsevier institutional token (reserved: v3.1)"),
     "springer_tdm_key": ("SPRINGER_TDM_KEY", True, "Springer Nature TDM key (reserved: v3.1)"),
@@ -59,6 +60,19 @@ def validate(key: str, value: str) -> str:
             raise ValueError(f"{value} has no zotero.sqlite (Zotero: Settings > Advanced > Files and Folders > Data Directory)")
     if key == "dataverse_url" and not value.startswith("https://"):
         raise ValueError("dataverse_url must be an https:// address, e.g. https://dataverse.harvard.edu")
+    if key == "institution_proxy_prefix":
+        if not value.startswith("https://") or any(ch.isspace() for ch in value):
+            raise ValueError("institution_proxy_prefix must be an https:// URL prefix without spaces, e.g. https://ezproxy.uni.edu/login?url=")
+        import urllib.parse
+        import rosaccess
+        parts = urllib.parse.urlsplit(value)
+        if not parts.hostname or parts.username or parts.password:
+            raise ValueError("institution_proxy_prefix must have a valid hostname and no embedded credentials")
+        if rosaccess.is_blocked(value):
+            raise ValueError("institution_proxy_prefix cannot point to a blocked shadow-library host")
+        for _, qv in urllib.parse.parse_qsl(parts.query, keep_blank_values=True):
+            if rosaccess.is_blocked(qv):
+                raise ValueError("institution_proxy_prefix query cannot reference a blocked shadow-library host")
     if not value:
         raise ValueError("empty value; use `rosctl config unset` to remove a key")
     return value
