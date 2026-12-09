@@ -167,14 +167,19 @@ class MathFinding(NamedTuple):
 
 _NUM_S = r"[-−]?\d+(?:\.\d+)?"
 _CI_EST_RE = re.compile(
-    rf"(?P<est>{_NUM_S})(?P<pct>%?)\s*(?:,\s*|\(\s*)?(?:9[059]%\s*)?CI\s*(?:=|:)?\s*"
+    rf"(?P<est>{_NUM_S})(?P<pct>%?)\s*(?:,\s*|\(\s*|;\s*)(?:9[059]%\s*)?CI\s*(?:=|:)?\s*"
     rf"(?:\[\s*(?P<lo1>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi1>{_NUM_S})%?\s*\]"
     rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\))",
     re.I,
 )
+_CI_NON_EST_PREFIX_RE = re.compile(r"(?:\bp\s*[=<>≤≥]|\b[Nn]\s*=|\b(?:Table|Fig(?:ure)?\.?|Section|Model|Study|Year|In)\s*)\s*$", re.I)
+_YEAR_4_RE = re.compile(r"^(?:19|20)\d{2}$")
 _GRIM_CTX_RE = re.compile(r"\b(?:likert|integer|count|score|points?|scale|rating|items?)\b", re.I)
+_GRIM_ITEMS_RE = re.compile(r"\b(?P<items>\d+)[- ]item\b", re.I)
+_GRIM_MULTI_NO_COUNT_RE = re.compile(r"\b(?:multi[- ]item|composite|subscale|averaged\s+across\s+items)\b", re.I)
 _GRIM_MEAN_RE = re.compile(r"\b(?:M|mean)\s*=\s*(?P<mean>\d+\.\d+)\b")
 _N_RE = re.compile(r"\b[Nn]\s*=\s*(?P<n>\d+)\b")
+_PER_GROUP_RE = re.compile(r"\b(?:per\s+(?:group|arm|condition|cell|stratum)|each\s+(?:group|arm|condition|cell))\b", re.I)
 _DF_TR_RE = re.compile(r"\b(?P<test>[tr])\s*\(\s*(?P<df>\d+(?:\.\d+)?)\s*\)\s*=", re.I)
 
 
@@ -217,6 +222,9 @@ def check_math_consistency(text: str) -> List[MathFinding]:
         # 1. CI containment and ordering
         for m in _CI_EST_RE.finditer(line):
             est_s = m.group("est").replace("−", "-")
+            prefix = line[max(0, m.start() - 24):m.start()]
+            if _CI_NON_EST_PREFIX_RE.search(prefix) or (_YEAR_4_RE.match(est_s) and not m.group("pct")):
+                continue
             lo_s = (m.group("lo1") or m.group("lo2") or "").replace("−", "-")
             hi_s = (m.group("hi1") or m.group("hi2") or "").replace("−", "-")
             try:
@@ -240,21 +248,25 @@ def check_math_consistency(text: str) -> List[MathFinding]:
         if len(n_matches) == 1:
             n_val = n_matches[0]
             if _GRIM_CTX_RE.search(line):
-                for mm in _GRIM_MEAN_RE.finditer(line):
-                    ms = mm.group("mean")
-                    if grim_possible(ms, n_val) is False:
+                im = _GRIM_ITEMS_RE.search(line)
+                items_n = int(im.group("items")) if im else 1
+                if im or not _GRIM_MULTI_NO_COUNT_RE.search(line):
+                    for mm in _GRIM_MEAN_RE.finditer(line):
+                        ms = mm.group("mean")
+                        if grim_possible(ms, n_val, items=items_n) is False:
+                            findings.append(MathFinding(
+                                ln, "grim",
+                                f"GRIM impossibility: integer-scale mean M = {ms} cannot arise from N = {n_val} [C136, E154]",
+                            ))
+            # 3. df vs N plausibility for t(df) and r(df) (skip per-arm/per-group N)
+            if not _PER_GROUP_RE.search(line):
+                for dm in _DF_TR_RE.finditer(line):
+                    tname = dm.group("test").lower()
+                    df_val = float(dm.group("df"))
+                    max_df = n_val - 2 if tname == "r" else n_val - 1
+                    if n_val >= 3 and df_val > max_df + 1e-9:
                         findings.append(MathFinding(
-                            ln, "grim",
-                            f"GRIM impossibility: integer-scale mean M = {ms} cannot arise from N = {n_val} [C136, E154]",
+                            ln, "df_n_mismatch",
+                            f"{tname}({dm.group('df')}) exceeds maximum plausible df ({max_df}) for reported N = {n_val} [C136, E154]",
                         ))
-            # 3. df vs N plausibility for t(df) and r(df)
-            for dm in _DF_TR_RE.finditer(line):
-                tname = dm.group("test").lower()
-                df_val = float(dm.group("df"))
-                max_df = n_val - 2 if tname == "r" else n_val - 1
-                if n_val >= 3 and df_val > max_df + 1e-9:
-                    findings.append(MathFinding(
-                        ln, "df_n_mismatch",
-                        f"{tname}({dm.group('df')}) exceeds maximum plausible df ({max_df}) for reported N = {n_val} [C136, E154]",
-                    ))
     return findings

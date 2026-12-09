@@ -94,7 +94,7 @@ LATEX_CITE_RE = re.compile(r"\\(?:cite|citep|citet|parencite|textcite|autocite)\
 NUMERIC_CITE_RE = re.compile(r"(?<![\w\]])\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\](?!\()")
 UNCHECKED_SOURCES = (".tex", ".docx", ".doc", ".rtf", ".odt")
 CITE_RE = re.compile(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)")
-_DOI_RAW_RE = re.compile(r"\b10\.\d{4,9}/[^\s,;\"'`]+")
+_DOI_RAW_RE = re.compile(r"\b10\.\d{4,9}/[^\s,;\"'`\]]+")
 
 
 def extract_dois(text: str) -> List[str]:

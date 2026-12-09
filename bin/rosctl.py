@@ -361,8 +361,13 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
     shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
     dom = str(new.get("domain") or "").strip()
-    dom_src = FRAMEWORK_ROOT / "domains" / dom if dom and dom != "_template" else None
-    if dom_src and dom_src.is_dir() and (root / ".ros/domain").is_dir():
+    domains_root = (FRAMEWORK_ROOT / "domains").resolve()
+    dom_src = None
+    if dom and dom != "_template" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", dom):
+        cand_dom = (domains_root / dom).resolve()
+        if domains_root in cand_dom.parents and cand_dom.is_dir():
+            dom_src = cand_dom
+    if dom_src and (root / ".ros/domain").is_dir():
         shutil.copytree(dom_src, root / ".ros/domain", dirs_exist_ok=True)
         print(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
     save_state(root, new)

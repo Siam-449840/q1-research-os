@@ -248,14 +248,15 @@ def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], r
                       f"'ACCESS: partial' (truncated input must be declared) [E7,E98]")
         elif m.group(1).lower() != "full-text":
             rep.warn(f"'{key}' cited from {m.group(1).lower()} text only - reviewers must check claims stay within it [E7]")
-        pf_fail = PREFLIGHT_FAIL_RE.search(text)
+        header_block = text.split("\n\n", 1)[0]
+        pf_fail = PREFLIGHT_FAIL_RE.search(header_block)
         if pf_fail:
             rep.block(f"literature/text/{key}.txt failed PDF page-count preflight ({pf_fail.group(1).strip()}): "
                       f"replace with an intact legal PDF and re-run `rosctl fetch-text {key}` [C135, E153]")
-        pf_ocr = PREFLIGHT_OCR_RE.search(text)
+        pf_ocr = PREFLIGHT_OCR_RE.search(header_block)
         if pf_ocr:
             rep.warn(f"literature/text/{key}.txt appears to be a scanned/OCR-needed PDF ({pf_ocr.group(1).strip()}) [C135]")
-        cm_bad = CONTENT_BAD_RE.search(text)
+        cm_bad = CONTENT_BAD_RE.search(header_block)
         if cm_bad:
             rep.block(f"literature/text/{key}.txt flagged {cm_bad.group(1)} ({cm_bad.group(2).strip()}): "
                       f"downloaded PDF does not cleanly match the cited paper [C135, E153]")

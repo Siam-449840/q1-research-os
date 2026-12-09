@@ -252,6 +252,11 @@ def snowball_seeds(
     all_raw: Dict[str, object] = {"direction": direction, "seeds": resolved_seeds, "results": {}}
     new_hits = 0
     total_fetched = 0
+    max_sb = 0
+    for r in merged.values():
+        m_sb = re.fullmatch(r"SB(\d+)", str(r.get("candidate_id") or "").strip())
+        if m_sb:
+            max_sb = max(max_sb, int(m_sb.group(1)))
     any_ok = False
     for idx, sdoi in enumerate(resolved_seeds):
         if idx > 0 and pause_s > 0:
@@ -277,8 +282,9 @@ def snowball_seeds(
                     cur["venue"] = rec["venue"]
             else:
                 new_hits += 1
+                max_sb += 1
                 merged[dk] = {
-                    "candidate_id": f"SB{len(merged) + 1:04d}",
+                    "candidate_id": f"SB{max_sb:04d}",
                     "title": rec["title"],
                     "doi": rec["doi"],
                     "year": rec["year"],

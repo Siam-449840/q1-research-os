@@ -955,18 +955,19 @@ _INDEPENDENT_REVIEW_PURPOSE_RE = re.compile(
 )
 
 
-def _authoring_ai_rows(root: Path, cutoff_date: str = "") -> List[Dict[str, str]]:
-    """AI_USAGE_LOG rows representing non-review authoring work up to `cutoff_date` (YYYY-MM-DD, inclusive)."""
+_AUTHORING_PURPOSE_RE = re.compile(
+    r"\b(?:draft\w*|writ\w*|implement\w*|cod\w*|script\w*|analy\w*|fix\w*|polish\w*|rework\w*|build\w*|upgrad\w*|edit\w*)\b",
+    re.I,
+)
+
+
+def _authoring_ai_rows(root: Path) -> List[Dict[str, str]]:
+    """AI_USAGE_LOG rows representing non-review authoring work (never trusts editable file dates)."""
     out: List[Dict[str, str]] = []
     for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv"):
         purpose = r.get("purpose", "") or ""
         # Logging an independent reviewer per E75 must never retroactively disqualify that same independent review [C68]
-        if _INDEPENDENT_REVIEW_PURPOSE_RE.search(purpose) and not re.search(
-            r"\b(?:draft|writ|implement|code|script|analysis|fix|polish|rework|build|upgrade)\b", purpose, re.I
-        ):
-            continue
-        ts = (r.get("timestamp_utc") or "").strip()[:10]
-        if cutoff_date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", ts) and ts > cutoff_date:
+        if _INDEPENDENT_REVIEW_PURPOSE_RE.search(purpose) and not _AUTHORING_PURPOSE_RE.search(purpose):
             continue
         out.append(r)
     return out
@@ -983,10 +984,8 @@ def check_pre_review(root: Path, stage: str) -> Report:
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
     who = _REVIEWER_LINE_RE.search(text)
-    dm = _PRE_REVIEW_DATE_RE.search(text)
-    cutoff = dm.group(1) if dm else ""
     all_ai = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-    used = _model_keys(_authoring_ai_rows(root, cutoff_date=cutoff))
+    used = _model_keys(_authoring_ai_rows(root))
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
     elif _norm_model(who.group(1)) in used:
@@ -1346,7 +1345,7 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
             stat_sig = _stat_key(path.stat())
             hit = _MANIFEST_CACHE.get(cache_key)
             if hit is not None and hit[0] == stat_sig:
-                return hit[1], list(hit[2])
+                return [dict(e) for e in hit[1]], list(hit[2])
         except OSError:
             stat_sig = ""
     entries, problems, prev = [], [], ""

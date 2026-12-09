@@ -51,8 +51,8 @@ PANEL_REF_RE = re.compile(r"\b(?:Fig(?:ure)?\.?\s*\d+)\s*\(?([a-h])\)?(?![A-Za-z
 CAP_UNIT_RE = re.compile(
     r"\b(?:t/ha|kg/ha|Mg/ha|g/m2|mm|cm|m/s|km|ha|percent(?:age)?|°C|K|dS/m|pH|ms|s|Hz|MB|GB|USD|"
     r"RMSE|MAE|MSE|R2|R²|AUC|F1|precision|recall|NSE|ratio|index|score|proportion|count|counts|rates?|density|"
-    r"probability|log-?odds|log\s+scale|relative\s+difference|unitless|dimensionless|years?|days?|months?|hours?|fold|pixels?|d)\b"
-    r"|(?:\d\s*%|\(\s*%\s*\)|\bin\s+%|\$|\([^()\n]{1,20}(?:/|%|mm|ha|kg|°|ms|s|Hz|pt|t|\bd\b)\))",
+    r"probability|log-?odds|log\s+scale|relative\s+difference|unitless|dimensionless|years?|days?|months?|hours?|fold|pixels?)\b"
+    r"|(?:\d\s*%|/d\b|\d\s*d\b|\(\s*%\s*\)|\bin\s+%|\$|\([^()\n]{1,20}(?:/|%|mm|ha|kg|°|ms|s|Hz|pt|t)\))",
     re.I,
 )
 CAP_COUNT_RE = re.compile(
@@ -592,20 +592,20 @@ def _load_stats_cache(path: Optional[Path]) -> Dict[str, dict]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and data.get("schema") == 1 and isinstance(data.get("entries"), dict):
+        if isinstance(data, dict) and data.get("schema") == 2 and isinstance(data.get("entries"), dict):
             return data["entries"]
     except (OSError, ValueError):
         pass
     return {}
 
 
-def _save_stats_cache(path: Optional[Path], entries: Dict[str, dict]) -> None:
-    if path is None:
+def _save_stats_cache(root: Path, path: Optional[Path], entries: Dict[str, dict]) -> None:
+    if path is None or not (root / ".ros").is_dir():
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"schema": 1, "entries": entries}), encoding="utf-8")
+        tmp.write_text(json.dumps({"schema": 2, "entries": entries}), encoding="utf-8")
         os.replace(tmp, path)
     except OSError:
         pass
@@ -652,7 +652,7 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
         seen_rels.add(rel)
         try:
             st = jf.stat()
-            sig = [st.st_mtime_ns, st.st_size]
+            sig = f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}"
         except OSError:
             sig = None
         cached = cache.get(rel) if sig is not None else None
@@ -711,7 +711,7 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
         cache.pop(k, None)
         cache_dirty = True
     if cache_dirty and cache_path is not None:
-        _save_stats_cache(cache_path, cache)
+        _save_stats_cache(root, cache_path, cache)
 
     # 3) Holm multiplicity bound vs protocol hypothesis count m (or explicit m>=2 in manuscript)
     prot_hyps = sorted(set(re.findall(r"\bH\d+\b", read_text(root / "protocol/PROTOCOL.md"))))

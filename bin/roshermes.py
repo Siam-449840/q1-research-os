@@ -381,11 +381,17 @@ def cluster_lessons(min_repeats: int = 2, env: Optional[Mapping[str, str]] = Non
     return clusters
 
 
-def propose_rules(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None) -> List[Dict[str, object]]:
+def propose_rules(
+    min_repeats: int = 2,
+    env: Optional[Mapping[str, str]] = None,
+    signatures: Optional[set] = None,
+) -> List[Dict[str, object]]:
     """Generate or refresh versioned rule proposals from repeated lessons (`>= min_repeats`)."""
     proposals = load_proposals(env)
     now = rosapps.now_utc()
     for cl in cluster_lessons(min_repeats=min_repeats, env=env):
+        if signatures is not None and cl["signature"] not in signatures:
+            continue
         rid = f"HLR-{cl['signature'][:8]}"
         existing = proposals.get(rid)
         if existing:
@@ -593,10 +599,8 @@ def infer_edit_lessons(before: str, after: str, file_rel: str) -> List[Dict[str,
         "![" in ln for ln in removed_lines + added_lines
     )
     if is_caption_edit:
-        rem_figs = {m.group(1) for m in _CAP_FIG_NUM_RE.finditer(removed_blob)}
-        add_figs = {m.group(1) for m in _CAP_FIG_NUM_RE.finditer(added_blob)}
         pat = ""
-        # If a mismatched caption placeholder/stale phrase token (e.g. 'Runs as-is', 'draft caption', 'TBD') was removed
+        # Only emit a regex anti-pattern for explicit placeholder/stale tokens (never block legitimate 'Fig. 1')
         rem_low = removed_blob.lower()
         add_low = added_blob.lower()
         for bad_tok, bad_rx in (
@@ -609,10 +613,6 @@ def infer_edit_lessons(before: str, after: str, file_rel: str) -> List[Dict[str,
             if bad_tok in rem_low and bad_tok not in add_low:
                 pat = bad_rx
                 break
-        if not pat and rem_figs and add_figs and rem_figs != add_figs:
-            old_n = sorted(rem_figs - add_figs)
-            if old_n:
-                pat = rf"\bFig(?:ure)?\.?\s*{re.escape(old_n[0])}\b"
         out.append({
             "category": "caption",
             "stage": "figures,manuscript",
@@ -749,11 +749,16 @@ def _conflicts_with_project_guide(rule: Mapping[str, object], root: Optional[Pat
     pattern = str(rule.get("anti_pattern") or "")
 
     # 1) Spelling-variant conflict against journal guide / writing_profile
+    cat = str(rule.get("category") or "general").lower()
     uk_words = {uk for _, uk in roslang.US_UK_PAIRS}
     us_words = {us for us, _ in roslang.US_UK_PAIRS}
     pat_toks = set(re.findall(r"[a-z]{4,}", pattern.lower()))
-    enforces_us = bool(_RULE_US_SPELLING_RE.search(guidance)) or (bool(pat_toks & uk_words) and not (pat_toks & us_words))
-    enforces_uk = bool(_RULE_UK_SPELLING_RE.search(guidance)) or (bool(pat_toks & us_words) and not (pat_toks & uk_words))
+    spelling_only_pat = bool(pat_toks) and cat == "prose" and (
+        bool(re.search(r"\b(?:spell\w*|variant|british|american|us\s+english|uk\s+english)\b", guidance, re.I))
+        or pat_toks.issubset(uk_words | us_words)
+    )
+    enforces_us = bool(_RULE_US_SPELLING_RE.search(guidance)) or (spelling_only_pat and bool(pat_toks & uk_words) and not (pat_toks & us_words))
+    enforces_uk = bool(_RULE_UK_SPELLING_RE.search(guidance)) or (spelling_only_pat and bool(pat_toks & us_words) and not (pat_toks & uk_words))
     if variant == "UK" and enforces_us:
         return "conflicts with project writing_profile english_variant=UK"
     if variant == "US" and enforces_uk:

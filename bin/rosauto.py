@@ -190,8 +190,13 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
             f"source '{source}' is refused (shadow libraries and ToS-violating scraping are forbidden); "
             f"use a legal open API: {', '.join(rossearch.BUILTIN_SOURCES)}"
         )
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", src):
+        raise ValueError(f"invalid search source name {source!r} (allowed: letters, digits, underscores, hyphens)")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    raw = root / "literature/search_raw" / f"{stamp}_{src}_{slug(query)}.json"
+    raw_dir = (root / "literature/search_raw").resolve()
+    raw = (raw_dir / f"{stamp}_{src}_{slug(query)}.json").resolve()
+    if raw.parent != raw_dir:
+        raise ValueError(f"refused search output path outside literature/search_raw: {raw}")
     raw.parent.mkdir(parents=True, exist_ok=True)
     if src == "openalex":
         status, body = openalex_search(query, fetch, year_from)
@@ -225,7 +230,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
     row = {"date": today(), "source": src, "query": query, "filters": f"from {year_from}" if year_from else "",
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
-           "raw_output": raw.relative_to(root).as_posix(), "notes": "logged by rosctl search"}
+           "raw_output": raw.relative_to(root.resolve()).as_posix(), "notes": "logged by rosctl search"}
     append_row(root / "ledgers/SEARCH_LOG.csv", SEARCH_HEADER, row)
     return row
 

@@ -371,7 +371,7 @@ def analyse_round(
     jm = re.search(r"^\s*-\s*\*{0,2}Journal\*{0,2}\s*:\s*(.+)$", profile, re.I | re.M)
     jraw = jm.group(1).strip().strip("*").strip() if jm else ""
     journal = jraw if jraw and not jraw.startswith("<") else "*"
-    inferred_proposals = 0
+    inferred_sigs: set = set()
 
     new_snaps: Dict[str, Dict[str, str]] = {}
     for p in tracked_editable_files(root):
@@ -399,7 +399,7 @@ def analyse_round(
                 if inferred:
                     for item in inferred:
                         try:
-                            roshermes.record_lesson(
+                            rec = roshermes.record_lesson(
                                 guidance=item["guidance"],
                                 before=prev_text,
                                 after=cur_text,
@@ -416,7 +416,7 @@ def analyse_round(
                                 env=env,
                             )
                             lessons_recorded += 1
-                            inferred_proposals += 1
+                            inferred_sigs.add(str(rec["signature"]))
                         except ValueError:
                             pass
                 else:
@@ -438,8 +438,8 @@ def analyse_round(
                     except ValueError:
                         pass
 
-    if inferred_proposals:
-        roshermes.propose_rules(min_repeats=1, env=env)
+    if inferred_sigs:
+        roshermes.propose_rules(min_repeats=1, env=env, signatures=inferred_sigs)
 
     gate_rep = run_checks(root, state)
 

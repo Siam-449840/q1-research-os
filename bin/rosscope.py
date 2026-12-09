@@ -327,7 +327,7 @@ def _is_trivial_assert(test_expr: ast.expr) -> bool:
     if isinstance(test_expr, ast.UnaryOp) and isinstance(test_expr.op, ast.Not) and isinstance(test_expr.operand, ast.Constant):
         return not bool(test_expr.operand.value)
     if isinstance(test_expr, ast.BoolOp) and isinstance(test_expr.op, ast.Or):
-        if any(isinstance(v, ast.Constant) and bool(v.value) for v in test_expr.values):
+        if any(_is_trivial_assert(v) for v in test_expr.values):
             return True
     if (isinstance(test_expr, ast.Compare) and isinstance(test_expr.left, ast.Constant)
             and all(isinstance(c, ast.Constant) for c in test_expr.comparators)):
@@ -560,9 +560,10 @@ def _retained_folders(root: Path) -> Set[str]:
     return {str(obj["folder"]).rstrip("/") + "/" for obj in entries if obj.get("folder")}
 
 
-_UNBOUNDED_CI_KEY_RE = re.compile(r"(?:^|[._])(?:ci_high|ci_low|or_ci|log_ci|(?:upper|lower)(?:_[a-z0-9]+)?)(?:\[\d+\])?$", re.I)
+_UNBOUNDED_CI_KEY_RE = re.compile(r"(?:^|[._])(?:ci_high|ci_low|or_ci|log_ci|(?:upper|lower)(?:_[a-z0-9]+)*)(?:\[\d+\])?$", re.I)
 _UNBOUNDED_CI_NOTE_RE = re.compile(r"\b(?:ci[ _]?(?:high|low|upper|lower)|not\s+rejected|unbounded|profile\s+ci|wild\s+cluster)\b", re.I)
-_HYGIENE_CACHE_VER = 2
+_NON_CI_METRIC_COL_RE = re.compile(r"(?:^|_)(?:rmse|mae|mse|r2|mean|median|sd|se|p_?val(?:ue)?|estimate|coef(?:ficient)?|score|acc(?:uracy)?|f1|auc|loss)(?:$|_)", re.I)
+_HYGIENE_CACHE_VER = 3
 
 
 def _hygiene_cache_path(root: Path) -> Path:
@@ -648,7 +649,10 @@ def _scan_one_result_file(p: Path, rel: str) -> Tuple[List[str], List[str]]:
                 cl = c.lower()
                 if cl in NON_FINITE_CELLS:
                     col_name = header[col_idx - 1] if col_idx - 1 < len(header) else ""
-                    if "inf" in cl and (_UNBOUNDED_CI_KEY_RE.search(col_name) or _UNBOUNDED_CI_NOTE_RE.search(row_blob)):
+                    if "inf" in cl and (
+                        _UNBOUNDED_CI_KEY_RE.search(col_name)
+                        or (not _NON_CI_METRIC_COL_RE.search(col_name) and _UNBOUNDED_CI_NOTE_RE.search(row_blob))
+                    ):
                         continue
                     sub.block(f"{rel}:{row_idx} col {col_idx} contains non-finite value '{c}' [C132, E142]")
                 elif MOCK_TOKEN_RE.search(c):

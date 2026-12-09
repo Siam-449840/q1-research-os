@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import difflib
 import json
+import os
 import re
 import time
 import unicodedata
@@ -34,7 +35,10 @@ OPENREVIEW_CLAIMED_VENUE_RE = re.compile(
     r"\b(?:ICLR|NeurIPS|NIPS|ICML|AAAI|IJCAI|ACL|EMNLP|NAACL|CVPR|ICCV|ECCV|KDD|COLM|AISTATS|UAI|CoRL|ICRA|IROS)\b",
     re.I,
 )
-OPENREVIEW_REJECTED_RE = re.compile(r"\b(?:withdrawn|desk\s+rejected|rejected|submitted\s+to)\b", re.I)
+OPENREVIEW_REJECTED_RE = re.compile(
+    r"\b(?:withdrawn|desk\s+rejected|rejected|submitted\s+to|conference\s+submission|under\s+review)\b",
+    re.I,
+)
 RETRACT_REL_RE = re.compile(r"retract|withdraw", re.I)
 MIN_PACKAGE_AGE_DAYS = 90
 DEP_LEDGER = Path("ledgers/DEPENDENCY_VERIFICATION.csv")
@@ -137,13 +141,15 @@ _LATIN_TRANSLIT = str.maketrans({
     "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D",
     "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "þ": "th", "Þ": "TH",
 })
-_LATEX_ACCENT_RE = re.compile(r"\\(?:['`^\"~=.uvHc]|[kbrl])\s*\{?([A-Za-z])\}?")
-_LATEX_SPECIAL_RE = re.compile(r"\\([lLoO])\b")
+_LATEX_SYMBOL_ACCENT_RE = re.compile(r"\\['`^\"~=.]\s*\{?([A-Za-z])\}?")
+_LATEX_LETTER_ACCENT_RE = re.compile(r"\\[uvHckbrl](?:\s+|\s*\{)([A-Za-z])\}?")
+_LATEX_SPECIAL_RE = re.compile(r"\\([lLoO])(?:\s*\{\s*\}|\b)")
 
 
 def _fold_ascii(text: str) -> str:
-    """Fold Unicode diacritics, non-decomposing Latin letters (ł, ø, đ, ß), and basic LaTeX accents to ASCII."""
-    s = _LATEX_ACCENT_RE.sub(r"\1", text or "")
+    """Fold Unicode diacritics, non-decomposing Latin letters (ł, ø, đ, ß), and LaTeX accents without mangling STEM macros."""
+    s = _LATEX_SYMBOL_ACCENT_RE.sub(r"\1", text or "")
+    s = _LATEX_LETTER_ACCENT_RE.sub(r"\1", s)
     s = _LATEX_SPECIAL_RE.sub(lambda m: m.group(1), s)
     s = s.translate(_LATIN_TRANSLIT)
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
@@ -213,7 +219,11 @@ def _openalex_info(doi: str, fetch: Fetch) -> Tuple[str, str]:
 def _s2_published_doi(preprint_doi: str, fetch: Fetch) -> str:
     """Query Semantic Scholar for a peer-reviewed published DOI superseding an arXiv/preprint DOI. [C134]"""
     url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{urllib.parse.quote(preprint_doi)}?fields=externalIds,venue,publicationTypes"
-    status, body = fetch(url, {"Accept": "application/json"})
+    headers = {"Accept": "application/json"}
+    s2_key = os.environ.get("S2_API_KEY", "").strip()
+    if s2_key:
+        headers["x-api-key"] = s2_key
+    status, body = fetch(url, headers)
     if status != 200:
         return ""
     try:

@@ -91,6 +91,7 @@ def _is_duplicate(cand: Dict[str, str], existing: List[Dict[str, str]]) -> Tuple
     c_title = cand.get("title") or ""
     c_norm = rosrefs.norm_title(c_title)
     c_year = (cand.get("year") or "").strip()
+    mismatch_note = ""
     for row in existing:
         if row.get("decision") == "duplicate":
             continue
@@ -101,7 +102,9 @@ def _is_duplicate(cand: Dict[str, str], existing: List[Dict[str, str]]) -> Tuple
             if c_title and r_title:
                 sim = rosrefs.title_similarity(c_title, r_title)
                 if sim < DOI_TITLE_COMPAT_MIN:
-                    return False, "", f"shared DOI with {rid} but dissimilar title (sim={sim:.2f}; kept separate)"
+                    if not mismatch_note:
+                        mismatch_note = f"shared DOI with {rid} but dissimilar title (sim={sim:.2f}; kept separate)"
+                    continue
             return True, rid, f"duplicate DOI of {rid}"
         if c_norm and r_title:
             r_norm = rosrefs.norm_title(r_title)
@@ -109,7 +112,7 @@ def _is_duplicate(cand: Dict[str, str], existing: List[Dict[str, str]]) -> Tuple
                 r_year = (row.get("year") or "").strip()
                 if not (c_year.isdigit() and r_year.isdigit()) or abs(int(c_year) - int(r_year)) <= 1:
                     return True, rid, f"duplicate title+year of {rid}"
-    return False, "", ""
+    return False, "", mismatch_note
 
 
 def import_candidates(root: Path) -> Dict[str, int]:
@@ -141,13 +144,19 @@ def import_candidates(root: Path) -> Dict[str, int]:
         (rosrefs.norm_doi(r.get("doi") or ""), rosrefs.norm_title(r.get("title") or ""), (r.get("source") or "").strip())
         for r in rows
     }
+    max_id = 0
+    for r in rows:
+        m_id = re.fullmatch(r"R(\d+)", (r.get("record_id") or "").strip())
+        if m_id:
+            max_id = max(max_id, int(m_id.group(1)))
     for cand in incoming:
         fp = (cand["doi"], rosrefs.norm_title(cand["title"]), cand["source"])
         if fp in existing_fps:
             continue
         existing_fps.add(fp)
         is_dup, match_id, note = _is_duplicate(cand, rows)
-        rid = f"R{len(rows) + 1:05d}"
+        max_id += 1
+        rid = f"R{max_id:05d}"
         if is_dup:
             added_dup += 1
             rows.append({
@@ -186,6 +195,8 @@ def record_decision(
         raise ValueError(f"stage_screened must be one of {sorted(VALID_STAGES)}")
     if tier not in VALID_TIERS:
         raise ValueError(f"evidence_tier must be one of {sorted(t for t in VALID_TIERS if t)}")
+    if dec == "exclude" and st not in {"title_abstract", "full_text"}:
+        raise ValueError("excluding a record requires stage_screened in {'title_abstract', 'full_text'} [C133]")
     if dec == "exclude" and len(reason) < 3:
         raise ValueError("excluding a record requires a non-empty --reason (at least 3 characters) [C133]")
     if dec == "duplicate" and not reason:

@@ -18,6 +18,7 @@ import hashlib
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -49,12 +50,19 @@ def http_post(url: str, data: bytes, headers: Dict[str, str]) -> Tuple[int, str]
     """POST strictly to local loopback Zotero connector."""
     if not url.startswith(CONNECTOR_BASE + "/"):
         raise ValueError(f"refused non-loopback Zotero connector URL: {url}")
-    req = urllib.request.Request(url, data=data, headers={"User-Agent": rosrefs.USER_AGENT, **headers}, method="POST")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"User-Agent": rosrefs.USER_AGENT, "X-Zotero-Connector-API-Version": "3", **headers},
+        method="POST",
+    )
     try:
         with urllib.request.urlopen(req, timeout=CONNECTOR_TIMEOUT_S) as resp:
             return resp.status, resp.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         body = exc.read().decode("utf-8", "replace") if getattr(exc, "fp", None) else ""
+        if getattr(exc, "fp", None) is not None:
+            exc.close()
         return exc.code, body
     except (urllib.error.URLError, TimeoutError, OSError):
         return 0, ""
@@ -169,8 +177,9 @@ def push_references(
 
         pdf_note = ""
         if include_pdf and outcome == "pushed":
-            pdf_path = root / "literature/pdfs" / f"{key}.pdf"
-            if pdf_path.is_file():
+            pdfs_root = (root / "literature/pdfs").resolve()
+            pdf_path = (pdfs_root / f"{key}.pdf").resolve()
+            if pdfs_root in pdf_path.parents and pdf_path.is_file():
                 pdf_bytes = pdf_path.read_bytes()
                 if pdf_bytes.startswith(b"%PDF-"):
                     meta = json.dumps(
@@ -184,9 +193,9 @@ def push_references(
                         ensure_ascii=True,
                     )
                     astatus, _ = post(
-                        f"{CONNECTOR_BASE}/saveAttachment",
+                        f"{CONNECTOR_BASE}/saveAttachment?sessionID={urllib.parse.quote(session_id)}",
                         pdf_bytes,
-                        {"Content-Type": "application/pdf", "X-Metadata": meta, "X-Session-ID": session_id},
+                        {"Content-Type": "application/pdf", "X-Metadata": meta, "X-Zotero-Connector-API-Version": "3"},
                     )
                     pdf_note = "pdf_attached" if astatus in (200, 201) else f"pdf_http_{astatus}"
                 else:

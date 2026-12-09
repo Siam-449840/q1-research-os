@@ -1137,8 +1137,18 @@ def _title_page_authors(root: Path) -> List[str]:
     return names
 
 
+def _read_zip_xml_bounded(zf: zipfile.ZipFile, info: zipfile.ZipInfo, rel: str, rep: Report) -> Optional[str]:
+    """Stream-read a DOCX XML member up to MAX_DOCX_XML_BYTES + 1; fail closed if oversized (zip-bomb guard)."""
+    with zf.open(info) as fh:
+        raw = fh.read(MAX_DOCX_XML_BYTES + 1)
+    if len(raw) > MAX_DOCX_XML_BYTES:
+        rep.block(f"{rel}: DOCX member '{info.filename}' exceeds {MAX_DOCX_XML_BYTES} bytes (zip-bomb guard) [C137, E155]")
+        return None
+    return raw.decode("utf-8", "replace")
+
+
 def _check_docx_blind_residue(docx_path: Path, rel: str, rep: Report) -> None:
-    """Inspect .docx XML metadata, comments, and tracked changes with zip-bomb caps. [C137, E155]"""
+    """Inspect .docx XML metadata, comments, and tracked changes with fail-closed zip-bomb caps. [C137, E155]"""
     try:
         with zipfile.ZipFile(docx_path, "r") as zf:
             infos = zf.infolist()
@@ -1147,9 +1157,8 @@ def _check_docx_blind_residue(docx_path: Path, rel: str, rep: Report) -> None:
                 return
             names = {i.filename: i for i in infos}
             if "docProps/core.xml" in names:
-                info = names["docProps/core.xml"]
-                if info.file_size <= MAX_DOCX_XML_BYTES:
-                    xml_txt = zf.read(info).decode("utf-8", "replace")
+                xml_txt = _read_zip_xml_bounded(zf, names["docProps/core.xml"], rel, rep)
+                if xml_txt is not None:
                     for tag in ("creator", "lastModifiedBy"):
                         m = re.search(rf"<[^:>]*:?{tag}[^>]*>([^<]+)</", xml_txt)
                         if m and m.group(1).strip() and m.group(1).strip().lower() not in {"anonymous", "author", "unknown"}:
@@ -1158,15 +1167,12 @@ def _check_docx_blind_residue(docx_path: Path, rel: str, rep: Report) -> None:
                                 "(strip document properties before upload) [C137, E155]"
                             )
             if "word/comments.xml" in names:
-                info = names["word/comments.xml"]
-                if info.file_size <= MAX_DOCX_XML_BYTES:
-                    cxml = zf.read(info).decode("utf-8", "replace")
-                    if "<w:comment " in cxml or "<w:comment>" in cxml:
-                        rep.block(f"{rel}: DOCX contains residual review comments (word/comments.xml) [C137, E155]")
+                cxml = _read_zip_xml_bounded(zf, names["word/comments.xml"], rel, rep)
+                if cxml is not None and ("<w:comment " in cxml or "<w:comment>" in cxml):
+                    rep.block(f"{rel}: DOCX contains residual review comments (word/comments.xml) [C137, E155]")
             if "word/document.xml" in names:
-                info = names["word/document.xml"]
-                if info.file_size <= MAX_DOCX_XML_BYTES:
-                    dxml = zf.read(info).decode("utf-8", "replace")
+                dxml = _read_zip_xml_bounded(zf, names["word/document.xml"], rel, rep)
+                if dxml is not None:
                     if "<w:ins " in dxml or "<w:del " in dxml:
                         rep.block(f"{rel}: DOCX contains unaccepted tracked changes (w:ins/w:del) [C137, E155]")
     except (OSError, zipfile.BadZipFile) as exc:
@@ -1190,9 +1196,10 @@ def check_blind_review(root: Path, force: bool = False) -> Report:
         for name in authors:
             if re.search(rf"\b{re.escape(name)}\b", txt, re.I):
                 rep.block(f"{rel}: exposes author name '{name}' in a double-blind submission [C137, E155]")
-        m_sec = BLIND_SECTION_RE.search(txt)
-        if m_sec:
-            tail = txt[m_sec.end():m_sec.end() + 400].lower()
+        for m_sec in BLIND_SECTION_RE.finditer(txt):
+            next_hdr = re.search(r"^#{1,3}\s+", txt[m_sec.end():], re.M)
+            end_pos = m_sec.end() + next_hdr.start() if next_hdr else len(txt)
+            tail = txt[m_sec.end():min(end_pos, m_sec.end() + 600)].lower()
             if not any(tok in tail for tok in ("blinded", "redacted", "anonymized", "anonymised", "omitted for peer review", "removed for review")):
                 rep.block(
                     f"{rel}: unblinded '{m_sec.group(0).strip()}' section in double-blind manuscript "
