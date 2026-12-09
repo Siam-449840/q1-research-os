@@ -219,6 +219,8 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         if out.returncode != 0 or start < 0:
             raise RuntimeError(f"paper-search failed (exit {out.returncode}); nothing logged")
         data = json.loads(out.stdout[start:])
+        if data.get("errors") and not data.get("papers"):
+            raise RuntimeError(f"paper-search reported error(s): {data['errors']}; nothing logged")
         total = int(data.get("total", len(data.get("papers", []))))
         raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
     row = {"date": today(), "source": src, "query": query, "filters": f"from {year_from}" if year_from else "",
@@ -325,6 +327,9 @@ def download_filename(url: str, dataset_id: str) -> str:
     return name
 
 
+_SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.[A-Za-z0-9]{1,10}$")
+
+
 def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name: str, fetch_bytes: Callable[[str], bytes],
                      sha256: Callable[[Path], str]) -> Dict[str, str]:
     if not url.startswith(("http://", "https://")):
@@ -333,7 +338,11 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
         raise RuntimeError("--license is required: read it on the source page; never guess")
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", dataset_id):
         raise RuntimeError("invalid --id (use letters, digits, dots, dashes or underscores)")
-    filename = download_filename(url, dataset_id)
+    cand_name = (name or "").strip()
+    if cand_name and ".." not in cand_name and _SAFE_FILENAME_RE.fullmatch(cand_name):
+        filename = cand_name
+    else:
+        filename = download_filename(url, dataset_id)
     root_res = root.resolve()
     raw_root = (root_res / "data/raw").resolve()
     target = (raw_root / dataset_id / filename).resolve()

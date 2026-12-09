@@ -1096,8 +1096,8 @@ def check_latex_submission(root: Path) -> Report:
 
 # --------------------------------------------------------------------------- Double-blind residue verifier [C137, E155]
 
-DOUBLE_BLIND_RE = re.compile(r"\bdouble[- ]?(?:blind|anonymi[sz]ed)\b|\banonymi[sz]ed\s+(?:peer\s+)?review\b", re.I)
-SINGLE_OR_OPEN_RE = re.compile(r"\b(?:single[- ]?blind|open\s+peer\s+review|not\s+blinded)\b", re.I)
+DOUBLE_BLIND_RE = re.compile(r"\bdouble[- ]?(?:blind|anonymi[sz]ed)\b|(?<!single\s)(?<!single-)\banonymi[sz]ed\s+(?:peer\s+)?review\b", re.I)
+SINGLE_OR_OPEN_RE = re.compile(r"\b(?:single[- ]?(?:blind|anonymi[sz]ed)|open\s+peer\s+review|not\s+blinded)\b", re.I)
 BLIND_SECTION_RE = re.compile(
     r"^#{1,3}\s*(?:acknowledgements?|author\s+contributions?|funding|conflicts?\s+of\s+interest|competing\s+interests?)\b",
     re.I | re.M,

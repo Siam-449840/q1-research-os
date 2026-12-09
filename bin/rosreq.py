@@ -398,6 +398,27 @@ def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "articl
     return info, rows
 
 
+_META_REFRESH_RE = re.compile(r"<meta\b[^>]*http-equiv\s*=\s*[\"']?refresh[\"']?", re.I)
+_BOT_STUB_RE = re.compile(
+    r"\b(?:tdm-reservation|verify you are human|attention required!\s*\|\s*cloudflare|"
+    r"please enable javascript|access denied|checking your browser)\b",
+    re.I,
+)
+
+
+def _html_stub_reason(data: bytes) -> str:
+    """Return a non-empty reason if downloaded HTML is a client-side redirect or bot/TDM stub."""
+    raw = data.decode("utf-8", errors="replace")
+    visible = html_text(raw)
+    n_words = len(visible.split())
+    if _META_REFRESH_RE.search(raw[:4096]) and n_words < 200:
+        return f"HTML redirect stub (<meta http-equiv=\"refresh\">, {n_words} visible words)"
+    m = _BOT_STUB_RE.search(raw[:8192])
+    if m and n_words < 160:
+        return f"HTML access/TDM/bot stub ('{m.group(0)}', {n_words} visible words)"
+    return ""
+
+
 def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes) -> List[Path]:
     """Save one public guide page or exemplar article with its URL, date and SHA-256 in that folder's SOURCES.csv.
     Existing files are never overwritten. A PDF also gets a pdftotext copy so its text can be checked. [C107]"""
@@ -416,6 +437,13 @@ def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes)
                            f"yourself and save it (File > Save As, plus a .txt copy) into {folder}/")
     head = data[:2048].lower()
     ext = ".pdf" if data.startswith(b"%PDF-") else ".html" if (b"<html" in head or b"<!doctype" in head) else ".txt"
+    if ext == ".html":
+        stub_reason = _html_stub_reason(data)
+        if stub_reason:
+            raise RuntimeError(
+                f"refused {stub_reason} from {url}. Open the page in your own browser and save it "
+                f"(File > Save As, plus a .txt copy) into {folder}/"
+            )
     target = root / folder / f"{name}{ext}"
     sidecar = target.with_suffix(".txt") if ext == ".pdf" else None
     if target.exists():

@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import struct
@@ -339,17 +340,31 @@ def cmd_migrate(args: argparse.Namespace) -> int:
             print(f"renamed review/{old} -> review/{newname}")
     if _upgrade_figure_manifest_caption(root):
         print("upgraded ledgers/FIGURE_MANIFEST.csv header with 'caption' column")
+        new_fm_sha = sha256_file(root / "ledgers/FIGURE_MANIFEST.csv")
+        for rec in new.get("passed", {}).values():
+            if isinstance(rec, dict) and isinstance(rec.get("inputs"), dict) and "ledgers/FIGURE_MANIFEST.csv" in rec["inputs"]:
+                rec["inputs"]["ledgers/FIGURE_MANIFEST.csv"] = new_fm_sha
     if _upgrade_claude_settings_deny(root):
         print("upgraded .claude/settings.json with v4 human-review & Hermes deny rules")
     if not new.get("writing_profile"):
         parsed_wp = roslang.parse_writing_profile(read_text(root / "PROPOSAL.md"))
         if parsed_wp:
             new["writing_profile"] = parsed_wp
-            print("backfilled writing_profile from PROPOSAL.md")
+            missing_wp = [k for k in roslang.REQUIRED_PROFILE_FIELDS if not parsed_wp.get(k)]
+            if missing_wp:
+                print(f"partially backfilled writing_profile from PROPOSAL.md (still missing: {', '.join(missing_wp)}; "
+                      f"set them via `rosctl writing-profile set ...`)")
+            else:
+                print("backfilled writing_profile from PROPOSAL.md")
     for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
         if (root / sdir).is_dir():
             shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
     shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
+    dom = str(new.get("domain") or "").strip()
+    dom_src = FRAMEWORK_ROOT / "domains" / dom if dom and dom != "_template" else None
+    if dom_src and dom_src.is_dir() and (root / ".ros/domain").is_dir():
+        shutil.copytree(dom_src, root / ".ros/domain", dirs_exist_ok=True)
+        print(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
     save_state(root, new)
     print(f"Migrated to v4 (state v{STATE_VERSION}; backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
     if old_ver == 1:
@@ -360,8 +375,9 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     if ("submission" in new.get("passed", {}) or "submission" in new.get("approvals", {})) and "human_review" not in new.get("approvals", {}):
         print("Note: pre-v4 'submission' state was grandfathered; run `rosctl human-review brief` before any new submission.")
     print("New stage 'human_review' sits between 'review' and 'submission' (see the 10_human_review playbook).")
-    print("Agent instructions and skills in this project are copies; refresh them from the framework when convenient:")
-    print(f"  cp {FRAMEWORK_ROOT}/core/CONSTITUTION.md AGENTS.md  (and CLAUDE.md, GEMINI.md); copy {FRAMEWORK_ROOT}/skills/*")
+    print("Skills, .ros/core, and Tier-A .ros/domain were updated. To refresh your copy of CONSTITUTION.md:")
+    const_q = shlex.quote(str(FRAMEWORK_ROOT / "core/CONSTITUTION.md"))
+    print(f"  cp {const_q} AGENTS.md && cp {const_q} CLAUDE.md && cp {const_q} GEMINI.md")
     return 0
 
 
@@ -770,6 +786,8 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
                                          checklist=record["checklist"], spot_checks=record["spot_checks"],
                                          **extra_manifest)
     state.setdefault("approvals", {})[stage] = record
+    if isinstance(state.get("blocked"), dict) and state["blocked"].get("stage") == stage:
+        state.pop("blocked", None)
     if stage == "protocol":
         state["protocol_hash"] = protocol_hash(root)
         state["protocol_frozen_at"] = now_utc()
@@ -1528,13 +1546,29 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
     return moved, unresolved
 
 
+def _next_number_id(rows: List[Dict[str, str]], prefix: str) -> str:
+    """Collision-free ledger number_id: strictly greater than any existing numeric suffix with `prefix`."""
+    existing = {(r.get("number_id") or "").strip() for r in rows}
+    max_n = len(rows)
+    pat = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    for nid in existing:
+        m = pat.match(nid)
+        if m:
+            max_n = max(max_n, int(m.group(1)))
+    cand = max_n + 1
+    while f"{prefix}{cand}" in existing:
+        cand += 1
+    return f"{prefix}{cand}"
+
+
 def cmd_provenance(args: argparse.Namespace) -> int:
     """Find the exact results cell for every unprovenanced manuscript number; --apply writes unambiguous rows."""
     root = find_root(Path.cwd())
     moved, unresolved = relocate_stale_rows(root, args.apply)
     if moved or unresolved:
         print(f"stale locations: {moved} {'moved' if args.apply else 'movable (use --apply)'}, {unresolved} need a decision")
-    values =[r.get("value", "") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")]
+    prov_rows = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
+    values = [r.get("value", "") for r in prov_rows]
     files = [root / p for p in tracked_outputs(root) if p.startswith(("results/", "manuscript/tables/"))]
     if (root / "protocol/PROTOCOL.md").is_file():
         files.append(root / "protocol/PROTOCOL.md")
@@ -1547,10 +1581,12 @@ def cmd_provenance(args: argparse.Namespace) -> int:
             loc = f"{mf.relative_to(root).as_posix()}:{ln}"
             script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
             if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:
-                rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER,
-                                   {"number_id": f"auto{len(values) + applied + 1}", "value": tok, "manuscript_location": loc,
-                                    "results_file": cands[0][0], "locator": cands[0][1], "script": script,
-                                    "notes": "rosctl provenance (unique match)"})
+                new_id = _next_number_id(prov_rows, "auto")
+                row_new = {"number_id": new_id, "value": tok, "manuscript_location": loc,
+                           "results_file": cands[0][0], "locator": cands[0][1], "script": script,
+                           "notes": "rosctl provenance (unique match)"}
+                rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER, row_new)
+                prov_rows.append(row_new)
                 values.append(tok)
                 applied += 1
                 print(f"  applied  {tok:<10} {loc} <- {cands[0][0]} [{cands[0][1]}]")
@@ -1580,9 +1616,9 @@ def cmd_cite_number(args: argparse.Namespace) -> int:
     if not script:
         print("REFUSED: --script is required (no logged run produced this file)")
         return 1
-    n = len(read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")) + 1
+    nid = _next_number_id(read_csv(root / "ledgers/NUMBER_PROVENANCE.csv"), "n")
     rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER,
-                       {"number_id": f"n{n}", "value": args.value, "manuscript_location": args.at, "results_file": args.results_file,
+                       {"number_id": nid, "value": args.value, "manuscript_location": args.at, "results_file": args.results_file,
                         "locator": args.locator, "script": script, "notes": "rosctl cite-number (validated)"})
     print(f"recorded {args.value} <- {args.results_file} [{args.locator}]")
     return 0
@@ -2258,6 +2294,8 @@ def hermes_routes() -> Dict[Tuple[str, str], Callable]:
             category=str(b.get("category", "")),
             discipline=str(b.get("discipline", "*")),
             journal=str(b.get("journal", "*")),
+            project=str(b.get("project", "*") or "*"),
+            source=str(b.get("source", "") or b.get("file", "")),
             pattern=str(b.get("pattern", "")),
             kind=str(b.get("kind", "lint") or "lint"),
         )
@@ -2305,6 +2343,9 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         print(f"{len(items)} local lesson(s) in {roshermes.lessons_dir()}")
         return 0
     if args.action == "learn":
+        proj_scope = args.project or "*"
+        if proj_scope == "auto":
+            proj_scope = roshermes.project_slug(find_root(Path.cwd()))
         try:
             lesson = roshermes.record_lesson(
                 guidance=args.guidance or args.message or "",
@@ -2315,6 +2356,8 @@ def cmd_hermes(args: argparse.Namespace) -> int:
                 category=args.category or "",
                 discipline=args.discipline or "*",
                 journal=args.journal or "*",
+                project=proj_scope,
+                source=args.file or "",
                 pattern=args.pattern or "",
                 kind=args.kind or "lint",
             )
@@ -2323,14 +2366,16 @@ def cmd_hermes(args: argparse.Namespace) -> int:
             print(f"REFUSED: {exc}")
             return 2
         pending = [p for p in props if p.get("status") == "pending"]
-        print(f"recorded local lesson {lesson['id']} (category={lesson['category']}, sig={lesson['signature']}); "
+        print(f"recorded local lesson {lesson['id']} (category={lesson['category']}, sig={lesson['signature']}, project={lesson['project']}); "
               f"{len(pending)} pending proposal(s)")
         return 0
     if args.action == "proposals":
         props = roshermes.propose_rules(min_repeats=args.min_repeats)
         for p in props:
-            print(f"{p['id']} v{p['version']} [{p['status']}] ({p['kind']}/{p['category']}, repeats={p['repeat_count']}) "
-                  f"{p['guidance']}")
+            src = f", source={p['source']}" if p.get("source") else ""
+            proj = f", project={p['project']}" if p.get("project") and p.get("project") != "*" else ""
+            print(f"{p['id']} v{p['version']} [{p['status']}] ({p['kind']}/{p['category']}, stage={p.get('stage','*')}, "
+                  f"repeats={p['repeat_count']}{proj}{src}) {p['guidance']}")
         print(f"{len(props)} proposal(s) total")
         return 0
     if args.action in {"accept-rule", "reject-rule", "rollback-rule"}:
@@ -2525,7 +2570,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("gate", help="run the gate for a stage (default: current)")
     s.add_argument("stage", nargs="?")
     s.set_defaults(fn=cmd_gate)
-    s = sub.add_parser("approve", help="HUMAN ONLY: approve understanding/literature/proposal/protocol/review/submission")
+    s = sub.add_parser("approve", help="HUMAN ONLY: approve understanding/literature/proposal/protocol/review/human_review/submission")
     s.add_argument("stage")
     s.add_argument("--note", default="")
     s.set_defaults(fn=cmd_approve)
@@ -2721,6 +2766,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--category", default="", help="lesson category (caption, figure, stats, cleaning, latex, prose, ...)")
     s.add_argument("--discipline", default="*", help="discipline scope (default *)")
     s.add_argument("--journal", default="*", help="journal scope (default *)")
+    s.add_argument("--project", default="*", help="project scope (default *; use 'auto' for current project slug)")
     s.add_argument("--pattern", default="", help="optional safe regex anti-pattern for lint/gate rules")
     s.add_argument("--kind", default="lint", choices=list(roshermes.RULE_KINDS), help="rule type: lint|gate|playbook|template")
     s.add_argument("--min-repeats", type=int, default=2, help="repeat count needed to propose a rule (default 2)")

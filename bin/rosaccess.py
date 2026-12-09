@@ -8,6 +8,7 @@ with emails and keys redacted. Shadow libraries are refused by host, whatever ro
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import re
 import shutil
@@ -168,11 +169,24 @@ class _NoBlockedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _sanitize_url(url: str) -> str:
+    """Percent-encode spaces and unsafe characters in URL path/query/fragment without double-encoding."""
+    parts = urllib.parse.urlsplit(url.strip())
+    path = urllib.parse.quote(parts.path, safe="/:@!$&'()*+,;=-._~%")
+    query = urllib.parse.quote(parts.query, safe="=&/:@!$'()*+,;?-._~%")
+    frag = urllib.parse.quote(parts.fragment, safe="/:?@!$&'()*+,;=-._~%")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, frag))
+
+
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
     """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403 or shadow redirect."""
+    url = _sanitize_url(url)
     if not _is_http(url) or is_blocked(url):
         return 403, b""
-    req = urllib.request.Request(url, headers={"User-Agent": rosrefs.USER_AGENT, **headers})
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": rosrefs.USER_AGENT, **headers})
+    except ValueError:
+        return 0, b""
     opener = urllib.request.build_opener(_NoBlockedRedirect)
     try:
         with opener.open(req, timeout=60) as resp:
@@ -185,7 +199,7 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
         if getattr(exc, "fp", None) is not None:
             exc.close()
         return code, b""
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError):
         return 0, b""
 
 

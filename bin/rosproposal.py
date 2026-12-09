@@ -166,8 +166,13 @@ def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
     low = (find_section(sections, "methods") or "").lower()
     if "baseline" not in low:
         rep.block("Methods must name baselines (strongest published + simple reference)")
-    if not re.search(r"cross-validation|held-out|hold-out|leave-|out-of-sample|external validation|independent test", low):
-        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out)")
+    if not re.search(
+        r"cross-validation|held-out|hold-out|leave-|out-of-sample|external validation|independent test|"
+        r"census|complete enumeration|full-population|deterministic audit|positive[- ]and[- ]negative control|"
+        r"positive[- ]negative control|inter-rater|ground-truth validation|synthetic control|simulation validation",
+        low,
+    ):
+        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out, or census/control validation)")
     if not re.search(r"robust|sensitivity|ablation", low):
         rep.block("Methods must plan robustness / sensitivity / ablation analyses")
     if not re.search(r"bootstrap|confidence interval|credible interval|posterior|standard error|prediction interval|"

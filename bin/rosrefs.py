@@ -15,6 +15,7 @@ import difflib
 import json
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -132,8 +133,25 @@ def norm_doi(doi: str) -> str:
     return re.sub(r"^(https?://(dx\.)?doi\.org/|doi:)", "", doi.strip(), flags=re.I).lower()
 
 
+_LATIN_TRANSLIT = str.maketrans({
+    "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D",
+    "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "þ": "th", "Þ": "TH",
+})
+_LATEX_ACCENT_RE = re.compile(r"\\(?:['`^\"~=.uvHc]|[kbrl])\s*\{?([A-Za-z])\}?")
+_LATEX_SPECIAL_RE = re.compile(r"\\([lLoO])\b")
+
+
+def _fold_ascii(text: str) -> str:
+    """Fold Unicode diacritics, non-decomposing Latin letters (ł, ø, đ, ß), and basic LaTeX accents to ASCII."""
+    s = _LATEX_ACCENT_RE.sub(r"\1", text or "")
+    s = _LATEX_SPECIAL_RE.sub(lambda m: m.group(1), s)
+    s = s.translate(_LATIN_TRANSLIT)
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode("ascii")
+    return s
+
+
 def norm_title(title: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9]+", title.lower()))
+    return " ".join(re.findall(r"[a-z0-9]+", _fold_ascii(title).lower()))
 
 
 def title_similarity(a: str, b: str) -> float:
