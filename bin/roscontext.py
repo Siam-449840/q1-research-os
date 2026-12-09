@@ -169,7 +169,7 @@ def _select_literature_texts(root: Path) -> List[Path]:
     return chosen[:MAX_LIT_TEXTS]
 
 
-def _write_stage_brief(root: Path, stage: str, state: dict) -> Tuple[str, Path, int]:
+def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] = None) -> Tuple[str, Path, List[dict]]:
     """Snapshot blockers, writing_profile and accepted Hermes lessons into a stable manifest file."""
     rel = f"{CONTEXT_DIR}/{stage}{BRIEF_SUFFIX}"
     path = root / rel
@@ -177,7 +177,19 @@ def _write_stage_brief(root: Path, stage: str, state: dict) -> Tuple[str, Path, 
     row = next(r for r in STAGE_ROWS if r["id"] == stage)
     wp = state.get("writing_profile") or {}
     blocked = state.get("blocked") or {}
-    rules = roshermes.applicable_lessons_prompt(root, stage=stage)
+    active = roshermes.active_rules(root, stage=stage, env=env)
+    rules = roshermes.applicable_lessons_prompt(root, stage=stage, env=env)
+    lesson_summaries = [
+        {
+            "id": str(r.get("id", "")),
+            "category": str(r.get("category", "general")),
+            "kind": str(r.get("kind", "lint")),
+            "stage": str(r.get("stage", "*")),
+            "guidance": str(r.get("guidance", "")),
+        }
+        for r in active
+        if str(r.get("guidance", "")).strip() and not roshermes.rosqa.scan_injection(str(r.get("guidance", "")))
+    ]
     lines = [
         f"# Context Brief: {stage} ({row['label']})",
         f"- Stage: {stage}",
@@ -208,10 +220,10 @@ def _write_stage_brief(root: Path, stage: str, state: dict) -> Tuple[str, Path, 
         lines.append("- No accepted Hermes lessons active for this stage.")
     text = "\n".join(lines) + "\n"
     path.write_text(text, encoding="utf-8")
-    return rel, path, len(rules)
+    return rel, path, lesson_summaries
 
 
-def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None) -> dict:
+def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None, env: Optional[dict] = None) -> dict:
     """Build deterministic reading manifest for `stage` and write its context brief snapshot. [C128]"""
     stage = stage_id(stage)
     state = load_state(root) if state is None else state
@@ -254,7 +266,7 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None)
             add(p.relative_to(root).as_posix(), p, "domain_pack")
 
     # 5. Snapshot brief (blockers, writing_profile, accepted Hermes lessons)
-    brief_rel, brief_path, hermes_count = _write_stage_brief(root, stage, state)
+    brief_rel, brief_path, hermes_lessons = _write_stage_brief(root, stage, state, env=env)
     add(brief_rel, brief_path, "context_brief")
 
     # 6. Stage-relevant project files & ledgers (upstream / existing)
@@ -279,7 +291,8 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None)
         "created_utc": now_utc(),
         "run_id_hint": now_utc().replace("-", "").replace(":", ""),
         "writing_profile": state.get("writing_profile") or {},
-        "hermes_rules_count": hermes_count,
+        "hermes_rules_count": len(hermes_lessons),
+        "hermes_lessons": hermes_lessons,
         "files": entries,
     }
 

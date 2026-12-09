@@ -1,4 +1,4 @@
-# 155-Error Control Matrix
+# 157-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 66, mandatory human gate: 18. Residual risk: high: 27, low: 51, medium: 77.
+Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 68, mandatory human gate: 18. Residual risk: high: 27, low: 53, medium: 77.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -165,6 +165,8 @@ Enforcement: fail-closed gate: 71, fail-closed gate + human gate: 66, mandatory 
 | 153 | Literature | Wrong-paper OA redirects, paywall/Cloudflare stubs, garbled CID PDFs, or structurally truncated PDFs accepted as verified full-text sources | C135, C100, C12 | fail-closed gate | low |
 | 154 | Statistics | Reported-statistics internal mathematical impossibilities (GRIM-impossible integer-scale means, inverted/non-containing confidence intervals, or df exceeding N - 1 / N - 2) | C136, C40 | fail-closed gate | low |
 | 155 | Publication | Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata) | C137, C127, H22 | fail-closed gate + human gate | low |
+| 156 | Manuscript | Reused, duplicated, or misnumbered figure captions copied across distinct figures in FIGURE_MANIFEST.csv or manuscript prose | C120, H14 | fail-closed gate + human gate | low |
+| 157 | Agent behaviour | Learned Hermes rule leaking across stage, project, or discipline scopes via substring matching or overriding the target journal writing_profile | C125, C130, H30 | fail-closed gate + human gate | low |
 
 ## Control registry
 

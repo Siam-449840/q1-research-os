@@ -366,9 +366,12 @@ def analyse_round(
     diff_blocks: List[str] = []
     lessons_recorded = 0
     discipline = str(state.get("domain") or "*")
+    proj_slug = roshermes.project_slug(root)
     profile = read_text(root / "submission/JOURNAL_PROFILE.md")
-    jm = re.search(r"^\s*-\s*Journal\s*:\s*(.+)$", profile, re.I | re.M)
-    journal = jm.group(1).strip() if jm and not jm.group(1).strip().startswith("<") else "*"
+    jm = re.search(r"^\s*-\s*\*{0,2}Journal\*{0,2}\s*:\s*(.+)$", profile, re.I | re.M)
+    jraw = jm.group(1).strip().strip("*").strip() if jm else ""
+    journal = jraw if jraw and not jraw.startswith("<") else "*"
+    inferred_proposals = 0
 
     new_snaps: Dict[str, Dict[str, str]] = {}
     for p in tracked_editable_files(root):
@@ -392,21 +395,51 @@ def analyse_round(
             diff_blocks.append(f"### `{rel}` (+{added}/-{removed} lines)\n```diff\n" + "\n".join(udiff[:80]) + "\n```")
             # Never auto-learn from PII-bearing title pages or cover letters
             if rel not in PII_EXCLUDED_LEARN:
-                try:
-                    roshermes.record_lesson(
-                        guidance=f"Human researcher revised {roshermes._file_area(rel)} during human_review (+{added}/-{removed} lines)",
-                        before=prev_text,
-                        after=cur_text,
-                        stage="human_review",
-                        file_rel=rel,
-                        discipline=discipline,
-                        journal=journal,
-                        evidence_kind="human_review_edit",
-                        env=env,
-                    )
-                    lessons_recorded += 1
-                except ValueError:
-                    pass
+                inferred = roshermes.infer_edit_lessons(prev_text, cur_text, rel)
+                if inferred:
+                    for item in inferred:
+                        try:
+                            roshermes.record_lesson(
+                                guidance=item["guidance"],
+                                before=prev_text,
+                                after=cur_text,
+                                stage=item["stage"],
+                                file_rel=rel,
+                                category=item["category"],
+                                discipline=discipline,
+                                journal=journal,
+                                project=proj_slug,
+                                source=rel,
+                                pattern=item.get("pattern", ""),
+                                kind=item.get("kind", "gate"),
+                                evidence_kind="human_review_correction",
+                                env=env,
+                            )
+                            lessons_recorded += 1
+                            inferred_proposals += 1
+                        except ValueError:
+                            pass
+                else:
+                    try:
+                        roshermes.record_lesson(
+                            guidance=f"Human researcher revised {roshermes._file_area(rel)} during human_review (+{added}/-{removed} lines)",
+                            before=prev_text,
+                            after=cur_text,
+                            stage="human_review",
+                            file_rel=rel,
+                            discipline=discipline,
+                            journal=journal,
+                            project=proj_slug,
+                            source=rel,
+                            evidence_kind="human_review_edit",
+                            env=env,
+                        )
+                        lessons_recorded += 1
+                    except ValueError:
+                        pass
+
+    if inferred_proposals:
+        roshermes.propose_rules(min_repeats=1, env=env)
 
     gate_rep = run_checks(root, state)
 

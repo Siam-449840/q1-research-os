@@ -154,3 +154,5 @@ error_id,category,error,controls,enforcement,residual_risk
 153,Literature,"Wrong-paper OA redirects, paywall/Cloudflare stubs, garbled CID PDFs, or structurally truncated PDFs accepted as verified full-text sources",C135;C100;C12,fail-closed gate,low
 154,Statistics,"Reported-statistics internal mathematical impossibilities (GRIM-impossible integer-scale means, inverted/non-containing confidence intervals, or df exceeding N - 1 / N - 2)",C136;C40,fail-closed gate,low
 155,Publication,"Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata)",C137;C127;H22,fail-closed gate + human gate,low
+156,Manuscript,"Reused, duplicated, or misnumbered figure captions copied across distinct figures in FIGURE_MANIFEST.csv or manuscript prose",C120;H14,fail-closed gate + human gate,low
+157,Agent behaviour,"Learned Hermes rule leaking across stage, project, or discipline scopes via substring matching or overriding the target journal writing_profile",C125;C130;H30,fail-closed gate + human gate,low

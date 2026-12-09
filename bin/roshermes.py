@@ -210,10 +210,19 @@ def lesson_signature(
     discipline: str = "*",
     journal: str = "*",
     kind: str = "lint",
+    project: str = "*",
 ) -> str:
     norm = re.sub(r"\s+", " ", NUM_SEQ_RE.sub("N", (pattern or guidance).lower())).strip()
-    key = f"{category}|{kind}|{stage or '*'}|{discipline or '*'}|{journal or '*'}|{norm[:140]}"
+    proj = (project or "*").strip().lower()
+    proj_part = f"|{proj}" if proj not in {"", "*"} else ""
+    key = f"{category}|{kind}|{stage or '*'}|{discipline or '*'}|{journal or '*'}{proj_part}|{norm[:140]}"
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+
+
+def _clean_scope(val: str) -> str:
+    tokens = [re.sub(r"[^a-z0-9_* -]", "", t.strip().lower()).strip() for t in re.split(r"[,;]", val or "*") if t.strip()]
+    cleaned = [t for t in tokens if t]
+    return ",".join(cleaned) if cleaned else "*"
 
 
 def record_lesson(
@@ -226,6 +235,8 @@ def record_lesson(
     category: str = "",
     discipline: str = "*",
     journal: str = "*",
+    project: str = "*",
+    source: str = "",
     pattern: str = "",
     kind: str = "lint",
     evidence_kind: str = "human_edit",
@@ -245,12 +256,14 @@ def record_lesson(
         raise ValueError("lesson requires guidance text or a non-empty before/after edit")
     clean_pattern = validate_safe_pattern(scrub_lesson_text(pattern, keep_regex=True)) if pattern else ""
     cat = category if category in CATEGORIES else infer_category(f"{guidance} {file_rel}", file_rel)
-    clean_stage = re.sub(r"[^a-z0-9_* -]", "", (stage or "*").strip().lower()) or "*"
-    clean_disc = re.sub(r"[^a-z0-9_* -]", "", (discipline or "*").strip().lower()) or "*"
+    clean_stage = _clean_scope(stage)
+    clean_disc = _clean_scope(discipline)
+    clean_proj = _clean_scope(project)
     clean_journal = scrub_lesson_text(journal or "*")[:80] or "*"
+    clean_source = scrub_lesson_text((source or file_rel or "").replace("\\", "/"))[:160]
     sig = lesson_signature(
         cat, clean_stage, clean_guidance if guidance else diff_sig, clean_pattern,
-        discipline=clean_disc, journal=clean_journal, kind=kind,
+        discipline=clean_disc, journal=clean_journal, kind=kind, project=clean_proj,
     )
 
     lesson: Dict[str, object] = {
@@ -263,6 +276,8 @@ def record_lesson(
         "stage": clean_stage,
         "discipline": clean_disc,
         "journal": clean_journal,
+        "project": clean_proj,
+        "source": clean_source,
         "file_area": _file_area(file_rel),
         "evidence_kind": evidence_kind,
         "guidance": clean_guidance,
@@ -358,6 +373,8 @@ def cluster_lessons(min_repeats: int = 2, env: Optional[Mapping[str, str]] = Non
             "stage": str(latest.get("stage", "*")),
             "discipline": str(latest.get("discipline", "*")),
             "journal": str(latest.get("journal", "*")),
+            "project": str(latest.get("project", "*")),
+            "source": str(latest.get("source", "") or latest.get("file_area", "")),
             "guidance": str(latest.get("guidance", "")),
             "anti_pattern": next((str(x.get("anti_pattern", "")) for x in reversed(items) if x.get("anti_pattern")), ""),
         })
@@ -401,6 +418,8 @@ def propose_rules(min_repeats: int = 2, env: Optional[Mapping[str, str]] = None)
                 "stage": cl["stage"],
                 "discipline": cl["discipline"],
                 "journal": cl["journal"],
+                "project": cl.get("project", "*"),
+                "source": cl.get("source", ""),
                 "guidance": cl["guidance"],
                 "anti_pattern": cl["anti_pattern"],
                 "lesson_ids": cl["lesson_ids"],
@@ -485,9 +504,142 @@ def rollback_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str
     return proposals.get(rule_id) or {"id": rule_id, "status": "rolled_back"}
 
 
-def _project_context(root: Optional[Path]) -> Tuple[str, str]:
+_CAUSAL_REMOVE_RE = re.compile(
+    r"\b(proves|proved|causes|caused|drives|drove|determines|determined|guarantees|guaranteed)\b",
+    re.I,
+)
+_HEDGE_ADD_RE = re.compile(
+    r"\b(associated with|correlates? with|correlated with|suggests?|indicates?|appears? to|tends? to|"
+    r"co-occurs? with|may reflect|linked to|consistent with)\b",
+    re.I,
+)
+_CAP_FIG_NUM_RE = re.compile(r"\bFig(?:ure)?\.?\s*(\d+)\b", re.I)
+_PLURAL_VOICE_RE = re.compile(r"\b(?:we|our)\b")
+_SINGULAR_VOICE_RE = re.compile(r"\b(?:I|my|this study|this paper|this work)\b")
+
+
+def infer_edit_lessons(before: str, after: str, file_rel: str) -> List[Dict[str, str]]:
+    """Infer scrubbed, actionable researcher correction lessons from a before/after diff without copying prose."""
+    if not before or not after or before == after:
+        return []
+    b_lines = before.splitlines()
+    a_lines = after.splitlines()
+    removed_lines: List[str] = []
+    added_lines: List[str] = []
+    for ln in difflib.unified_diff(b_lines, a_lines, n=0, lineterm=""):
+        if ln.startswith("-") and not ln.startswith("---"):
+            removed_lines.append(ln[1:])
+        elif ln.startswith("+") and not ln.startswith("+++"):
+            added_lines.append(ln[1:])
+    if not removed_lines or not added_lines:
+        return []
+    removed_blob = "\n".join(removed_lines)
+    added_blob = "\n".join(added_lines)
+    out: List[Dict[str, str]] = []
+    low_rel = (file_rel or "").replace("\\", "/").lower()
+
+    # 1) Causal verb -> hedged observational phrasing
+    if low_rel.endswith(".md"):
+        rem_verbs = sorted({m.group(1).lower() for m in _CAUSAL_REMOVE_RE.finditer(removed_blob)})
+        add_verbs = {m.group(1).lower() for m in _CAUSAL_REMOVE_RE.finditer(added_blob)}
+        dropped_causal = [v for v in rem_verbs if v not in add_verbs]
+        if dropped_causal and _HEDGE_ADD_RE.search(added_blob):
+            pat = r"\b(?:" + "|".join(re.escape(v) for v in dropped_causal[:6]) + r")\b"
+            out.append({
+                "category": "prose",
+                "stage": "manuscript",
+                "kind": "gate",
+                "pattern": pat,
+                "guidance": "Use hedged observational verbs (e.g. associated with, suggests) instead of causal verbs in non-causal results",
+            })
+
+        # 2) US <-> UK spelling consistency edit
+        import roslang
+        rem_words = set(re.findall(r"\b[a-z]+\b", removed_blob.lower()))
+        add_words = set(re.findall(r"\b[a-z]+\b", added_blob.lower()))
+        uk_to_us = sorted({uk for us, uk in roslang.US_UK_PAIRS if uk in rem_words and us in add_words and uk not in add_words})
+        us_to_uk = sorted({us for us, uk in roslang.US_UK_PAIRS if us in rem_words and uk in add_words and us not in add_words})
+        if uk_to_us and not us_to_uk:
+            pat = r"\b(?:" + "|".join(re.escape(w) for w in uk_to_us[:10]) + r")\b"
+            out.append({
+                "category": "prose",
+                "stage": "manuscript",
+                "kind": "gate",
+                "pattern": pat,
+                "guidance": "Enforce US English spelling consistently across the manuscript (avoid UK variants)",
+            })
+        elif us_to_uk and not uk_to_us:
+            pat = r"\b(?:" + "|".join(re.escape(w) for w in us_to_uk[:10]) + r")\b"
+            out.append({
+                "category": "prose",
+                "stage": "manuscript",
+                "kind": "gate",
+                "pattern": pat,
+                "guidance": "Enforce UK English spelling consistently across the manuscript (avoid US variants)",
+            })
+
+        # 3) Single-author voice correction (we/our -> I/this study)
+        if _PLURAL_VOICE_RE.search(removed_blob) and not _PLURAL_VOICE_RE.search(added_blob) and _SINGULAR_VOICE_RE.search(added_blob):
+            out.append({
+                "category": "prose",
+                "stage": "manuscript",
+                "kind": "gate",
+                "pattern": r"\b(?:we|our)\b",
+                "guidance": "Use singular author voice rather than first-person plural in a single-author paper",
+            })
+
+    # 4) Figure caption alignment correction (FIGURE_MANIFEST.csv or markdown image caption line)
+    is_caption_edit = low_rel.endswith("figure_manifest.csv") or any(
+        "![" in ln for ln in removed_lines + added_lines
+    )
+    if is_caption_edit:
+        rem_figs = {m.group(1) for m in _CAP_FIG_NUM_RE.finditer(removed_blob)}
+        add_figs = {m.group(1) for m in _CAP_FIG_NUM_RE.finditer(added_blob)}
+        pat = ""
+        # If a mismatched caption placeholder/stale phrase token (e.g. 'Runs as-is', 'draft caption', 'TBD') was removed
+        rem_low = removed_blob.lower()
+        add_low = added_blob.lower()
+        for bad_tok, bad_rx in (
+            ("stale label", r"\bstale\s+label\b"),
+            ("placeholder", r"\bplaceholder\b"),
+            ("draft caption", r"\bdraft\s+caption\b"),
+            ("reused caption", r"\breused\s+caption\b"),
+            ("todo caption", r"\btodo\s+caption\b"),
+        ):
+            if bad_tok in rem_low and bad_tok not in add_low:
+                pat = bad_rx
+                break
+        if not pat and rem_figs and add_figs and rem_figs != add_figs:
+            old_n = sorted(rem_figs - add_figs)
+            if old_n:
+                pat = rf"\bFig(?:ure)?\.?\s*{re.escape(old_n[0])}\b"
+        out.append({
+            "category": "caption",
+            "stage": "figures,manuscript",
+            "kind": "gate" if pat else "playbook",
+            "pattern": pat,
+            "guidance": "Verify every figure caption in FIGURE_MANIFEST.csv matches the plotted figure number, panel labels, and axis labels exactly",
+        })
+    return out
+
+
+def project_slug(root: Optional[Path]) -> str:
     if not root:
-        return "*", "*"
+        return "*"
+    slug = ""
+    try:
+        st = load_state(root)
+        slug = str(st.get("project_id") or st.get("project") or "").strip().lower()
+    except (OSError, ValueError, SystemExit):
+        slug = ""
+    if not slug:
+        slug = root.resolve().name.strip().lower()
+    return re.sub(r"[^a-z0-9_-]", "-", slug).strip("-") or "*"
+
+
+def _project_context(root: Optional[Path]) -> Tuple[str, str, str]:
+    if not root:
+        return "*", "*", "*"
     discipline = "*"
     try:
         st = load_state(root)
@@ -496,10 +648,12 @@ def _project_context(root: Optional[Path]) -> Tuple[str, str]:
         pass
     journal = "*"
     profile = read_text(root / "submission/JOURNAL_PROFILE.md")
-    m = re.search(r"^\s*-\s*Journal\s*:\s*(.+)$", profile, re.I | re.M)
-    if m and m.group(1).strip() and not m.group(1).strip().startswith("<"):
-        journal = m.group(1).strip().lower()
-    return discipline, journal
+    m = re.search(r"^\s*-\s*\*{0,2}Journal\*{0,2}\s*:\s*(.+)$", profile, re.I | re.M)
+    if m:
+        j = m.group(1).strip().strip("*").strip()
+        if j and not j.startswith("<"):
+            journal = j.lower()
+    return discipline, journal, project_slug(root)
 
 
 def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Path:
@@ -559,13 +713,60 @@ def read_project_pin(root: Optional[Path], strict: bool = False) -> Optional[Dic
 
 
 def _matches_scope(rule_val: str, target_val: str) -> bool:
+    """Exact token matching on comma/semicolon-separated scopes (never substring matching, preventing leaks). [E157]"""
     rv = (rule_val or "*").strip().lower()
     tv = (target_val or "*").strip().lower()
     if rv in {"", "*", "all", "any"}:
         return True
     if tv in {"", "*"}:
         return False
-    return rv == tv or rv in tv
+    tokens = [t.strip() for t in re.split(r"[,;]", rv) if t.strip()]
+    return tv in tokens
+
+
+_RULE_US_SPELLING_RE = re.compile(r"\b(?:us|american)\s+(?:english\s+)?spelling\b|\bavoid\s+uk\b", re.I)
+_RULE_UK_SPELLING_RE = re.compile(r"\b(?:uk|british)\s+(?:english\s+)?spelling\b|\bavoid\s+us\b", re.I)
+_RULE_PLURAL_VOICE_RE = re.compile(r"\b(?:use|prefer|enforce)\s+(?:first-person\s+plural|plural\s+voice|['\"]?we['\"]?)\b", re.I)
+_RULE_SINGULAR_VOICE_RE = re.compile(r"\b(?:singular\s+author\s+voice|avoid\s+['\"]?we['\"]?|single-author)\b", re.I)
+
+
+def _conflicts_with_project_guide(rule: Mapping[str, object], root: Optional[Path]) -> str:
+    """Return a non-empty reason if an accepted Hermes rule conflicts with this project's journal guide or writing_profile. [E157]"""
+    if not root:
+        return ""
+    import roslang
+    try:
+        st = load_state(root) if (root / ".ros/state.json").is_file() else {}
+    except (OSError, ValueError, SystemExit):
+        st = {}
+    wp = roslang.effective_writing_profile(root, st)
+    if not wp:
+        return ""
+    variant = str(wp.get("english_variant") or "").strip().upper()
+    authors = str(wp.get("author_count") or "").strip().lower()
+    lang = str(wp.get("manuscript_language") or "English").strip().lower()
+    guidance = str(rule.get("guidance") or "")
+    pattern = str(rule.get("anti_pattern") or "")
+
+    # 1) Spelling-variant conflict against journal guide / writing_profile
+    uk_words = {uk for _, uk in roslang.US_UK_PAIRS}
+    us_words = {us for us, _ in roslang.US_UK_PAIRS}
+    pat_toks = set(re.findall(r"[a-z]{4,}", pattern.lower()))
+    enforces_us = bool(_RULE_US_SPELLING_RE.search(guidance)) or (bool(pat_toks & uk_words) and not (pat_toks & us_words))
+    enforces_uk = bool(_RULE_UK_SPELLING_RE.search(guidance)) or (bool(pat_toks & us_words) and not (pat_toks & uk_words))
+    if variant == "UK" and enforces_us:
+        return "conflicts with project writing_profile english_variant=UK"
+    if variant == "US" and enforces_uk:
+        return "conflicts with project writing_profile english_variant=US"
+    if lang not in {"", "english", "en"} and (enforces_us or enforces_uk):
+        return f"English spelling rule skipped for manuscript_language={lang}"
+
+    # 2) Author-count voice conflict
+    if authors == "single" and _RULE_PLURAL_VOICE_RE.search(guidance):
+        return "conflicts with project writing_profile author_count=single"
+    if authors == "multi" and _RULE_SINGULAR_VOICE_RE.search(guidance):
+        return "conflicts with project writing_profile author_count=multi"
+    return ""
 
 
 def active_rules(
@@ -574,13 +775,15 @@ def active_rules(
     stage: str = "*",
     discipline: str = "",
     journal: str = "",
+    project: str = "",
     env: Optional[Mapping[str, str]] = None,
     strict: bool = False,
 ) -> List[Dict[str, object]]:
     """Return active rules for this project & context. Uses pinned rules if `.ros/hermes_rules_pin.json` exists."""
-    proj_disc, proj_journal = _project_context(root)
+    proj_disc, proj_journal, proj_id = _project_context(root)
     disc = discipline or proj_disc
     jour = journal or proj_journal
+    proj = project or proj_id
     pin = read_project_pin(root, strict=strict)
     if pin is not None:
         pool = [r for r in pin.get("rules", []) if isinstance(r, dict)]
@@ -594,6 +797,10 @@ def active_rules(
             continue
         if not _matches_scope(str(r.get("journal", "*")), jour):
             continue
+        if not _matches_scope(str(r.get("project", "*")), proj):
+            continue
+        if _conflicts_with_project_guide(r, root):
+            continue
         matched.append(r)
     return sorted(matched, key=lambda r: str(r.get("id", "")))
 
@@ -604,10 +811,11 @@ def applicable_lessons_prompt(
     *,
     discipline: str = "",
     journal: str = "",
+    project: str = "",
     env: Optional[Mapping[str, str]] = None,
 ) -> List[str]:
     """Format accepted, context-matching Hermes lessons for Studio brain prompts (rejects prompt injection)."""
-    rules = active_rules(root, stage=stage, discipline=discipline, journal=journal, env=env)
+    rules = active_rules(root, stage=stage, discipline=discipline, journal=journal, project=project, env=env)
     out: List[str] = []
     for r in rules:
         g = str(r.get("guidance", "")).strip()
@@ -637,6 +845,8 @@ def check_hermes_rules(
         return rep
 
     ms_files = manuscript_files(root)
+    fig_manifest = root / "ledgers/FIGURE_MANIFEST.csv"
+    caption_files = list(ms_files) + ([fig_manifest] if fig_manifest.is_file() else [])
     code_files = (
         sorted(p for p in (root / "analysis").rglob("*")
                if p.is_file() and p.suffix.lower() in {".py", ".r", ".jl"} and "tests" not in p.parts)
@@ -656,7 +866,12 @@ def check_hermes_rules(
         except (ValueError, re.error) as exc:
             rep.block(f"Hermes rule {rid} has invalid/unsafe anti_pattern ({exc}) [C125]")
             continue
-        targets = code_files if cat in {"stats", "cleaning"} and code_files else ms_files
+        if cat in {"stats", "cleaning"} and code_files:
+            targets = code_files
+        elif cat in {"caption", "figure"}:
+            targets = caption_files
+        else:
+            targets = ms_files
         for p in targets:
             text = strip_code(read_text(p)) if p.suffix == ".md" else read_text(p)
             m = None

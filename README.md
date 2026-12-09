@@ -17,7 +17,7 @@ major decisions and only you submit.**
 > **Honest promise.** No tool can guarantee that a journal accepts your paper. What Q1 Research OS removes are the
 > avoidable, mechanical, and integrity reasons for desk rejection or retraction: invented references, unprovenanced
 > numbers, data leakage, vacuous tests, silent scope creep, unseeded ML runs, caption/figure mismatches, academic
-> language violations, and unverified LaTeX templates. It maps **155 known failure modes** to **167 controls**
+> language violations, and unverified LaTeX templates. It maps **157 known failure modes** to **167 controls**
 > (**137 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
 
 ---
@@ -429,7 +429,7 @@ asks you to confirm **30 human checklist items** (`H01`–`H30`) across the **6 
 
 ## 12. How fabrication and mistakes are blocked
 
-Q1 Research OS maps **155 known failure modes** (`E1`–`E155`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
+Q1 Research OS maps **157 known failure modes** (`E1`–`E157`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
 [v4 failure-mode hunt](docs/v4/NEW_FAILURE_MODES.md), [AST-pinned data-flow map](docs/DATA_FLOWS.md)) to **167 controls**: **137 automated** fail-closed checks
 (`C01`–`C137`) and **30 human** checklist items (`H01`–`H30`). `tests/test_controls.py` fails CI if any error lacks a
 control, or any control lacks a live implementation or passing test.
@@ -465,8 +465,8 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **556 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **574 mutants** across **26 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Automated tests:** **571 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Targeted mutation testing:** **586 mutants** across **27 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
 - **Pilot study** ([docs/PILOT_2026-11.md](docs/PILOT_2026-11.md)): Cross-country cereal-yield study whose real defects (`RC-01`–`RC-14`) directly drove `C120`–`C127`. *(Time saved vs a manual baseline is **unverified**.)*
 - **Four brains & desktop platforms:** Multi-brain instruction/skill/context/shim/gate parity is verified via `tests/test_v4_brains.py` (using recorded transcripts where external CLIs are absent; live CLI invocation on `claude`/`codex`/`opencode`/`agy` on this host is **unverified**). Desktop macOS/Windows/Linux builds + bundle-parity smoke checks run in GitHub Actions (`.github/workflows/release.yml`).
@@ -474,7 +474,7 @@ control, or any control lacks a live implementation or passing test.
 ## 15. Honest limits
 
 - **No acceptance guarantee.** Scientific significance, novelty, and editorial taste remain human judgments.
-- **27 of 155 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
+- **27 of 157 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
 - **No AI-detector guarantee.** `C74`/`C130` enforce formal academic register and remove chatbot residue; they never promise "undetectable" prose. Declare AI use accurately (`C117`, `H28`).
 - **Unverified items are stated plainly.** Time saved vs manual workflows ("90–95%" — *unverified*), live external brain CLIs not installed on the verification host, and live `latexmk`/LibreOffice compilation on hosts lacking TeX/LibreOffice are reported honestly in `docs/v4/VALIDATION_REPORT.md`.
 
