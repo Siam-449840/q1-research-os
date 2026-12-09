@@ -5,29 +5,37 @@ description: Systematic, logged, legal literature search, OpenAlex citation snow
 
 # Literature Toolkit (`understanding`, `literature`, `manuscript`)
 
-Every search query, reference, and source text MUST be produced by logged tools and verified against primary registries (`C01`–`C08`, `C16`–`C20`, `C49`, `C63`, `C69`, `C100`). Never write BibTeX from memory, never hand-write `literature/text/<key>.txt`, and never use shadow libraries (`Sci-Hub` is refused by host).
+Every search query, reference, and source text MUST be produced by logged tools and verified against primary registries (`C01`–`C08`, `C16`–`C20`, `C49`, `C63`, `C69`, `C100`, `C133`–`C135`). Never write BibTeX from memory, never hand-write `literature/text/<key>.txt`, and never use shadow libraries (`Sci-Hub` is refused by host).
 
 ## Step-by-Step Workflow (One Action Per Step)
 
 1. Run `rosctl context literature`, read every manifest file (including `.ros/domain/DOMAIN.md`), save `.ros/context/literature_<run>.md`, and verify with `rosctl context literature --check` (`C128`).
 2. Write `literature/SEARCH_PROTOCOL.md` (>= 80 words) defining concept blocks, synonyms from `.ros/domain/DOMAIN.md`, date range, inclusion/exclusion rules, grey/regional strategy, and stopping rule.
-3. Run >= 10 logged queries across >= 3 sources (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `core`), including at least 1 `counter-evidence` query and 1 `grey/regional` query (`C16`–`C19`):
+3. Run >= 10 logged queries across >= 3 built-in open APIs (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `europe_pmc`, `dblp`, or optional `core`), including at least 1 `counter-evidence` query and 1 `grey/regional` query (`C16`–`C19`):
    ```bash
    rosctl search "<query>" --source openalex --purpose main --year-from 2015
    rosctl search "<query>" --source crossref --purpose counter-evidence
-   rosctl search "<query>" --source core --purpose grey/regional
+   rosctl search "<query>" --source europe_pmc --purpose grey/regional
    ```
    - **If a network source fails or returns 0 hits:** stop and report the exact error or log the zero-hit search honestly; never edit `ledgers/SEARCH_LOG.csv` hit counts to disagree with `literature/search_raw/*.json` (`C19`).
-4. Optional free citation snowballing on the 3–5 closest DOIs:
+4. Run first-class forward/backward citation snowballing on the 3–5 closest DOIs or `@citekey`s (OpenAlex + Semantic Scholar fallback, multi-seed co-citation counts, `refs.bib` / screening status annotations, logged automatically to `ledgers/SEARCH_LOG.csv` and `ledgers/SNOWBALL_CANDIDATES.csv`):
    ```bash
-   python3 .claude/skills/q1-literature/scripts/snowball_openalex.py --doi <DOI> --direction both
+   rosctl snowball <DOI_1> <DOI_2> --direction both --limit 25
    ```
-   (Use `.agent/skills/...` or `.agents/skills/...` if your brain reads those folders; pass `--dry-run` first to inspect endpoints.)
-5. Add every candidate paper ONLY via DOI resolution (`C01`–`C04`):
+   Optional structured screening & exact PRISMA 2020 ledger (`C133`):
+   ```bash
+   rosctl screen import
+   rosctl screen decide --id R00001 --decision include --stage-screened full_text --tier primary_empirical
+   rosctl screen decide --id R00002 --decision exclude --stage-screened title_abstract --reason "out of scope"
+   rosctl screen prisma
+   rosctl screen check
+   ```
+5. Add every candidate paper ONLY via DOI resolution (`C01`–`C04`, `C134`):
    ```bash
    rosctl add-ref 10.1111/ecog.02881 10.1016/j.agrformet.2021.108555
    ```
-   - **If a DOI does not resolve or flags retracted (`C04`):** stop, do NOT cite it, and inform the researcher.
+   - **If a DOI does not resolve, flags retracted (`C04`/`C134`), is a superseded preprint with a published peer-reviewed DOI, or links to a rejected/withdrawn OpenReview submission (`C134`):** stop, upgrade to the peer-reviewed DOI or remove it, and inform the researcher.
+   - Optionally push verified references (and legal local PDFs) to local Zotero 7 (`127.0.0.1:23119`, refuses unverified entries): `rosctl zotero push --with-pdf`.
 6. Verify all entries in `refs/refs.bib` and write `ledgers/REFERENCE_VERIFICATION.csv`:
    ```bash
    rosctl verify-refs

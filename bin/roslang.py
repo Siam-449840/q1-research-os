@@ -79,7 +79,7 @@ _BULLET_PATTERNS = {
 }
 _PRIMARY_JOURNAL_LINE = re.compile(r"^\s*[-*]\s*\*\*Primary\s+target\s+journal:\*\*\s*([^;\n]+)", re.I | re.M)
 _PRIMARY_JOURNAL_URL = re.compile(r"^\s*[-*]\s*\*\*Primary\s+target\s+journal:\*\*[^\n]*(https?://\S+)", re.I | re.M)
-_PROFILE_JOURNAL_LINE = re.compile(r"^\s*[-*]\s*\*\*Journal:\*\*\s*([^\n(]+)", re.I | re.M)
+_PROFILE_JOURNAL_LINE = re.compile(r"^\s*[-*]\s*\*{0,2}Journal\s*:\*{0,2}\s*([^\n(]+)", re.I | re.M)
 
 
 def _clean_val(raw: str) -> str:
@@ -254,7 +254,7 @@ def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_g
 # --------------------------------------------------------------------------- Academic language rules [C130]
 
 SECOND_PERSON_RE = re.compile(r"\b(you|your|yours|yourself|yourselves)\b", re.I)
-FIRST_PLURAL_RE = re.compile(r"\b(we|our|ours|ourselves|us)\b", re.I)
+FIRST_PLURAL_RE = re.compile(r"\b(?:[Ww]e|WE|[Oo]ur|OUR|[Oo]urs|OURS|[Oo]urselves|OURSELVES|us)\b")
 FIRST_SINGULAR_RE = re.compile(
     r"(?<!\bType\s)(?<!\bPhase\s)(?<!\bClass\s)(?<!\bStage\s)(?<!\bTable\s)(?<!\bFigure\s)(?<!\bPart\s)"
     r"(?<![A-Za-z0-9\-])I(?![A-Za-z0-9\-])"
@@ -311,12 +311,20 @@ ANTHRO_RE = re.compile(
 CAUSAL_VERB_RE = re.compile(r"(?<!-)\b(causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b", re.I)
 CAUSAL_DISCLAIM_RE = re.compile(
     r"\b(?:not\s+cause|no\s+causal|cannot\s+establish|non-causal|does\s+not\s+imply|rival\s+explanation|"
-    r"(?:root|main|leading|primary|major|common|underlying)\s+causes)\b"
+    r"(?:root|main|leading|primary|major|common|underlying)\s+causes|"
+    r"no\s+(?:single\s+)?\w+\s+(?:drove|drives|caused|causes)|"
+    r"(?:test|check|assess|evaluate|examine|ask)\s+whether\b[^\n.!?]{0,90}\b(?:drives|drove|causes|caused|leads\s+to|led\s+to))\b"
     r"|\b(?:data\s+leakage|leakage|overfitting|autocorrelation|missingness|selection\s+bias|reporting\s+bias|"
     r"small\s+sample\s+size|truncation|rounding|class\s+imbalance)\b[^\n.!?]{0,60}"
     r"\b(?:causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b",
     re.I,
 )
+_PROPER_NOUN_US_RE = re.compile(
+    r"\b(?:NASA|Langley|Research|National|Medical|Clinical|Climate|Space|Science|University|Data|Cancer)\s+"
+    r"(?:[A-Z][a-z]+\s+){0,2}Center\b|\bCenter\s+for\s+[A-Z]",
+)
+_CREDIT_SECTION_RE = re.compile(r"\b(?:credit|author\s+contributions?|contributor\s+roles?)\b", re.I)
+_NEGATED_REPORT_RE = re.compile(r"\b(?:not|never|neither|nor|cannot|could\s+not)\s+(?:be\s+)?(?:demonstrated|proved|confirmed|established|shown)\b", re.I)
 
 BOOSTED_VERB_RE = re.compile(
     r"\b(demonstrates?|confirms?|proves?|conclusively\s+shows?|establishes?\s+definitively)\b", re.I
@@ -513,11 +521,12 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
                     'suggested fix: use neutral verbs such as "examines", "reports", or "indicates" [C130, E145]'
                 )
 
-            # 5. US/UK spelling collection [E147]
-            if is_english_manuscript(profile):
-                for mu in US_WORD_RE.finditer(line):
+            # 5. US/UK spelling collection [E147] (skip CRediT role names required by C108 and proper-noun Centers)
+            if is_english_manuscript(profile) and not _CREDIT_SECTION_RE.search(section):
+                spell_line = _PROPER_NOUN_US_RE.sub(" ", line)
+                for mu in US_WORD_RE.finditer(spell_line):
                     us_hits.append((rel, lineno, mu.group(1)))
-                for mk in UK_WORD_RE.finditer(line):
+                for mk in UK_WORD_RE.finditer(spell_line):
                     uk_hits.append((rel, lineno, mk.group(1)))
 
             # 6. Causal verbs on non-causal design [E148, E48]
@@ -542,20 +551,29 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
                         'suggested fix: hedge with "suggests", "indicates", or "is consistent with" [C130, E148]'
                     )
 
-            # 8. Reporting-verb stance upgrade vs CLAIM_SUPPORT.csv [E149]
-            m_sr = STRONG_REPORT_RE.search(line)
-            if m_sr and citekeys:
-                verb = next((g for g in m_sr.groups() if g), m_sr.group(0))
-                for k in citekeys:
-                    for row in claims_by_key.get(k, []):
-                        lvl = (row.get("support_level") or "").strip().lower()
-                        q = row.get("evidence_quote") or ""
-                        if (lvl and lvl != "supports") or TENTATIVE_QUOTE_RE.search(q):
-                            rep.block(
-                                f"{loc}: strong reporting verb '{verb}' upgrades tentative/partial source @{k}; "
-                                'suggested fix: match source stance using "suggested", "proposed", or "reported" [C130, E149]'
-                            )
-                            break
+            # 8. Reporting-verb stance upgrade vs CLAIM_SUPPORT.csv [E149] (sentence-scoped, skip negated)
+            if citekeys and STRONG_REPORT_RE.search(line):
+                for sent_orig in re.split(r"(?<=[.!?])\s+", orig):
+                    sent_keys = CITE_RE.findall(sent_orig)
+                    if not sent_keys:
+                        continue
+                    sent_clean = _strip_inline_noise(sent_orig)
+                    if _NEGATED_REPORT_RE.search(sent_clean):
+                        continue
+                    m_sr = STRONG_REPORT_RE.search(sent_clean)
+                    if not m_sr:
+                        continue
+                    verb = next((g for g in m_sr.groups() if g), m_sr.group(0))
+                    for k in sent_keys:
+                        for row in claims_by_key.get(k, []):
+                            lvl = (row.get("support_level") or "").strip().lower()
+                            q = row.get("evidence_quote") or ""
+                            if (lvl and lvl != "supports") or TENTATIVE_QUOTE_RE.search(q):
+                                rep.block(
+                                    f"{loc}: strong reporting verb '{verb}' upgrades tentative/partial source @{k}; "
+                                    'suggested fix: match source stance using "suggested", "proposed", or "reported" [C130, E149]'
+                                )
+                                break
 
             # 9. Bangla academic register checks [E150]
             if is_bangla_manuscript(profile, orig):

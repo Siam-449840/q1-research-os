@@ -1092,3 +1092,138 @@ def check_latex_submission(root: Path) -> Report:
             "compile with `rosctl export-latex --compile` on a TeX-equipped machine before submitting"
         )
     return rep
+
+
+# --------------------------------------------------------------------------- Double-blind residue verifier [C137, E155]
+
+DOUBLE_BLIND_RE = re.compile(r"\bdouble[- ]?(?:blind|anonymi[sz]ed)\b|(?<!single\s)(?<!single-)\banonymi[sz]ed\s+(?:peer\s+)?review\b", re.I)
+SINGLE_OR_OPEN_RE = re.compile(r"\b(?:single[- ]?(?:blind|anonymi[sz]ed)|open\s+peer\s+review|not\s+blinded)\b", re.I)
+BLIND_SECTION_RE = re.compile(
+    r"^#{1,3}\s*(?:acknowledgements?|author\s+contributions?|funding|conflicts?\s+of\s+interest|competing\s+interests?)\b",
+    re.I | re.M,
+)
+EMAIL_LEAK_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+PDF_AUTHOR_RE = re.compile(rb"/Author\s*\(([^)]{2,200})\)")
+MAX_DOCX_ENTRIES = 5000
+MAX_DOCX_XML_BYTES = 5_000_000
+
+
+def is_double_blind(root: Path) -> bool:
+    """True when submission/JOURNAL_PROFILE.md or submission/REQUIREMENTS.csv declares double-blind review."""
+    blob = read_text(root / "submission/JOURNAL_PROFILE.md") + "\n" + read_text(root / "submission/REQUIREMENTS.csv")
+    if not blob.strip():
+        return False
+    return bool(DOUBLE_BLIND_RE.search(blob)) and not bool(SINGLE_OR_OPEN_RE.search(blob))
+
+
+def _title_page_authors(root: Path) -> List[str]:
+    tp = read_text(root / "submission/TITLE_PAGE.md")
+    if not tp.strip():
+        return []
+    names: List[str] = []
+    for raw in tp.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or ":" in line[:28]:
+            continue
+        if "@" in line or "http://" in line or "https://" in line or "university" in line.lower() or "department" in line.lower():
+            continue
+        for part in re.split(r"[,;&]|\band\b", line):
+            cand = re.sub(r"[*†‡\d\[\]()]", "", part).strip()
+            words = [w for w in cand.split() if len(w) >= 2 and w[0].isupper()]
+            if len(words) >= 2:
+                names.append(" ".join(words))
+        if names:
+            break  # author line sits immediately after the title heading
+    return names
+
+
+def _read_zip_xml_bounded(zf: zipfile.ZipFile, info: zipfile.ZipInfo, rel: str, rep: Report) -> Optional[str]:
+    """Stream-read a DOCX XML member up to MAX_DOCX_XML_BYTES + 1; fail closed if oversized (zip-bomb guard)."""
+    with zf.open(info) as fh:
+        raw = fh.read(MAX_DOCX_XML_BYTES + 1)
+    if len(raw) > MAX_DOCX_XML_BYTES:
+        rep.block(f"{rel}: DOCX member '{info.filename}' exceeds {MAX_DOCX_XML_BYTES} bytes (zip-bomb guard) [C137, E155]")
+        return None
+    return raw.decode("utf-8", "replace")
+
+
+def _check_docx_blind_residue(docx_path: Path, rel: str, rep: Report) -> None:
+    """Inspect .docx XML metadata, comments, and tracked changes with fail-closed zip-bomb caps. [C137, E155]"""
+    try:
+        with zipfile.ZipFile(docx_path, "r") as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DOCX_ENTRIES:
+                rep.block(f"{rel}: archive exceeds {MAX_DOCX_ENTRIES} entries (zip-bomb guard) [C137, E155]")
+                return
+            names = {i.filename: i for i in infos}
+            if "docProps/core.xml" in names:
+                xml_txt = _read_zip_xml_bounded(zf, names["docProps/core.xml"], rel, rep)
+                if xml_txt is not None:
+                    for tag in ("creator", "lastModifiedBy"):
+                        m = re.search(rf"<[^:>]*:?{tag}[^>]*>([^<]+)</", xml_txt)
+                        if m and m.group(1).strip() and m.group(1).strip().lower() not in {"anonymous", "author", "unknown"}:
+                            rep.block(
+                                f"{rel}: DOCX metadata <{tag}> exposes '{m.group(1).strip()}' in double-blind submission "
+                                "(strip document properties before upload) [C137, E155]"
+                            )
+            if "word/comments.xml" in names:
+                cxml = _read_zip_xml_bounded(zf, names["word/comments.xml"], rel, rep)
+                if cxml is not None and ("<w:comment " in cxml or "<w:comment>" in cxml):
+                    rep.block(f"{rel}: DOCX contains residual review comments (word/comments.xml) [C137, E155]")
+            if "word/document.xml" in names:
+                dxml = _read_zip_xml_bounded(zf, names["word/document.xml"], rel, rep)
+                if dxml is not None:
+                    if "<w:ins " in dxml or "<w:del " in dxml:
+                        rep.block(f"{rel}: DOCX contains unaccepted tracked changes (w:ins/w:del) [C137, E155]")
+    except (OSError, zipfile.BadZipFile) as exc:
+        rep.block(f"{rel}: unreadable DOCX archive during blind-review check ({exc}) [C137, E155]")
+
+
+def check_blind_review(root: Path, force: bool = False) -> Report:
+    """Detect identity/metadata/tracked-change residue when double-blind review is declared. [C137, E155]"""
+    rep = Report("blind-review residue")
+    if not force and not is_double_blind(root):
+        return rep
+    authors = _title_page_authors(root)
+    text_targets = [*manuscript_files(root)]
+    out_dir = root / "submission/out"
+    if out_dir.is_dir():
+        text_targets.extend(sorted(out_dir.glob("*.tex")))
+
+    for path in text_targets:
+        rel = path.relative_to(root).as_posix()
+        txt = read_text(path)
+        for name in authors:
+            if re.search(rf"\b{re.escape(name)}\b", txt, re.I):
+                rep.block(f"{rel}: exposes author name '{name}' in a double-blind submission [C137, E155]")
+        for m_sec in BLIND_SECTION_RE.finditer(txt):
+            next_hdr = re.search(r"^#{1,3}\s+", txt[m_sec.end():], re.M)
+            end_pos = m_sec.end() + next_hdr.start() if next_hdr else len(txt)
+            tail = txt[m_sec.end():min(end_pos, m_sec.end() + 600)].lower()
+            if not any(tok in tail for tok in ("blinded", "redacted", "anonymized", "anonymised", "omitted for peer review", "removed for review")):
+                rep.block(
+                    f"{rel}: unblinded '{m_sec.group(0).strip()}' section in double-blind manuscript "
+                    "(move to Title Page or mark '[Redacted for peer review]') [C137, E155]"
+                )
+        for em in EMAIL_LEAK_RE.findall(txt):
+            if not em.lower().endswith(("example.com", "example.org")):
+                rep.block(f"{rel}: contains email address '{em}' in a double-blind submission [C137, E155]")
+                break
+
+    if out_dir.is_dir():
+        for docx in sorted(out_dir.glob("*.docx")):
+            _check_docx_blind_residue(docx, docx.relative_to(root).as_posix(), rep)
+        for pdf in sorted(out_dir.glob("*.pdf")):
+            try:
+                raw = pdf.read_bytes()
+            except OSError:
+                continue
+            m = PDF_AUTHOR_RE.search(raw)
+            if m:
+                author_val = m.group(1).decode("latin-1", "replace").strip()
+                if author_val and author_val.lower() not in {"anonymous", "author", "unknown"}:
+                    rep.block(
+                        f"{pdf.relative_to(root).as_posix()}: PDF /Author metadata exposes '{author_val}' "
+                        "in double-blind submission [C137, E155]"
+                    )
+    return rep

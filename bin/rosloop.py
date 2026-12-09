@@ -155,7 +155,7 @@ def latest_report(root: Path) -> Optional[Path]:
 def _proposal_refs(root: Path) -> set:
     """Citekeys the proposal cites, directly or through a DOI that refs.bib maps to a key."""
     text = read_text(root / PROPOSAL)
-    dois = {d.rstrip(".").lower() for d in re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", text)}
+    dois = set(extract_dois(text))
     by_doi = {rosrefs.norm_doi(rosrefs.bib_fields(body).get("doi", "")): key
               for key, body in parse_bib(root / "refs/refs.bib").items()}
     return set(CITE_RE.findall(text)) | {by_doi[d] for d in dois if d in by_doi}

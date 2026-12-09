@@ -118,16 +118,41 @@ ACTIONS: List[dict] = [
      "fields": [], "argv": lambda v: ["writing-profile", "check"]},
     # ---- literature
     {"id": "search", "group": "literature", "kind": "job", "network": True, "label": "Search the literature",
-     "label_bn": "সাহিত্য খুঁজুন", "help": "Searches a database, keeps the raw answer and logs the search.",
-     "help_bn": "একটি ডেটাবেসে খোঁজে, মূল উত্তর রেখে দেয় আর সার্চটি লগ করে।",
+     "label_bn": "সাহিত্য খুঁজুন", "help": "Searches a built-in open database, keeps the raw answer and logs the search.",
+     "help_bn": "একটি ওপেন ডেটাবেসে খোঁজে, মূল উত্তর রেখে দেয় আর সার্চটি লগ করে।",
      "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ"),
                 _f("source", "Source", "select", choices=["openalex", "crossref", "semantic_scholar", "arxiv",
-                                                          "pubmed", "core"], label_bn="উৎস"),
+                                                          "pubmed", "europe_pmc", "dblp", "core"], label_bn="উৎস"),
                 _f("purpose", "Purpose", "select", choices=["main", "counter-evidence", "grey/regional", "snowball"],
                    label_bn="উদ্দেশ্য"),
                 _f("year_from", "From year (optional)", label_bn="কোন সাল থেকে (ঐচ্ছিক)")],
      "argv": lambda v: ["search", v["query"], *_opt("--source", v.get("source", "")),
                         *_opt("--purpose", v.get("purpose", "")), *_opt("--year-from", v.get("year_from", ""))]},
+    {"id": "snowball", "group": "literature", "kind": "job", "network": True, "label": "Snowball citations",
+     "label_bn": "সাইটেশন স্নোবল করুন",
+     "help": "Finds citing and referenced papers from one or more seed DOIs or @citekeys, ranking co-citations.",
+     "help_bn": "এক বা একাধিক DOI বা @citekey থেকে citing ও referenced পেপার খুঁজে সহ-উদ্ধৃতি ক্রমে সাজায়।",
+     "fields": [_f("seeds", "Seed DOIs or @citekeys (space-separated)", required=True, label_bn="বীজ DOI বা @citekey"),
+                _f("direction", "Direction", "select", choices=["both", "citing", "references"], label_bn="দিক")],
+     "argv": lambda v: ["snowball", *shlex.split(v["seeds"]), *_opt("--direction", v.get("direction", ""))]},
+    {"id": "screen-import", "group": "literature", "kind": "job", "label": "Import screening candidates",
+     "label_bn": "স্ক্রিনিং তালিকা তৈরি",
+     "help": "Imports raw search and snowball results into ledgers/SCREENING_LOG.csv with guarded deduplication.",
+     "help_bn": "সার্চ ও স্নোবল ফলাফল যাচাইকৃত ডুপ্লিকেট বাদ দিয়ে ledgers/SCREENING_LOG.csv-এ আনে।",
+     "fields": [], "argv": lambda v: ["screen", "import"]},
+    {"id": "screen-prisma", "group": "literature", "kind": "job", "label": "Build PRISMA 2020 flow",
+     "label_bn": "PRISMA 2020 ফ্লো তৈরি",
+     "help": "Computes exact PRISMA 2020 counts from ledgers/SCREENING_LOG.csv into literature/PRISMA_FLOW.md.",
+     "help_bn": "ledgers/SCREENING_LOG.csv থেকে নির্ভুল PRISMA 2020 সংখ্যা literature/PRISMA_FLOW.md-এ লেখে।",
+     "fields": [], "argv": lambda v: ["screen", "prisma"]},
+    {"id": "zotero-push", "group": "literature", "kind": "job", "label": "Push verified refs to Zotero 7",
+     "label_bn": "যাচাইকৃত রেফারেন্স Zotero 7-এ পাঠান",
+     "help": "Sends verified refs.bib entries (and optional legal local PDFs) to local Zotero 7 on 127.0.0.1:23119.",
+     "help_bn": "যাচাইকৃত refs.bib এন্ট্রি (ও বৈধ স্থানীয় PDF) লোকাল Zotero 7-এ পাঠায়।",
+     "fields": [_f("keys", "Citekeys (optional, space-separated; empty = all verified)", label_bn="Citekey (খালি = সব)"),
+                _f("with_pdf", "Attach local legal PDFs", "check", label_bn="স্থানীয় বৈধ PDF যুক্ত করুন")],
+     "argv": lambda v: ["zotero", "push", *(shlex.split(v["keys"]) if v.get("keys") else []),
+                        *(["--with-pdf"] if v.get("with_pdf") else [])]},
     {"id": "add-ref", "group": "literature", "kind": "job", "network": True, "label": "Add references by DOI",
      "label_bn": "DOI দিয়ে reference যোগ",
      "help": "Fetches the official record for each DOI, makes a citekey and verifies it.",
@@ -482,7 +507,7 @@ def public_catalog() -> dict:
     return {"actions": [strip(a) for a in ACTIONS], "human": [strip(a) for a in HUMAN_ACTIONS]}
 
 
-MULTI_TOKEN_FIELDS = {"paths", "dois", "keys", "files"}
+MULTI_TOKEN_FIELDS = {"paths", "dois", "keys", "files", "seeds"}
 
 
 def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]:

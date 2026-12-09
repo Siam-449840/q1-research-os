@@ -438,7 +438,7 @@ DECIMAL_COMMA = re.compile(r"^-?\d+,\d+$")
 EXCEL_DATE = re.compile(r"^\d{1,2}-(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)$|^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)-\d{1,2}$", re.I)
 SCI_NOTATION_ID = re.compile(r"^\d+(\.\d+)?e\+\d+$", re.I)
 PII_HEADER = re.compile(r"(^|_)(name|full_?name|farmer_?name|phone|mobile|cell|email|e_?mail|nid|national_?id|address|village_?head)($|_)", re.I)
-PII_VALUE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(?:\+?880|0)1[3-9]\d{8}\b")
+PII_VALUE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+|(?<![\d.])(?:\+?880|0)1[3-9]\d{8}\b")
 MAX_SCAN_ROWS = 200_000
 
 
@@ -639,7 +639,7 @@ PROTOCOL_RULES = [
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"baseline", "ML needs named, equally tuned baselines [E53]"),
     (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
     (r"benchmark|public dataset|kaggle|imagenet|plantvillage|well-known dataset", r"contamination|leak|memori", "public benchmarks need a contamination/leakage statement [E109]"),
-    (r"genom|\bsequenc|rna-seq|gwas|snp|annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
+    (r"genom|\bsequenc|rna-seq|gwas|snp|(?:gene|genome|transcript|variant)\s+annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
     (r"github|repositor(y|ies)|mining software", r"bot|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
 ]
 

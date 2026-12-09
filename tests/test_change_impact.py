@@ -150,8 +150,11 @@ class TestChangeAndBlocked(TestEndToEnd):
         self.assertIn("intake", rosctl.load_state(self.proj)["passed"])
 
     def test_failed_gate_saves_blocked_state_and_resume_note(self):
+        self.assertEqual(self.gate("intake")[0], 1)
+        self.assertEqual(rosctl.load_state(self.proj)["blocked"]["stage"], "intake")
         self.write("PROPOSAL.md", EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
+        self.assertNotIn("blocked", rosctl.load_state(self.proj))
         self.s_understanding()
         code, _ = self.gate("understanding")  # checks pass, owner approval pending: that is not a block
         self.assertEqual(code, 1)

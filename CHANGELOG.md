@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased: v4.0 re-audit hardening & competitor adoptions (2026-12-09)
+
+- **Competitor adoptions (`C133`–`C137`, `E151`–`E155`):** multi-source paper search (`openalex`, `arxiv`, `pubmed`,
+  `europe_pmc`, `semantic_scholar`, `dblp`, `crossref`), citation snowballing, PRISMA 2020 screening ledger, hardened
+  citation verification (preprint supersession, Crossref retractions, OpenReview acceptance, balanced parenthesised DOIs),
+  3-signal PDF read-integrity preflight, GRIM/CI/df statistical arithmetic gate, double-blind identity-leak verifier,
+  and verified Zotero Connector push.
+- **Large-project scale & Merkle fingerprinting (`rosstages.py`, `rospacket.py`, `rosscope.py`, `rosv4.py`):**
+  tamper-evident Merkle subtree digests for large `results/<g>/<d>/` output directories (backward-compatible with legacy
+  flat-file manifests), stat-keyed manifest/hygiene/stats caches, and concise review-packet summaries.
+- **Caption, language, migration & scope fixes (`E156`, `rosv4.py`, `roslang.py`, `roslatex.py`, `rosctl.py`, `rosscope.py`):**
+  block reused/duplicate and misnumbered figure captions (`E156`), preserve inline backticks in caption SSOT comparison,
+  fix uppercase `"US"` country code vs `"us"` pronoun, CRediT role & proper-noun `"Research Center"` exemptions,
+  same-sentence `E149` scoping, `single anonymized review` detection in `C137`, `migrate` hash refresh & shell quoting,
+  collision-free `number_id` allocation, `BoolOp(Or)` vacuous assertion detection, and real-study friction root fixes.
+- **Hermes scoping, conflict suppression & edit inference (`E157`, `roshermes.py`, `roshuman.py`, `roscontext.py`):**
+  exact comma/semicolon scope matching (no substring leaks across stages/disciplines), explicit `project` scope,
+  journal-guide / `writing_profile` conflict suppression, scrubbed actionable lesson inference from `human_review` diffs
+  (always `pending` until human acceptance), `FIGURE_MANIFEST.csv` caption enforcement, and explicit `hermes_lessons` in
+  context `_manifest.json`.
+
 ## Unreleased: v3.2.0 desktop release (2026-12-05)
 
 - **Desktop app:** downloadable Research Studio for macOS (`.dmg`, Apple silicon), Windows (setup `.exe` and a

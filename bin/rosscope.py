@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import ast
 import csv
+import hashlib
 import json
 import math
+import os
 import re
 import sys
 import sysconfig
@@ -259,6 +261,12 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
     has_exec_context = bool(run_log or fig_man or clean_log or read_text(root / "protocol/PROTOCOL.md"))
     check_orphans = stage in {"", "analysis", "recompute", "figures", "manuscript", "review", "human_review", "submission"}
     if check_orphans and has_exec_context and scripts:
+        other_script_texts = []
+        adir = root / "analysis"
+        if adir.is_dir():
+            for sp in sorted(adir.rglob("*")):
+                if sp.is_file() and sp.suffix in {".py", ".R", ".sh"} and "archive" not in sp.relative_to(adir).parts:
+                    other_script_texts.append((sp, read_text(sp)))
         ref_blob = "\n".join(
             [plan_text]
             + [r.get("command", "") for r in run_log]
@@ -278,6 +286,8 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
             if UNREQUESTED_ANALYSIS_RE.search(p.name):
                 continue  # already blocked above
             if rel in ref_blob or p.name in ref_blob or p.stem in imported_stems:
+                continue
+            if any(sp != p and (rel in txt or p.name in txt) for sp, txt in other_script_texts):
                 continue
             rep.block(
                 f"unmapped/orphan script '{rel}' in analysis/ (not referenced in RUN_LOG, FIGURE_MANIFEST, "
@@ -316,6 +326,9 @@ def _is_trivial_assert(test_expr: ast.expr) -> bool:
         return bool(test_expr.value)
     if isinstance(test_expr, ast.UnaryOp) and isinstance(test_expr.op, ast.Not) and isinstance(test_expr.operand, ast.Constant):
         return not bool(test_expr.operand.value)
+    if isinstance(test_expr, ast.BoolOp) and isinstance(test_expr.op, ast.Or):
+        if any(_is_trivial_assert(v) for v in test_expr.values):
+            return True
     if (isinstance(test_expr, ast.Compare) and isinstance(test_expr.left, ast.Constant)
             and all(isinstance(c, ast.Constant) for c in test_expr.comparators)):
         return True
@@ -467,6 +480,8 @@ def _stdlib_names() -> Set[str]:
 
 def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
     has_dep_file, declared = _declared_packages(root)
+    allow_files, allow_pkgs = _load_allowlist(root)
+    declared |= allow_pkgs
     stdlib = _stdlib_names()
     fw_mods = {p.stem for p in (FRAMEWORK_ROOT / "bin").glob("*.py")}
     local_mods = {p.stem for p in (root / "analysis").rglob("*.py")} if (root / "analysis").is_dir() else set()
@@ -510,10 +525,12 @@ def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
                         "(or `# ros: allow-unseeded <reason>`) [C131, E140]"
                     )
         # 2. Undeclared third-party imports [E141]
-        if has_dep_file:
+        if has_dep_file and rel not in allow_files and p.name not in allow_files and not re.search(r"#\s*ros:\s*external-env\b", src):
             reported: Set[str] = set()
             for mod, lineno in _collect_imports(p):
                 if mod in stdlib or mod in local_mods or mod in fw_mods or mod in reported:
+                    continue
+                if re.search(r"#\s*ros:\s*allow-import\b", lines[lineno - 1] if 0 < lineno <= len(lines) else ""):
                     continue
                 cands = IMPORT_TO_PYPI.get(mod, {mod.lower(), mod.lower().replace("_", "-")})
                 if not (cands & declared):
@@ -543,9 +560,54 @@ def _retained_folders(root: Path) -> Set[str]:
     return {str(obj["folder"]).rstrip("/") + "/" for obj in entries if obj.get("folder")}
 
 
+_UNBOUNDED_CI_KEY_RE = re.compile(r"(?:^|[._])(?:ci_high|ci_low|or_ci|log_ci|(?:upper|lower)(?:_[a-z0-9]+)*)(?:\[\d+\])?$", re.I)
+_UNBOUNDED_CI_NOTE_RE = re.compile(r"\b(?:ci[ _]?(?:high|low|upper|lower)|not\s+rejected|unbounded|profile\s+ci|wild\s+cluster)\b", re.I)
+_NON_CI_METRIC_COL_RE = re.compile(r"(?:^|_)(?:rmse|mae|mse|r2|mean|median|sd|se|p_?val(?:ue)?|estimate|coef(?:ficient)?|score|acc(?:uracy)?|f1|auc|loss)(?:$|_)", re.I)
+_HYGIENE_CACHE_VER = 3
+
+
+def _hygiene_cache_path(root: Path) -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(str(Path.home()), ".cache")
+    key = hashlib.sha256(str(root.resolve()).encode("utf-8")).hexdigest()[:16]
+    return Path(base) / "q1-research-os" / "hygiene" / f"{key}.json"
+
+
+def _hygiene_stat_key(p: Path) -> str:
+    st = p.stat()
+    return f"{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}"
+
+
+def _load_hygiene_cache(root: Path) -> Dict[str, object]:
+    if os.name == "nt":
+        return {"off": True, "entries": {}, "dirty": False}
+    try:
+        data = json.loads(_hygiene_cache_path(root).read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("schema") == _HYGIENE_CACHE_VER and isinstance(data.get("entries"), dict):
+            return {"off": False, "entries": data["entries"], "dirty": False}
+    except (OSError, ValueError):
+        pass
+    return {"off": False, "entries": {}, "dirty": False}
+
+
+def _save_hygiene_cache(root: Path, cache: Dict[str, object]) -> None:
+    if cache.get("off") or not cache.get("dirty") or not (root / ".ros").is_dir():
+        return
+    target = _hygiene_cache_path(root)
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(f".{os.getpid()}.tmp")
+        tmp.write_text(json.dumps({"schema": _HYGIENE_CACHE_VER, "entries": cache["entries"]}), encoding="utf-8")
+        os.replace(tmp, target)
+        cache["dirty"] = False
+    except OSError:
+        pass
+
+
 def _scan_json_values(obj, rel: str, path: str, rep: Report) -> None:
     if isinstance(obj, float):
         if math.isnan(obj) or math.isinf(obj):
+            if math.isinf(obj) and _UNBOUNDED_CI_KEY_RE.search(path):
+                return
             rep.block(f"{rel} ({path}) contains non-finite value {obj} [C132, E142]")
     elif isinstance(obj, str):
         m = MOCK_TOKEN_RE.search(obj)
@@ -559,12 +621,61 @@ def _scan_json_values(obj, rel: str, path: str, rep: Report) -> None:
             _scan_json_values(v, rel, f"{path}[{i}]", rep)
 
 
+def _scan_one_result_file(p: Path, rel: str) -> Tuple[List[str], List[str]]:
+    """Scan one results/ or manuscript/tables/ file for NaN/Inf/mock placeholders [E142]."""
+    sub = Report("one")
+    suf = p.suffix.lower()
+    if suf == ".json":
+        try:
+            data = json.loads(read_text(p))
+            _scan_json_values(data, rel, "$", sub)
+        except ValueError as exc:
+            sub.block(f"{rel}: invalid JSON ({exc}) [C132, E142]")
+    elif suf in {".csv", ".tsv"}:
+        delim = "\t" if suf == ".tsv" else ","
+        try:
+            raw_csv = p.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            sub.warn(f"{rel}: contains non-UTF-8 bytes; scanned with replacement characters [C132]")
+            raw_csv = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return [], []
+        rows_iter = list(csv.reader(raw_csv.splitlines(), delimiter=delim))
+        header = [h.strip().lower() for h in rows_iter[0]] if rows_iter else []
+        for row_idx, row in enumerate(rows_iter, 1):
+            row_blob = " ".join(row)
+            for col_idx, cell in enumerate(row, 1):
+                c = cell.strip()
+                cl = c.lower()
+                if cl in NON_FINITE_CELLS:
+                    col_name = header[col_idx - 1] if col_idx - 1 < len(header) else ""
+                    if "inf" in cl and (
+                        _UNBOUNDED_CI_KEY_RE.search(col_name)
+                        or (not _NON_CI_METRIC_COL_RE.search(col_name) and _UNBOUNDED_CI_NOTE_RE.search(row_blob))
+                    ):
+                        continue
+                    sub.block(f"{rel}:{row_idx} col {col_idx} contains non-finite value '{c}' [C132, E142]")
+                elif MOCK_TOKEN_RE.search(c):
+                    tok = MOCK_TOKEN_RE.search(c).group(0)
+                    sub.block(f"{rel}:{row_idx} col {col_idx} contains mock/placeholder '{tok}' [C132, E142]")
+    elif suf in {".md", ".txt"}:
+        for lineno, line in enumerate(read_text(p).splitlines(), 1):
+            if MOCK_TOKEN_RE.search(line):
+                tok = MOCK_TOKEN_RE.search(line).group(0)
+                sub.block(f"{rel}:{lineno} contains mock/placeholder '{tok}' [C132, E142]")
+            elif re.search(r"(?:^|[|,\s=:])(?:NaN|-?Infinity|-?Inf)(?:$|[|,\s;])", line, re.I):
+                sub.block(f"{rel}:{lineno} contains non-finite NaN/Inf token [C132, E142]")
+    return sub.blockers, sub.warnings
+
+
 def check_output_hygiene(root: Path) -> Report:
     """Block NaN/Inf/mock placeholders in results/tables [E142], secrets/home paths [E143], and unresolved UNKNOWN markers [E144]. [C132]"""
     rep = Report("output hygiene")
     retained = _retained_folders(root)
+    hcache = _load_hygiene_cache(root)
+    centries: Dict[str, list] = hcache["entries"]  # type: ignore[assignment]
 
-    # 1. Scan results/ and manuscript/tables/ for NaN/Infinity/TODO/MOCK [E142]
+    # 1. Scan results/ and manuscript/tables/ for NaN/Infinity/TODO/MOCK [E142] (skip retained failed runs & quarantine/)
     for base in ("results", "manuscript/tables"):
         bdir = root / base
         if not bdir.is_dir():
@@ -572,40 +683,34 @@ def check_output_hygiene(root: Path) -> Report:
         for p in sorted(bdir.rglob("*")):
             if not p.is_file() or p.name in {".gitkeep", ".DS_Store"}:
                 continue
-            rel = p.relative_to(root).as_posix()
-            if any(rel.startswith(rf) for rf in retained):
-                continue
             suf = p.suffix.lower()
-            if suf == ".json":
+            if suf not in {".json", ".csv", ".tsv", ".md", ".txt"}:
+                continue
+            rel = p.relative_to(root).as_posix()
+            if any(rel.startswith(rf) for rf in retained) or "/quarantine/" in f"/{rel}":
+                continue
+            if not hcache["off"]:
                 try:
-                    data = json.loads(read_text(p))
-                    _scan_json_values(data, rel, "$", rep)
-                except ValueError as exc:
-                    rep.block(f"{rel}: invalid JSON ({exc}) [C132, E142]")
-            elif suf in {".csv", ".tsv"}:
-                delim = "\t" if suf == ".tsv" else ","
-                try:
-                    raw_csv = p.read_text(encoding="utf-8")
-                except UnicodeDecodeError:
-                    rep.warn(f"{rel}: contains non-UTF-8 bytes; scanned with replacement characters [C132]")
-                    raw_csv = p.read_text(encoding="utf-8", errors="replace")
+                    skey = _hygiene_stat_key(p)
                 except OSError:
                     continue
-                for row_idx, row in enumerate(csv.reader(raw_csv.splitlines(), delimiter=delim), 1):
-                    for col_idx, cell in enumerate(row, 1):
-                        c = cell.strip()
-                        if c.lower() in NON_FINITE_CELLS:
-                            rep.block(f"{rel}:{row_idx} col {col_idx} contains non-finite value '{c}' [C132, E142]")
-                        elif MOCK_TOKEN_RE.search(c):
-                            tok = MOCK_TOKEN_RE.search(c).group(0)
-                            rep.block(f"{rel}:{row_idx} col {col_idx} contains mock/placeholder '{tok}' [C132, E142]")
-            elif suf in {".md", ".txt"}:
-                for lineno, line in enumerate(read_text(p).splitlines(), 1):
-                    if MOCK_TOKEN_RE.search(line):
-                        tok = MOCK_TOKEN_RE.search(line).group(0)
-                        rep.block(f"{rel}:{lineno} contains mock/placeholder '{tok}' [C132, E142]")
-                    elif re.search(r"(?:^|[|,\s=:])(?:NaN|-?Infinity|-?Inf)(?:$|[|,\s;])", line, re.I):
-                        rep.block(f"{rel}:{lineno} contains non-finite NaN/Inf token [C132, E142]")
+                hit = centries.get(rel)
+                if isinstance(hit, list) and len(hit) == 3 and hit[0] == skey:
+                    for b in hit[1]:
+                        rep.block(b)
+                    for w in hit[2]:
+                        rep.warn(w)
+                    continue
+                blks, wrns = _scan_one_result_file(p, rel)
+                centries[rel] = [skey, blks, wrns]
+                hcache["dirty"] = True
+            else:
+                blks, wrns = _scan_one_result_file(p, rel)
+            for b in blks:
+                rep.block(b)
+            for w in wrns:
+                rep.warn(w)
+    _save_hygiene_cache(root, hcache)
 
     # 2. Scan code, proposal, protocol, manuscript, submission for leaked credentials or local home paths [E143]
     scan_targets: List[Path] = []

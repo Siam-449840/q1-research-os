@@ -80,7 +80,7 @@ MIN_PROPOSAL_REFS = 5
 def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
     """A gap is a claim about the literature: it needs named, identifiable prior work and a type. [C67, E17, E19]"""
     body = find_section(sections, "gap") or ""
-    refs = set(re.findall(r"\b10\.\d{4,9}/[^\s,;)\]]+", body)) | set(CITE_RE.findall(body))
+    refs = set(extract_dois(body)) | set(CITE_RE.findall(body))
     if len(refs) < MIN_PROPOSAL_REFS:
         rep.block(f"State of Knowledge and Gap cites {len(refs)} prior works by DOI or [@citekey] (need >= "
                   f"{MIN_PROPOSAL_REFS}): name the closest works so the literature stage can verify the gap [C67]")
@@ -166,8 +166,13 @@ def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
     low = (find_section(sections, "methods") or "").lower()
     if "baseline" not in low:
         rep.block("Methods must name baselines (strongest published + simple reference)")
-    if not re.search(r"cross-validation|held-out|hold-out|leave-|out-of-sample|external validation|independent test", low):
-        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out)")
+    if not re.search(
+        r"cross-validation|held-out|hold-out|leave-|out-of-sample|external validation|independent test|"
+        r"census|complete enumeration|full-population|deterministic audit|positive[- ]and[- ]negative control|"
+        r"positive[- ]negative control|inter-rater|ground-truth validation|synthetic control|simulation validation",
+        low,
+    ):
+        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out, or census/control validation)")
     if not re.search(r"robust|sensitivity|ablation", low):
         rep.block("Methods must plan robustness / sensitivity / ablation analyses")
     if not re.search(r"bootstrap|confidence interval|credible interval|posterior|standard error|prediction interval|"

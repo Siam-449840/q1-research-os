@@ -1,0 +1,367 @@
+"""Structured literature screening ledger and exact PRISMA 2020 integrity gate [C133, E151].
+
+Eliminates undocumented exclusions and fabricated PRISMA counts:
+- Imports candidates deterministically from `literature/search_raw/*.json` and
+  `ledgers/SNOWBALL_CANDIDATES.csv` with a DOI + title-compatibility dedup guard
+  (two records sharing a supplement/erratum DOI with dissimilar titles are NEVER silently merged).
+- Requires an explicit `exclusion_reason` on every `exclude` row and validates controlled
+  `decision`, `stage_screened`, and `evidence_tier` vocabularies.
+- Computes exact PRISMA 2020 arithmetic directly from `ledgers/SCREENING_LOG.csv`
+  (`identified - duplicates = screened = included + excluded + pending`) and verifies
+  `literature/PRISMA_FLOW.md` against the ledger SHA-256 and counts.
+
+Stdlib only. Python >= 3.9.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import re
+from collections import Counter
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+from rosbase import Report, now_utc, read_csv, read_text, sha256_file
+import rosrefs
+
+SCREENING_LEDGER = Path("ledgers/SCREENING_LOG.csv")
+PRISMA_DOC = Path("literature/PRISMA_FLOW.md")
+SCREENING_HEADER = [
+    "record_id", "title", "doi", "year", "source", "stage_screened",
+    "decision", "exclusion_reason", "evidence_tier", "notes",
+]
+VALID_DECISIONS = {"pending", "include", "exclude", "duplicate"}
+VALID_STAGES = {"title_abstract", "full_text", "dedup"}
+VALID_TIERS = {"", "primary_empirical", "systematic_review", "methods_theory", "preprint", "grey_regional", "other"}
+DOI_TITLE_COMPAT_MIN = 0.55
+
+
+def _write_rows(path: Path, rows: List[Dict[str, str]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=SCREENING_HEADER, lineterminator="\n")
+        w.writeheader()
+        for r in rows:
+            w.writerow({col: (r.get(col) or "").strip() for col in SCREENING_HEADER})
+
+
+def init_screening(root: Path) -> Path:
+    path = root / SCREENING_LEDGER
+    if not path.is_file():
+        _write_rows(path, [])
+    return path
+
+
+def _extract_raw_papers(data: object, fallback_source: str) -> List[Dict[str, str]]:
+    if not isinstance(data, dict):
+        return []
+    out: List[Dict[str, str]] = []
+    if isinstance(data.get("papers"), list):
+        for p in data["papers"]:
+            if not isinstance(p, dict):
+                continue
+            title = " ".join(str(p.get("title") or "").split())
+            doi = rosrefs.norm_doi(str(p.get("doi") or "")) if p.get("doi") else ""
+            if title or doi:
+                out.append({
+                    "title": title, "doi": doi,
+                    "year": str(p.get("year") or ""),
+                    "source": str(p.get("source") or fallback_source),
+                })
+        return out
+    if isinstance(data.get("results"), list):
+        for w in data["results"]:
+            if not isinstance(w, dict):
+                continue
+            title = " ".join(str(w.get("display_name") or w.get("title") or "").split())
+            doi = rosrefs.norm_doi(str(w.get("doi") or "")) if w.get("doi") else ""
+            if title or doi:
+                out.append({
+                    "title": title, "doi": doi,
+                    "year": str(w.get("publication_year") or w.get("year") or ""),
+                    "source": fallback_source,
+                })
+    return out
+
+
+def _is_duplicate(cand: Dict[str, str], existing: List[Dict[str, str]]) -> Tuple[bool, str, str]:
+    """Return (is_dup, matched_record_id, note) using DOI + title-compatibility guard."""
+    c_doi = rosrefs.norm_doi(cand.get("doi") or "")
+    c_title = cand.get("title") or ""
+    c_norm = rosrefs.norm_title(c_title)
+    c_year = (cand.get("year") or "").strip()
+    mismatch_note = ""
+    for row in existing:
+        if row.get("decision") == "duplicate":
+            continue
+        rid = row.get("record_id") or ""
+        r_doi = rosrefs.norm_doi(row.get("doi") or "")
+        r_title = row.get("title") or ""
+        if c_doi and r_doi and c_doi == r_doi:
+            if c_title and r_title:
+                sim = rosrefs.title_similarity(c_title, r_title)
+                if sim < DOI_TITLE_COMPAT_MIN:
+                    if not mismatch_note:
+                        mismatch_note = f"shared DOI with {rid} but dissimilar title (sim={sim:.2f}; kept separate)"
+                    continue
+            return True, rid, f"duplicate DOI of {rid}"
+        if c_norm and r_title:
+            r_norm = rosrefs.norm_title(r_title)
+            if c_norm == r_norm:
+                r_year = (row.get("year") or "").strip()
+                if not (c_year.isdigit() and r_year.isdigit()) or abs(int(c_year) - int(r_year)) <= 1:
+                    return True, rid, f"duplicate title+year of {rid}"
+    return False, "", mismatch_note
+
+
+def import_candidates(root: Path) -> Dict[str, int]:
+    """Import raw search outputs and snowball candidates into SCREENING_LOG.csv with guarded dedup."""
+    path = init_screening(root)
+    rows = read_csv(path)
+    raw_dir = root / "literature/search_raw"
+    incoming: List[Dict[str, str]] = []
+    if raw_dir.is_dir():
+        for jf in sorted(raw_dir.glob("*.json")):
+            try:
+                data = json.loads(jf.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            src_name = str(data.get("source") or jf.stem) if isinstance(data, dict) else jf.stem
+            incoming.extend(_extract_raw_papers(data, src_name))
+    sb_path = root / "ledgers/SNOWBALL_CANDIDATES.csv"
+    if sb_path.is_file():
+        for r in read_csv(sb_path):
+            incoming.append({
+                "title": r.get("title") or "",
+                "doi": rosrefs.norm_doi(r.get("doi") or ""),
+                "year": r.get("year") or "",
+                "source": f"snowball:{r.get('source_api') or 'openalex'}",
+            })
+
+    added_unique = added_dup = 0
+    existing_fps = {
+        (rosrefs.norm_doi(r.get("doi") or ""), rosrefs.norm_title(r.get("title") or ""), (r.get("source") or "").strip())
+        for r in rows
+    }
+    max_id = 0
+    for r in rows:
+        m_id = re.fullmatch(r"R(\d+)", (r.get("record_id") or "").strip())
+        if m_id:
+            max_id = max(max_id, int(m_id.group(1)))
+    for cand in incoming:
+        fp = (cand["doi"], rosrefs.norm_title(cand["title"]), cand["source"])
+        if fp in existing_fps:
+            continue
+        existing_fps.add(fp)
+        is_dup, match_id, note = _is_duplicate(cand, rows)
+        max_id += 1
+        rid = f"R{max_id:05d}"
+        if is_dup:
+            added_dup += 1
+            rows.append({
+                "record_id": rid, "title": cand["title"], "doi": cand["doi"], "year": cand["year"],
+                "source": cand["source"], "stage_screened": "dedup", "decision": "duplicate",
+                "exclusion_reason": f"duplicate of {match_id}", "evidence_tier": "", "notes": note,
+            })
+        else:
+            added_unique += 1
+            rows.append({
+                "record_id": rid, "title": cand["title"], "doi": cand["doi"], "year": cand["year"],
+                "source": cand["source"], "stage_screened": "title_abstract", "decision": "pending",
+                "exclusion_reason": "", "evidence_tier": "", "notes": note,
+            })
+    _write_rows(path, rows)
+    return {"added_unique": added_unique, "added_duplicates": added_dup, "total_rows": len(rows)}
+
+
+def record_decision(
+    root: Path,
+    record_id: str,
+    decision: str,
+    stage_screened: str = "title_abstract",
+    exclusion_reason: str = "",
+    evidence_tier: str = "",
+    notes: str = "",
+) -> Dict[str, str]:
+    """Update one screening record's decision fail-closed."""
+    dec = decision.strip().lower()
+    st = stage_screened.strip().lower()
+    tier = evidence_tier.strip().lower()
+    reason = exclusion_reason.strip()
+    if dec not in VALID_DECISIONS:
+        raise ValueError(f"decision must be one of {sorted(VALID_DECISIONS)}")
+    if st not in VALID_STAGES:
+        raise ValueError(f"stage_screened must be one of {sorted(VALID_STAGES)}")
+    if tier not in VALID_TIERS:
+        raise ValueError(f"evidence_tier must be one of {sorted(t for t in VALID_TIERS if t)}")
+    if dec == "exclude" and st not in {"title_abstract", "full_text"}:
+        raise ValueError("excluding a record requires stage_screened in {'title_abstract', 'full_text'} [C133]")
+    if dec == "exclude" and len(reason) < 3:
+        raise ValueError("excluding a record requires a non-empty --reason (at least 3 characters) [C133]")
+    if dec == "duplicate" and not reason:
+        reason = "duplicate record"
+    path = root / SCREENING_LEDGER
+    rows = read_csv(path)
+    target = next((r for r in rows if r.get("record_id") == record_id), None)
+    if target is None:
+        raise ValueError(f"record_id '{record_id}' not found in {SCREENING_LEDGER}")
+    target["decision"] = dec
+    target["stage_screened"] = st
+    target["exclusion_reason"] = reason if dec in {"exclude", "duplicate"} else ""
+    if tier:
+        target["evidence_tier"] = tier
+    if notes.strip():
+        target["notes"] = notes.strip()
+    _write_rows(path, rows)
+    return target
+
+
+def prisma_counts(root: Path) -> Dict[str, object]:
+    """Compute exact PRISMA 2020 flow counts directly from ledgers/SCREENING_LOG.csv."""
+    path = root / SCREENING_LEDGER
+    rows = read_csv(path)
+    identified = len(rows)
+    duplicates = sum(1 for r in rows if r.get("decision") == "duplicate")
+    screened = identified - duplicates
+    ta_excluded = sum(1 for r in rows if r.get("decision") == "exclude" and r.get("stage_screened") == "title_abstract")
+    ft_excluded = sum(1 for r in rows if r.get("decision") == "exclude" and r.get("stage_screened") == "full_text")
+    other_excluded = sum(
+        1 for r in rows if r.get("decision") == "exclude" and r.get("stage_screened") not in {"title_abstract", "full_text"}
+    )
+    excluded_total = ta_excluded + ft_excluded + other_excluded
+    included = sum(1 for r in rows if r.get("decision") == "include")
+    pending = sum(1 for r in rows if r.get("decision") == "pending")
+    ft_assessed = screened - ta_excluded - pending
+    reasons = Counter(
+        (r.get("exclusion_reason") or "").strip()
+        for r in rows if r.get("decision") == "exclude" and (r.get("exclusion_reason") or "").strip()
+    )
+    ledger_sha = sha256_file(path) if path.is_file() else ""
+    return {
+        "identified": identified,
+        "duplicates": duplicates,
+        "screened": screened,
+        "ta_excluded": ta_excluded,
+        "ft_assessed": max(0, ft_assessed),
+        "ft_excluded": ft_excluded,
+        "excluded_total": excluded_total,
+        "included": included,
+        "pending": pending,
+        "reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "ledger_sha256": ledger_sha,
+    }
+
+
+def write_prisma_flow(root: Path) -> Tuple[Path, Dict[str, object]]:
+    """Generate literature/PRISMA_FLOW.md from exact SCREENING_LOG.csv counts."""
+    counts = prisma_counts(root)
+    reason_lines = [f"| {k} | {v} |" for k, v in counts["reasons"].items()] or ["| (none) | 0 |"]  # type: ignore[union-attr]
+    lines = [
+        "# PRISMA 2020 Screening Flow (Generated from ledgers/SCREENING_LOG.csv)",
+        "",
+        f"- Generated UTC: {now_utc()}",
+        f"- Ledger: `{SCREENING_LEDGER.as_posix()}`",
+        f"- Ledger sha256: `{counts['ledger_sha256']}`",
+        "",
+        "## Verified Flow Counts",
+        "",
+        "| Stage | Metric | Count |",
+        "|---|---|---:|",
+        f"| Identification | Records identified | {counts['identified']} |",
+        f"| Identification | Duplicates removed | {counts['duplicates']} |",
+        f"| Screening | Records screened | {counts['screened']} |",
+        f"| Screening | Title/abstract excluded | {counts['ta_excluded']} |",
+        f"| Eligibility | Full-text assessed | {counts['ft_assessed']} |",
+        f"| Eligibility | Full-text excluded | {counts['ft_excluded']} |",
+        f"| Included | Studies included | {counts['included']} |",
+        f"| Pending | Unscreened records | {counts['pending']} |",
+        "",
+        "## Exclusion Reasons",
+        "",
+        "| Reason | Count |",
+        "|---|---:|",
+        *reason_lines,
+        "",
+        "```mermaid",
+        "flowchart TD",
+        f'  ID["Records identified (n = {counts["identified"]})"] --> DEDUP["Duplicates removed (n = {counts["duplicates"]})"]',
+        f'  ID --> SCR["Records screened (n = {counts["screened"]})"]',
+        f'  SCR --> TAEX["Title/abstract excluded (n = {counts["ta_excluded"]})"]',
+        f'  SCR --> FT["Full-text assessed (n = {counts["ft_assessed"]})"]',
+        f'  FT --> FTEX["Full-text excluded (n = {counts["ft_excluded"]})"]',
+        f'  FT --> INC["Studies included (n = {counts["included"]})"]',
+        "```",
+        "",
+    ]
+    out = root / PRISMA_DOC
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines), encoding="utf-8")
+    return out, counts
+
+
+def check_screening(root: Path) -> Report:
+    """Fail-closed verifier for SCREENING_LOG.csv and PRISMA_FLOW.md arithmetic integrity. [C133, E151]"""
+    rep = Report("literature screening")
+    ledger = root / SCREENING_LEDGER
+    prisma = root / PRISMA_DOC
+    if not ledger.is_file():
+        if prisma.is_file():
+            rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
+        return rep
+
+    with ledger.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        header = [c.strip() for c in (reader.fieldnames or []) if c]
+        rows = [{k.strip(): (v or "").strip() for k, v in r.items() if k} for r in reader]
+
+    missing_cols = [c for c in SCREENING_HEADER if c not in header]
+    if missing_cols:
+        rep.block(f"{SCREENING_LEDGER} missing columns: {', '.join(missing_cols)} [C133, E151]")
+        return rep
+
+    seen_ids: set = set()
+    for idx, r in enumerate(rows, 2):
+        rid = r.get("record_id", "")
+        if not rid:
+            rep.block(f"{SCREENING_LEDGER}:{idx} missing record_id [C133, E151]")
+        elif rid in seen_ids:
+            rep.block(f"{SCREENING_LEDGER}:{idx} duplicate record_id '{rid}' [C133, E151]")
+        seen_ids.add(rid)
+
+        dec = r.get("decision", "").lower()
+        st = r.get("stage_screened", "").lower()
+        tier = r.get("evidence_tier", "").lower()
+        if dec not in VALID_DECISIONS:
+            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) invalid decision '{dec}' (must be pending|include|exclude|duplicate) [C133, E151]")
+        if st not in VALID_STAGES:
+            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) invalid stage_screened '{st}' (must be title_abstract|full_text|dedup) [C133, E151]")
+        if tier not in VALID_TIERS:
+            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) invalid evidence_tier '{tier}' [C133, E151]")
+        if dec == "exclude" and len(r.get("exclusion_reason", "")) < 3:
+            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) excluded without an exclusion_reason [C133, E151]")
+        if dec == "pending":
+            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) is still pending; decide include/exclude/duplicate before closing screening [C133, E151]")
+
+    counts = prisma_counts(root)
+    if counts["screened"] != counts["included"] + counts["excluded_total"] + counts["pending"]:
+        rep.block(f"{SCREENING_LEDGER}: PRISMA arithmetic mismatch (screened != included + excluded + pending) [C133, E151]")
+
+    if prisma.is_file():
+        ptext = read_text(prisma)
+        sha_m = re.search(r"Ledger sha256:\s*`([0-9a-f]{64})`", ptext)
+        if not sha_m or sha_m.group(1) != counts["ledger_sha256"]:
+            rep.block(f"{PRISMA_DOC} is stale or does not match {SCREENING_LEDGER} sha256; regenerate with `rosctl screen prisma` [C133, E151]")
+        expected_rows = [
+            ("Records identified", counts["identified"]),
+            ("Duplicates removed", counts["duplicates"]),
+            ("Records screened", counts["screened"]),
+            ("Title/abstract excluded", counts["ta_excluded"]),
+            ("Full-text excluded", counts["ft_excluded"]),
+            ("Studies included", counts["included"]),
+        ]
+        for label, expected in expected_rows:
+            m = re.search(rf"\|\s*{re.escape(label)}\s*\|\s*(\d+)\s*\|", ptext)
+            if not m or int(m.group(1)) != expected:
+                rep.block(f"{PRISMA_DOC}: count for '{label}' disagrees with {SCREENING_LEDGER} (expected {expected}); regenerate with `rosctl screen prisma` [C133, E151]")
+    return rep

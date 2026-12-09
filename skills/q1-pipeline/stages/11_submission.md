@@ -38,9 +38,11 @@ Assemble a verified, journal-compliant submission package — **LaTeX-first** wh
      - Place any journal Word template at `submission/reference.docx`.
      - Run `rosctl export-docx` (builds `submission/out/manuscript.docx`) and `rosctl render` (or `rosctl render --pdf <word_saved.pdf>` if LibreOffice is absent), which writes `submission/RENDER_REPORT.md` and page previews in `submission/out/pages/` (`C76`, `C94`).
      - **If LibreOffice or `poppler` (`pdftoppm`/`pdftotext`) is missing:** stop and report the exact install hint; never fake `submission/RENDER_REPORT.md`.
-5. Run the complete submission audit and generate `submission/FINAL_REPORT.md` (`C99`):
+5. Run the complete submission audit and generate `submission/FINAL_REPORT.md` (`C99`, `C136`, `C137`):
    ```bash
    rosctl check latex-submission
+   rosctl check blind-review
+   rosctl check stats-math
    rosctl check ref-completeness
    rosctl check academic-language
    rosctl check output-hygiene

@@ -149,3 +149,10 @@ error_id,category,error,controls,enforcement,residual_risk
 148,Interpretation,"Causal verbs on non-causal/observational designs or boosted claims over weak/partial evidence",C130;C24;H11,fail-closed gate + human gate,medium
 149,Literature,"Reporting-verb stance upgrade contradicting CLAIM_SUPPORT.csv (tentative/partial source cited as demonstrated/proved)",C130;C08;H05;H10,fail-closed gate + human gate,medium
 150,Manuscript,"Bangla academic register violations (সাধু/চলিত গুরুচণ্ডালী mixing, personal 'আমি দেখেছি', literary/newspaper idioms)",C130;H15,fail-closed gate + human gate,low
+151,Literature,"Undocumented literature exclusions, silent DOI-collision deduplication merges, or fabricated/stale PRISMA 2020 counts",C133;C06,fail-closed gate,low
+152,Literature,"Superseded preprints cited instead of peer-reviewed versions, truncated pre-2000 parenthesised DOIs, Crossref-only retractions, or rejected/withdrawn OpenReview papers cited as accepted proceedings",C134;C01;C03,fail-closed gate,low
+153,Literature,"Wrong-paper OA redirects, paywall/Cloudflare stubs, garbled CID PDFs, or structurally truncated PDFs accepted as verified full-text sources",C135;C100;C12,fail-closed gate,low
+154,Statistics,"Reported-statistics internal mathematical impossibilities (GRIM-impossible integer-scale means, inverted/non-containing confidence intervals, or df exceeding N - 1 / N - 2)",C136;C40,fail-closed gate,low
+155,Publication,"Identity leakage in double-blind submissions (author names, emails, unblinded acknowledgements, DOCX XML creator/comments/tracked-changes, or PDF /Author metadata)",C137;C127;H22,fail-closed gate + human gate,low
+156,Manuscript,"Reused, duplicated, or misnumbered figure captions copied across distinct figures in FIGURE_MANIFEST.csv or manuscript prose",C120;H14,fail-closed gate + human gate,low
+157,Agent behaviour,"Learned Hermes rule leaking across stage, project, or discipline scopes via substring matching or overriding the target journal writing_profile",C125;C130;H30,fail-closed gate + human gate,low

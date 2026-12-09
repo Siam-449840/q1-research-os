@@ -94,6 +94,29 @@ LATEX_CITE_RE = re.compile(r"\\(?:cite|citep|citet|parencite|textcite|autocite)\
 NUMERIC_CITE_RE = re.compile(r"(?<![\w\]])\[\d{1,3}(?:\s*[,–-]\s*\d{1,3})*\](?!\()")
 UNCHECKED_SOURCES = (".tex", ".docx", ".doc", ".rtf", ".odt")
 CITE_RE = re.compile(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)")
+_DOI_RAW_RE = re.compile(r"\b10\.\d{4,9}/[^\s,;\"'`\]]+")
+
+
+def extract_dois(text: str) -> List[str]:
+    """Extract lowercase DOIs preserving balanced inner parentheses (e.g. Elsevier/Wiley pre-2000 DOIs)
+    while stripping unbalanced trailing prose punctuation and closing delimiters. [C134]"""
+    out: List[str] = []
+    for raw in _DOI_RAW_RE.findall(text):
+        cand = raw
+        while cand:
+            if cand[-1] in ".,;:!?]}":
+                cand = cand[:-1]
+            elif cand[-1] == ")" and cand.count(")") > cand.count("("):
+                cand = cand[:-1]
+            elif cand[-1] == ">" and cand.count(">") > cand.count("<"):
+                cand = cand[:-1]
+            else:
+                break
+        if "/" in cand and cand.split("/", 1)[1]:
+            out.append(cand.lower())
+    return out
+
+
 BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@\w+\s*\{|\Z)", re.S)
 REF_STRIP_RE = re.compile(
     r"\b(?:Fig(?:ure)?s?|Tables?|Sections?|Eqs?|Equations?|Appendix|Supplementary|Algorithm|Step|Stage|RQ|H|S)\.?\s*[A-Z]?\d+(?:\.\d+)*[a-z]?",

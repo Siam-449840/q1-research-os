@@ -8,6 +8,7 @@ with emails and keys redacted. Shadow libraries are refused by host, whatever ro
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import re
 import shutil
@@ -55,6 +56,91 @@ PREPRINT_HOSTS = ("arxiv.org", "biorxiv.org", "medrxiv.org", "chemrxiv.org", "ss
 SOURCE_VERSIONS = {"submittedversion": "preprint", "acceptedversion": "accepted", "publishedversion": "published"}
 UNKNOWN_VERSION = "unknown"
 
+_STOPWORDS = {
+    "about", "above", "after", "against", "among", "analysis", "approach", "based", "between",
+    "data", "during", "effect", "effects", "evaluation", "from", "impact", "into", "method",
+    "methods", "model", "models", "over", "paper", "results", "review", "study", "system",
+    "that", "their", "there", "these", "this", "through", "under", "using", "with", "within",
+}
+_PROSE_WORDS = {
+    "the", "and", "of", "in", "to", "for", "with", "that", "this", "from", "are", "was",
+    "were", "is", "by", "on", "as", "we", "an", "be", "at", "or", "abstract", "introduction",
+    "methods", "results", "discussion", "conclusion", "study", "data", "table", "figure",
+}
+_PAYWALL_RE = re.compile(
+    r"sign in to access|purchase pdf|buy this article|subscription required|"
+    r"institutional login|verify you are human|attention required!\s*\|\s*cloudflare|"
+    r"access through your institution|get access to full text|rent this article",
+    re.I,
+)
+_PAGE1_DOI_RE = re.compile(r"(?:doi[:\s]+|doi\.org/)(10\.\d{4,9}/[^\s,;\"'`<>]+)", re.I)
+_PDF_PAGES_COUNT_RE = re.compile(rb"/Type\s*/Pages\b[^>]{0,400}?/Count\s+(\d+)|/Count\s+(\d+)[^>]{0,400}?/Type\s*/Pages\b", re.S)
+_PDF_PAGE_LEAF_RE = re.compile(rb"/Type\s*/Page(?![sA-Za-z])")
+
+
+def pdf_page_preflight(data: bytes, extracted_text: str) -> Tuple[str, str]:
+    """3-signal pure-stdlib PDF read-integrity preflight: declared /Count vs enumerated /Page leaves
+    vs pdftotext form-feeds, plus OCR-needed detection for scanned PDFs. [C135, E153]"""
+    counts = [int(m.group(1) or m.group(2)) for m in _PDF_PAGES_COUNT_RE.finditer(data)]
+    declared = max(counts) if counts else 0
+    leaves = len(_PDF_PAGE_LEAF_RE.findall(data))
+    ff_pages = extracted_text.count("\x0c")
+    n_words = len(extracted_text.split())
+    if declared < 2:
+        return "UNCHECKED", "no multi-page PDF tree"
+    if leaves > 0 and abs(declared - leaves) > max(2, int(0.25 * declared)):
+        return "FAIL", f"PDF page tree mismatch (declared {declared} vs enumerated {leaves} pages)"
+    if declared >= 4 and ff_pages > 0 and ff_pages < max(1, declared // 2):
+        return "FAIL", f"PDF text extraction truncated ({ff_pages} extracted vs {declared} declared pages)"
+    if n_words < min(150, declared * 20):
+        return "OCR_NEEDED", f"likely scanned/image-only PDF ({n_words} words across {declared} pages)"
+    return "PASS", f"{declared} pages verified"
+
+
+def check_extracted_quality(
+    text: str,
+    expected_title: str = "",
+    expected_author: str = "",
+    expected_doi: str = "",
+) -> Tuple[str, str]:
+    """Detect garbled encodings, paywall/login stubs, and wrong-paper OA redirects. [C135, E153]"""
+    if not text or not text.strip():
+        return "EMPTY", "no extracted text"
+    sample = text[:12000]
+    cid_hits = len(re.findall(r"\(cid:\d+\)", sample))
+    bad_chars = sum(1 for ch in sample if ch == "\ufffd" or (ord(ch) < 32 and ch not in "\n\r\t\x0c"))
+    if cid_hits >= 20 or (bad_chars / max(1, len(sample))) > 0.12:
+        return "GARBLED", f"corrupted font/CID encoding (cid={cid_hits}, bad_ratio={bad_chars / max(1, len(sample)):.2f})"
+
+    n_words = len(text.split())
+    head_paywall = text[:2500]
+    pm = _PAYWALL_RE.search(head_paywall)
+    if pm and n_words < FULL_TEXT_MIN_WORDS:
+        return "PAYWALL_STUB", f"paywall/access wall text ('{pm.group(0)}')"
+
+    head = text[:6000]
+    head_low = head.lower()
+    exp_doi = rosrefs.norm_doi(expected_doi) if expected_doi else ""
+    if exp_doi and exp_doi not in text.lower():
+        p1_dois = []
+        for m in _PAGE1_DOI_RE.finditer(text[:3000]):
+            d = m.group(1).rstrip(".,;:)]>").lower()
+            if d and d != exp_doi:
+                p1_dois.append(d)
+        if p1_dois:
+            return "MISMATCH", f"page-1 DOI '{p1_dois[0]}' disagrees with expected '{exp_doi}'"
+
+    title_toks = [w for w in re.findall(r"[a-z0-9]{4,}", expected_title.lower()) if w not in _STOPWORDS]
+    if len(title_toks) >= 3:
+        prose_hits = {w for w in re.findall(r"[a-z]{2,}", head_low) if w in _PROSE_WORDS}
+        if len(prose_hits) >= 12:
+            head_toks = set(re.findall(r"[a-z0-9]{4,}", head_low))
+            overlap = [t for t in title_toks if t in head_toks]
+            author_ok = bool(expected_author and expected_author.lower() in head_low)
+            if not overlap and not author_ok:
+                return "MISMATCH", f"extracted prose matches 0/{len(title_toks)} title terms and omits first author '{expected_author}'"
+    return "OK", ""
+
 
 def version_label(url: str, reported: str, route: str) -> str:
     """`VERSION:` value: preprint | accepted | published | unknown, with its basis. A known preprint host is a fact;
@@ -83,11 +169,24 @@ class _NoBlockedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _sanitize_url(url: str) -> str:
+    """Percent-encode spaces and unsafe characters in URL path/query/fragment without double-encoding."""
+    parts = urllib.parse.urlsplit(url.strip())
+    path = urllib.parse.quote(parts.path, safe="/:@!$&'()*+,;=-._~%")
+    query = urllib.parse.quote(parts.query, safe="=&/:@!$'()*+,;?-._~%")
+    frag = urllib.parse.quote(parts.fragment, safe="/:?@!$&'()*+,;=-._~%")
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, frag))
+
+
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
     """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403 or shadow redirect."""
+    url = _sanitize_url(url)
     if not _is_http(url) or is_blocked(url):
         return 403, b""
-    req = urllib.request.Request(url, headers={"User-Agent": rosrefs.USER_AGENT, **headers})
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": rosrefs.USER_AGENT, **headers})
+    except ValueError:
+        return 0, b""
     opener = urllib.request.build_opener(_NoBlockedRedirect)
     try:
         with opener.open(req, timeout=60) as resp:
@@ -100,7 +199,7 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
         if getattr(exc, "fp", None) is not None:
             exc.close()
         return code, b""
-    except (urllib.error.URLError, TimeoutError, OSError):
+    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError):
         return 0, b""
 
 
@@ -151,12 +250,14 @@ def zotero_pdf(data_dir: Path, doi: str) -> Optional[Path]:
 
 class Ladder:
     def __init__(self, root: Path, key: str, doi: str, fetch: Fetch, get_bytes: Optional[GetBytes],
-                 env: Optional[Mapping[str, str]]):
+                 env: Optional[Mapping[str, str]], expected_title: str = "", expected_author: str = ""):
         self.root, self.key, self.doi, self.fetch, self.get_bytes, self.env = root, key, doi, fetch, get_bytes, env
+        self.expected_title, self.expected_author = expected_title, expected_author
         self.pdf = root / "literature/pdfs" / f"{key}.pdf"
         self.out = root / "literature/text" / f"{key}.txt"
         self.seen: set = set()
-        self.partial: Optional[Tuple[str, str, str]] = None  # (text, source, version) of the best short extraction
+        self.partial: Optional[Tuple[str, str, str, str, str]] = None  # (text, source, version, preflight, match)
+        self._pending_preflight: str = ""
         self.q = urllib.parse.quote(doi)
         self.work: dict = {}
 
@@ -167,34 +268,52 @@ class Ladder:
             "doi": self.doi, "route": route, "url": redact(url), "http_status": str(status), "outcome": outcome,
             "note": note})
 
-    def write(self, access: str, source: str, text: str, version: str = UNKNOWN_VERSION) -> str:
+    def write(self, access: str, source: str, text: str, version: str = UNKNOWN_VERSION,
+              preflight: str = "", content_match: str = "") -> str:
         self.out.parent.mkdir(parents=True, exist_ok=True)
-        self.out.write_text(f"ACCESS: {access}\nSOURCE: {source}\nVERSION: {version}\n\n{text}", encoding="utf-8")
+        extra = ""
+        if preflight:
+            extra += f"PREFLIGHT: {preflight}\n"
+        if content_match:
+            extra += f"CONTENT_MATCH: {content_match}\n"
+        self.out.write_text(f"ACCESS: {access}\nSOURCE: {source}\nVERSION: {version}\n{extra}\n{text}", encoding="utf-8")
         return access
 
     def write_partial(self) -> str:
-        text, source, version = self.partial
-        return self.write("partial", source, text, version)
+        text, source, version, preflight, content_match = self.partial
+        return self.write("partial", source, text, version, preflight, content_match)
 
-    def from_text(self, route: str, url: str, text: str, source: str, version: str = UNKNOWN_VERSION) -> Optional[str]:
+    def from_text(self, route: str, url: str, text: str, source: str, version: str = UNKNOWN_VERSION,
+                  preflight: str = "", content_match: str = "") -> Optional[str]:
         """Full text when long enough; a short extraction is kept as a fallback and the ladder goes on."""
+        pf = preflight or self._pending_preflight
+        self._pending_preflight = ""
         n = len(text.split())
         if n >= FULL_TEXT_MIN_WORDS:
             self.log(route, url, 200, "full-text", f"{n} words")
-            return self.write("full-text", source, text, version)
+            return self.write("full-text", source, text, version, pf, content_match)
         self.log(route, url, 200, "partial", f"only {n} words extracted")
         if self.partial is None or n > len(self.partial[0].split()):
-            self.partial = (text, f"{source} (only {n} words extracted)", version)
+            self.partial = (text, f"{source} (only {n} words extracted)", version, pf, content_match)
         return None
 
     def local_pdf(self, route: str, note: str) -> Optional[str]:
-        text = pdf_to_text(self.pdf.read_bytes())
+        raw_bytes = self.pdf.read_bytes()
+        text = pdf_to_text(raw_bytes)
         rel = self.pdf.relative_to(self.root).as_posix()
         if not text:
             self.log(route, rel, "", "no-text", "pdftotext missing or scanned PDF")
             return None
+        pf_status, pf_note = pdf_page_preflight(raw_bytes, text)
+        q_status, q_note = check_extracted_quality(text, self.expected_title, self.expected_author, self.doi)
+        pf_hdr = f"{pf_status} ({pf_note})" if pf_status in {"PASS", "FAIL", "OCR_NEEDED"} else ""
+        cm_hdr = f"{q_status} ({q_note})" if q_status in {"MISMATCH", "GARBLED", "PAYWALL_STUB"} else ""
+        if pf_status == "FAIL":
+            self.log(route, rel, "", "preflight-fail", pf_note)
+        if q_status in {"MISMATCH", "GARBLED", "PAYWALL_STUB"}:
+            self.log(route, rel, "", q_status.lower(), q_note)
         source = f"{rel} ({text.count(chr(12))} pages, pdftotext{note})"
-        return self.from_text(route, rel, text, source)
+        return self.from_text(route, rel, text, source, preflight=pf_hdr, content_match=cm_hdr)
 
     def try_pdf(self, route: str, url: str, version: str = "") -> Optional[str]:
         if not url or url in self.seen:
@@ -217,6 +336,15 @@ class Ladder:
         if not text:
             self.log(route, url, status, "no-text", "pdftotext missing or scanned PDF")
             return None
+        q_status, q_note = check_extracted_quality(text, self.expected_title, self.expected_author, self.doi)
+        if q_status in {"GARBLED", "PAYWALL_STUB", "MISMATCH"}:
+            self.log(route, url, status, q_status.lower().replace("_", "-"), q_note)
+            return None
+        pf_status, pf_note = pdf_page_preflight(data, text)
+        if pf_status == "FAIL":
+            self.log(route, url, status, "preflight-fail", pf_note)
+            return None
+        pf_hdr = f"{pf_status} ({pf_note})" if pf_status in {"PASS", "OCR_NEEDED"} else ""
         if len(text.split()) >= FULL_TEXT_MIN_WORDS:
             self.pdf.parent.mkdir(parents=True, exist_ok=True)
             self.pdf.write_bytes(data)  # later runs and the closest-work check read the local copy
@@ -225,6 +353,7 @@ class Ladder:
             origin = redact(url)
         source = (f"{origin} ({text.count(chr(12))} pages, pdftotext; from {redact(url)} via {route}"
                   f"{', version ' + version if version else ''})")
+        self._pending_preflight = pf_hdr
         return self.from_text(route, url, text, source, version_label(url, version, route))
 
     def json_route(self, route: str, url: str, headers: Optional[Dict[str, str]] = None) -> dict:
@@ -250,9 +379,10 @@ class Ladder:
 
 
 def run(root: Path, key: str, doi: str, fetch: Fetch, get_bytes: Optional[GetBytes] = None,
-        env: Optional[Mapping[str, str]] = None) -> Tuple[Optional[str], dict]:
+        env: Optional[Mapping[str, str]] = None, expected_title: str = "",
+        expected_author: str = "") -> Tuple[Optional[str], dict]:
     """Climb the ladder. Returns (access level or None, the OpenAlex work for the abstract fallback)."""
-    lad = Ladder(root, key, doi, fetch, get_bytes, env)
+    lad = Ladder(root, key, doi, fetch, get_bytes, env, expected_title=expected_title, expected_author=expected_author)
     if lad.pdf.is_file():
         got = lad.local_pdf("local-pdf", "")
         if got or lad.partial:  # the owner's own copy is authoritative, even when short

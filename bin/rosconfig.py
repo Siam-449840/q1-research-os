@@ -14,6 +14,7 @@ from typing import Dict, Mapping, Optional
 KEYS: Dict[str, tuple] = {
     "unpaywall_email": ("ROS_UNPAYWALL_EMAIL", True, "contact email the Unpaywall API requires"),
     "core_api_key": ("CORE_API_KEY", True, "free CORE API key (core.ac.uk)"),
+    "s2_api_key": ("S2_API_KEY", True, "optional Semantic Scholar API key for higher search/snowball rate limits"),
     "zotero_data_dir": ("ROS_ZOTERO_DATA_DIR", False, "local Zotero data folder (holds zotero.sqlite and storage/)"),
     "dataverse_url": ("ROS_DATAVERSE_URL", False, "Dataverse installation `rosctl search-data` queries "
                                                   "(default https://dataverse.harvard.edu)"),

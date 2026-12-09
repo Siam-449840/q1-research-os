@@ -207,6 +207,13 @@ def check_bib(root: Path) -> Report:
             rep.block(f"'{key}' not verified against a registry - run `rosctl verify-refs`")
         elif row.get("status") in rosrefs.WEAK_OK_STATUSES:
             rep.warn(f"'{key}' is URL-only (reachable, but title/authors not registry-checked)")
+        elif row.get("status") == "preprint_superseded":
+            pub = row.get("published_doi") or "peer-reviewed version"
+            rep.block(f"'{key}' is a superseded preprint (published peer-reviewed DOI: {pub}) - "
+                      f"cite the published version via `rosctl add-ref {pub}` [C134, E152]")
+        elif row.get("status") == "openreview_not_accepted":
+            rep.block(f"'{key}' links to an OpenReview submission that was not accepted ({row.get('venue_status') or 'rejected/withdrawn'}) "
+                      f"while citing a peer-reviewed conference venue - fix or remove it [C134, E152]")
         elif row.get("status") not in rosrefs.OK_STATUSES:
             rep.block(f"'{key}' failed registry verification: {row.get('status')} "
                       f"(registered title: {row.get('registered_title') or '-'}) - fix or remove it")
@@ -220,11 +227,14 @@ def normalise_quote(text: str) -> str:
 
 ACCESS_RE = re.compile(r"^ACCESS:\s*(full-text|abstract-only|partial)\b", re.I)
 PREPRINT_COPY_RE = re.compile(r"^VERSION:\s*preprint \(host ([^)\s]+)\)", re.M)  # written by rosaccess.version_label
+PREFLIGHT_FAIL_RE = re.compile(r"^PREFLIGHT:\s*FAIL\b(.*)$", re.M)
+PREFLIGHT_OCR_RE = re.compile(r"^PREFLIGHT:\s*OCR_NEEDED\b(.*)$", re.M)
+CONTENT_BAD_RE = re.compile(r"^CONTENT_MATCH:\s*(MISMATCH|GARBLED|PAYWALL_STUB)\b(.*)$", re.M)
 
 
 def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], rep: Report) -> None:
     """Fail-closed: every cited source has saved text (first line `ACCESS: full-text|abstract-only|partial`)
-    and every recorded quote occurs in it. [E7,E8,E10,E97,E98]"""
+    and every recorded quote occurs in it. [E7,E8,E10,E97,E98,C135,E153]"""
     # a work registered as a preprint is labelled as one wherever cited (_check_preprints); no second warning
     registered_preprints = {r.get("citekey") for r in read_csv(root / rosrefs.LEDGER) if r.get("work_type") == "preprint"}
     for key in sorted(set(cited)):
@@ -238,6 +248,18 @@ def _check_quotes(root: Path, support: List[Dict[str, str]], cited: List[str], r
                       f"'ACCESS: partial' (truncated input must be declared) [E7,E98]")
         elif m.group(1).lower() != "full-text":
             rep.warn(f"'{key}' cited from {m.group(1).lower()} text only - reviewers must check claims stay within it [E7]")
+        header_block = text.split("\n\n", 1)[0]
+        pf_fail = PREFLIGHT_FAIL_RE.search(header_block)
+        if pf_fail:
+            rep.block(f"literature/text/{key}.txt failed PDF page-count preflight ({pf_fail.group(1).strip()}): "
+                      f"replace with an intact legal PDF and re-run `rosctl fetch-text {key}` [C135, E153]")
+        pf_ocr = PREFLIGHT_OCR_RE.search(header_block)
+        if pf_ocr:
+            rep.warn(f"literature/text/{key}.txt appears to be a scanned/OCR-needed PDF ({pf_ocr.group(1).strip()}) [C135]")
+        cm_bad = CONTENT_BAD_RE.search(header_block)
+        if cm_bad:
+            rep.block(f"literature/text/{key}.txt flagged {cm_bad.group(1)} ({cm_bad.group(2).strip()}): "
+                      f"downloaded PDF does not cleanly match the cited paper [C135, E153]")
         pre = PREPRINT_COPY_RE.search(text)
         if pre and key not in registered_preprints:
             rep.warn(f"'{key}' was read from a preprint copy ({pre.group(1)}): check the published version says the same "
@@ -335,6 +357,16 @@ def check_stats(root: Path) -> Report:
                           f"[{res.computed_low:.4g}, {res.computed_high:.4g}]")
     if n == 0:
         rep.warn("no APA-style test results found (e.g. 't(23) = 2.45, p = .021'); nothing to recompute")
+    return rep
+
+
+def check_stats_math(root: Path) -> Report:
+    """Exact-rational reported-stats consistency (GRIM, CI containment/order, df vs N). [C136, E154]"""
+    rep = Report("stats math")
+    for mf in manuscript_files(root):
+        rel = mf.relative_to(root).as_posix()
+        for f in rosstats.check_math_consistency(strip_code(body_without_references(read_text(mf)))):
+            rep.block(f"{rel}:{f.line} {f.message}")
     return rep
 
 
