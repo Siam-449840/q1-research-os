@@ -12,7 +12,6 @@
 | Field | Value |
 |---|---|
 | **Repository URL** | `https://github.com/Imbad0202/academic-research-skills` |
-| **Local Audit Path** | `/Users/ishtiaqueibnmalek/research/competitors/academic-research-skills` |
 | **Commit SHA** | `140a4d60ec045f841b12718bf68f77cb14a1a4bc` |
 | **Commit Date** | `2026-12-08 19:07:29 +0800` |
 | **Suite Version** | `v3.24.5` (`.claude-plugin/plugin.json:3`, `.claude/CLAUDE.md:12`) |

@@ -11,9 +11,9 @@ Covers:
 - Language lint: bold Journal parsing, uppercase US country code vs pronoun 'us', CRediT & proper-noun Center exemption,
   same-sentence E149 scoping, negated causal disclaimer (roslang)
 - Scope: sibling analysis scripts included in orphan check, trivial BoolOp(Or) test assert blocked, quarantine & unbounded CI inf (rosscope)
-- PILOT_FRICTION fixes: PII float lookbehind (#29), E114 non-genomic annotation (#20), URL space encoding & InvalidURL (#40),
-  paper-search error rejection (#11), download_dataset filename-like --name (#22), NFKD/Ł first_author (#13),
-  save_page HTML redirect/TDM stub rejection (#19), census/control validation strategy (#1)
+- Real-study friction fixes: PII float lookbehind, E114 non-genomic annotation, URL space encoding & InvalidURL,
+  paper-search error rejection, download_dataset filename-like --name, NFKD/Ł first_author,
+  save_page HTML redirect/TDM stub rejection, census/control validation strategy
 - Hermes end-to-end: exact scope matching (no 'review'->'human_review' or 'cs'->'physics' leak), project scoping,
   journal-guide / writing_profile conflict suppression [E157], infer_edit_lessons from human_review diffs,
   caption rule enforcement on FIGURE_MANIFEST.csv, and explicit hermes_lessons in context _manifest.json.
@@ -275,7 +275,8 @@ class TestScopeAndPilotFrictionFixes(ProjectCase):
         self.assertTrue(any("E142" in b for b in rosscope.check_output_hygiene(self.proj).blockers))
 
     def test_pii_float_boundary_and_non_genomic_annotation(self):
-        self.write("data/raw/x/metrics.csv", "id,score\n1,0.0156405383\n")
+        # 11-digit fractional tails that start with 015/017 must NOT match mobile phone PII
+        self.write("data/raw/x/metrics.csv", "id,score,alt\n1,0.01564053831,10.01712345678\n")
         self.assertEqual(rosqa.check_pii(self.proj)[0], [])
         self.write("data/raw/x/phones.csv", "id,contact\n1,01712345678\n")
         self.assertTrue(rosqa.check_pii(self.proj)[0])
@@ -315,7 +316,7 @@ class TestScopeAndPilotFrictionFixes(ProjectCase):
         )
         self.assertEqual(row["path"], "data/raw/ds1/release_2025.json")
 
-        # paper-search CLI fallback rejects non-empty errors instead of silently logging 0 hits (#11)
+        # paper-search CLI fallback rejects non-empty errors instead of silently logging 0 hits
         fake_proc = mock.Mock(returncode=0, stdout='{"papers": [], "errors": ["rate limited"]}', stderr="")
         with mock.patch("shutil.which", return_value="/usr/local/bin/paper-search"), \
              mock.patch("subprocess.run", return_value=fake_proc):
@@ -450,6 +451,122 @@ class TestHermesScopingConflictAndInference(ProjectCase):
         rep = roshermes.check_hermes_rules(self.proj, stage="figures", env=self.env)
         self.assertFalse(rep.ok)
         self.assertTrue(any("FIGURE_MANIFEST.csv" in b and "[C125]" in b for b in rep.blockers), rep.blockers)
+
+
+class TestIndependentReviewHardening(ProjectCase):
+    def test_pre_review_blocks_backdated_date_and_inflected_authoring_purposes(self):
+        self.write(
+            "ledgers/AI_USAGE_LOG.csv",
+            "timestamp_utc,tool,model,model_version,purpose,prompt_ref,output_ref,notes\n"
+            "2026-12-08T10:00:00Z,Claude Code,claude-opus-4,4,independent review and writing fixes,p1,o1,\n",
+        )
+        body = "Reviewer: claude-opus-4\nDate: 2020-01-01\nVerdict: proceed\n\n" + ("Detailed review text. " * 60)
+        self.write("review/PRE_REVIEW_protocol.md", body)
+        rep = rosstages.check_pre_review(self.proj, "protocol")
+        self.assertFalse(rep.ok)
+        self.assertTrue(any("already worked on this project" in b for b in rep.blockers), rep.blockers)
+
+    def test_path_traversal_refused_in_search_migrate_and_zotero_push(self):
+        with self.assertRaisesRegex(ValueError, "invalid search source"):
+            rosauto.run_search(self.proj, "q", "x/../../../escaped/y", "main", "2020", lambda u, h: (200, "{}"))
+        self.assertFalse((self.proj.parent / "escaped").exists())
+
+        import roszotero
+        self.write("refs/refs.bib", "@article{../escape, title={T}, author={A, B}, year={2024}, doi={10.1000/x}}\n")
+        self.write(
+            "ledgers/REFERENCE_VERIFICATION.csv",
+            "citekey,doi,url,status,title_similarity,registered_title,registered_year,bib_year,first_author_bib,first_author_registered,work_type,is_retracted,source,checked_at,published_doi,venue_status\n"
+            "../escape,10.1000/x,,verified,1.0,T,2024,2024,a,a,journal-article,no,doi.org,2026-12-09,,\n",
+        )
+        (self.proj / "literature/escape.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+        calls = []
+        def fake_post(url, data, headers):
+            calls.append((url, headers))
+            return 201, "{}"
+        res = roszotero.push_references(self.proj, keys=["../escape"], include_pdf=True, post=fake_post)
+        self.assertEqual(res[0]["pdf"], "")
+        self.assertEqual(len(calls), 1)  # saveAttachment must NOT be called for traversal key
+
+    def test_zotero_connector_v3_header_and_query_session_id(self):
+        import roszotero
+        self.write("refs/refs.bib", "@article{k1, title={T}, author={Doe, A.}, year={2024}, doi={10.1000/k1}}\n")
+        self.write(
+            "ledgers/REFERENCE_VERIFICATION.csv",
+            "citekey,doi,url,status,title_similarity,registered_title,registered_year,bib_year,first_author_bib,first_author_registered,work_type,is_retracted,source,checked_at,published_doi,venue_status\n"
+            "k1,10.1000/k1,,verified,1.0,T,2024,2024,doe,doe,journal-article,no,doi.org,2026-12-09,,\n",
+        )
+        (self.proj / "literature/pdfs").mkdir(parents=True, exist_ok=True)
+        (self.proj / "literature/pdfs/k1.pdf").write_bytes(b"%PDF-1.4\n%%EOF\n")
+        seen = []
+        def fake_post(url, data, headers):
+            seen.append((url, headers))
+            return 201, "{}"
+        res = roszotero.push_references(self.proj, keys=["k1"], include_pdf=True, post=fake_post)
+        self.assertEqual(res[0]["pdf"], "pdf_attached")
+        self.assertIn("/saveAttachment?sessionID=", seen[1][0])
+        self.assertEqual(seen[1][1].get("X-Zotero-Connector-API-Version"), "3")
+
+    def test_stats_math_no_false_positives_on_prose_ci_multi_item_grim_and_per_arm_df(self):
+        import rosstats
+        clean_prose = (
+            "The 95% CI [0.10, 0.30] excludes zero.\n"
+            "In 2024, 95% CI [0.10, 0.30] was observed.\n"
+            "Significant difference (p = 0.002, 95% CI [0.10, 0.30]).\n"
+            "On the 5-item Likert scale (N = 12), M = 3.45.\n"
+            "Each arm had n = 20, t(38) = 2.41.\n"
+        )
+        self.assertEqual(rosstats.check_math_consistency(clean_prose), [])
+        # Genuine errors still caught
+        bad_prose = "Effect was 0.85, 95% CI [0.10, 0.30].\nLikert rating (N = 12), M = 3.45.\nTotal N = 20, t(38) = 2.41.\n"
+        kinds = {f.kind for f in rosstats.check_math_consistency(bad_prose)}
+        self.assertEqual(kinds, {"ci_containment", "grim", "df_n_mismatch"})
+
+    def test_blind_review_checks_all_sections_and_fails_closed_on_oversized_docx_xml(self):
+        self.write(
+            "manuscript/manuscript.md",
+            "# Paper\n## Acknowledgements\n[Redacted for peer review].\n## Funding\nFunded by Grant 12345 to Jane Doe.\n",
+        )
+        rep = roslatex.check_blind_review(self.proj, force=True)
+        self.assertTrue(any("## Funding" in b for b in rep.blockers), rep.blockers)
+
+    def test_screening_secondary_doi_duplicate_and_dedup_exclude_refused(self):
+        import rosscreen
+        existing = [
+            {"record_id": "R00001", "doi": "10.1000/sup.1", "title": "Main Paper About Software Drift", "year": "2024", "decision": "pending"},
+            {"record_id": "R00002", "doi": "10.1000/sup.1", "title": "Online Appendix Statistical Tables", "year": "2024", "decision": "pending"},
+        ]
+        is_dup, match_id, _ = rosscreen._is_duplicate(
+            {"doi": "10.1000/sup.1", "title": "Online Appendix Statistical Tables", "year": "2024"}, existing
+        )
+        self.assertTrue(is_dup)
+        self.assertEqual(match_id, "R00002")
+
+        rosscreen.init_screening(self.proj)
+        self.write("literature/search_raw/s1.json", json.dumps({"source": "openalex", "papers": [{"title": "Study A", "doi": "10.1000/a", "year": 2024}]}))
+        rosscreen.import_candidates(self.proj)
+        with self.assertRaisesRegex(ValueError, "stage_screened"):
+            rosscreen.record_decision(self.proj, "R00001", "exclude", stage_screened="dedup", exclusion_reason="wrong stage")
+
+    def test_latex_stem_macros_markdown_doi_panel_d_caption_and_hermes_renumbering_safety(self):
+        self.assertEqual(rosrefs.norm_title(r"\beta-catenin and \lambda-calculus"), "beta catenin and lambda calculus")
+        self.assertEqual(rosctl.extract_dois("See [10.1000/abc](https://doi.org/10.1000/abc)"), ["10.1000/abc", "10.1000/abc"])
+        self.assertIsNone(rosv4.CAP_UNIT_RE.search("(d) Scatter plot of values"))
+
+        # Caption renumbering must NOT emit a blocking '\bFig. 1\b' regex
+        inferred = roshermes.infer_edit_lessons(
+            'manuscript/figures/Figure_2.pdf,a.py,r.csv,m,yes,300,95% CI,"Fig. 1. Rate curve."\n',
+            'manuscript/figures/Figure_2.pdf,a.py,r.csv,m,yes,300,95% CI,"Fig. 2. Rate curve."\n',
+            "ledgers/FIGURE_MANIFEST.csv",
+        )
+        self.assertEqual(len(inferred), 1)
+        self.assertEqual(inferred[0]["kind"], "playbook")
+        self.assertEqual(inferred[0]["pattern"], "")
+
+        # CSV row note 'wild cluster' must NOT exempt rmse=inf
+        self.write("results/bad_ci.csv", "term,rmse,upper_95_ci,note\nA,inf,inf,wild cluster\n")
+        blks = rosscope.check_output_hygiene(self.proj).blockers
+        self.assertEqual(len(blks), 1)
+        self.assertIn("col 2", blks[0])
 
 
 if __name__ == "__main__":

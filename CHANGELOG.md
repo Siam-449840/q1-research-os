@@ -3,7 +3,7 @@
 ## Unreleased: v4.0 re-audit hardening & competitor adoptions (2026-12-09)
 
 - **Competitor adoptions (`C133`–`C137`, `E151`–`E155`):** multi-source paper search (`openalex`, `arxiv`, `pubmed`,
-  `europepmc`, `semantic_scholar`, `dblp`, `crossref`), citation snowballing, PRISMA 2020 screening ledger, hardened
+  `europe_pmc`, `semantic_scholar`, `dblp`, `crossref`), citation snowballing, PRISMA 2020 screening ledger, hardened
   citation verification (preprint supersession, Crossref retractions, OpenReview acceptance, balanced parenthesised DOIs),
   3-signal PDF read-integrity preflight, GRIM/CI/df statistical arithmetic gate, double-blind identity-leak verifier,
   and verified Zotero Connector push.
@@ -14,7 +14,7 @@
   block reused/duplicate and misnumbered figure captions (`E156`), preserve inline backticks in caption SSOT comparison,
   fix uppercase `"US"` country code vs `"us"` pronoun, CRediT role & proper-noun `"Research Center"` exemptions,
   same-sentence `E149` scoping, `single anonymized review` detection in `C137`, `migrate` hash refresh & shell quoting,
-  collision-free `number_id` allocation, `BoolOp(Or)` vacuous assertion detection, and `PILOT_FRICTION` root fixes.
+  collision-free `number_id` allocation, `BoolOp(Or)` vacuous assertion detection, and real-study friction root fixes.
 - **Hermes scoping, conflict suppression & edit inference (`E157`, `roshermes.py`, `roshuman.py`, `roscontext.py`):**
   exact comma/semicolon scope matching (no substring leaks across stages/disciplines), explicit `project` scope,
   journal-guide / `writing_profile` conflict suppression, scrubbed actionable lesson inference from `human_review` diffs
