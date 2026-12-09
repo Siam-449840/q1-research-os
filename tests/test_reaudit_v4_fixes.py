@@ -143,6 +143,13 @@ class TestCaptionsLatexAndLanguageFixes(ProjectCase):
             "- **Journal:** Example Empirical Journal\n- **Peer review:** single anonymized review\n",
         )
         self.assertFalse(roslatex.is_double_blind(self.proj))
+        # Even when prose also mentions 'anonymized peer review', explicit single-blind/single-anonymized wins
+        self.write(
+            "submission/JOURNAL_PROFILE.md",
+            "- **Journal:** Example Empirical Journal\n"
+            "- **Peer review:** single-blind (anonymized peer review for referees only)\n",
+        )
+        self.assertFalse(roslatex.is_double_blind(self.proj))
         self.write(
             "submission/JOURNAL_PROFILE.md",
             "- **Journal:** Example Empirical Journal\n- **Peer review:** double-anonymized peer review\n",
