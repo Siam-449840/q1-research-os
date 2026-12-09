@@ -266,9 +266,10 @@ class TestScopeAndPilotFrictionFixes(ProjectCase):
         self.write("analysis/tests/test_weak.py", "def test_fake():\n    assert True or (1 == 2)\n")
         self.assertTrue(any("E139" in b for b in rosscope.check_analysis_hygiene(self.proj).blockers))
 
-        # Quarantine folder skipped & explicit unbounded CI upper limit allowed, while plain Inf still blocks
+        # Quarantine folder skipped & explicit unbounded CI upper limit allowed (JSON and CSV), while plain Inf still blocks
         self.write("results/sub/quarantine/bad.json", json.dumps({"val": float("nan")}))
         self.write("results/ci.json", json.dumps({"ci_high": float("inf"), "estimate": 1.4}))
+        self.write("results/ci_table.csv", "term,estimate,lower_ci,upper_ci\nA,1.4,0.8,inf\n")
         self.assertEqual(rosscope.check_output_hygiene(self.proj).blockers, [])
         self.write("results/broken.json", json.dumps({"rmse": float("inf")}))
         self.assertTrue(any("E142" in b for b in rosscope.check_output_hygiene(self.proj).blockers))

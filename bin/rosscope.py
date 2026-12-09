@@ -560,9 +560,9 @@ def _retained_folders(root: Path) -> Set[str]:
     return {str(obj["folder"]).rstrip("/") + "/" for obj in entries if obj.get("folder")}
 
 
-_UNBOUNDED_CI_KEY_RE = re.compile(r"(?:^|[._])(?:ci_high|ci_low|or_ci|log_ci|upper|lower)(?:\[\d+\])?$", re.I)
+_UNBOUNDED_CI_KEY_RE = re.compile(r"(?:^|[._])(?:ci_high|ci_low|or_ci|log_ci|(?:upper|lower)(?:_[a-z0-9]+)?)(?:\[\d+\])?$", re.I)
 _UNBOUNDED_CI_NOTE_RE = re.compile(r"\b(?:ci[ _]?(?:high|low|upper|lower)|not\s+rejected|unbounded|profile\s+ci|wild\s+cluster)\b", re.I)
-_HYGIENE_CACHE_VER = 1
+_HYGIENE_CACHE_VER = 2
 
 
 def _hygiene_cache_path(root: Path) -> Path:
