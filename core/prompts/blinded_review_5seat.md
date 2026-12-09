@@ -22,17 +22,20 @@ Produce an independent structured assessment for each of the 5 seats below:
 5. `reproducibility` — **Reproducibility & Integrity Hawk**: seeds, lockfiles, dual-library recomputation, retraction/preprint status (`C134`), claim-strength hedging (`C130`), and double-blind hygiene (`C137`).
 
 ## 4. Required Output Format
-Write one summary line per seat:
+Write exactly one summary line per seat (any seat with `blocker_count > 0` MUST emit `MAJOR_REVISION` or `REJECT`):
 `SEAT|<seat_id>|<ACCEPT|MINOR_REVISION|MAJOR_REVISION|REJECT>|<blocker_count>|<one-line evidence-backed verdict>`
 
 List every finding with exact provenance:
 `DEFECT|<seat_id>|<BLOCKER|MAJOR|MINOR>|<control_id_or_topic>|<file:line>|<concrete evidence and required fix>`
 
-End with the overall decision: **if any single seat reports >= 1 `BLOCKER`, the overall decision MUST be `MAJOR_REVISION` or `REJECT` (never `ACCEPT` or `MINOR_REVISION`).**
+End with exactly one overall decision line:
+`OVERALL_VERDICT: <ACCEPT|MINOR_REVISION|MAJOR_REVISION|REJECT>`
+
+**Rule:** if any single seat reports >= 1 `BLOCKER`, the `OVERALL_VERDICT` MUST be `MAJOR_REVISION` or `REJECT` (never `ACCEPT` or `MINOR_REVISION`).
 
 ## Mandatory Self-Check List
 - [ ] Ran `rosctl context review` and cited exact `file:line` evidence for every defect.
-- [ ] Covered all 5 seats (`editor`, `methods`, `domain`, `stats`, `reproducibility`) independently.
-- [ ] Preserved cross-seat disagreements and did not average away any `BLOCKER`.
+- [ ] Covered all 5 seats (`editor`, `methods`, `domain`, `stats`, `reproducibility`) independently with no duplicates.
+- [ ] Preserved cross-seat disagreements and did not average away any `BLOCKER` into `ACCEPT` or `MINOR_REVISION`.
 - [ ] Maintained strict double-blind hygiene (flagged any identity leak, invented zero identities).
 - [ ] Used `UNKNOWN — needs researcher` wherever evidence was absent rather than guessing.

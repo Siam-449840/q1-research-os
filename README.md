@@ -473,7 +473,7 @@ control, or any control lacks a live implementation or passing test.
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
 - **Automated tests:** **584 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **604 mutants** across **28 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Targeted mutation testing:** **611 mutants** across **28 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
 - **Pilot study** ([docs/PILOT_2026-11.md](docs/PILOT_2026-11.md)): Cross-country cereal-yield study whose real defects (`RC-01`–`RC-14`) directly drove `C120`–`C127`. *(Time saved vs a manual baseline is **unverified**.)*
 - **Four brains & desktop platforms:** Multi-brain instruction/skill/context/shim/gate parity is verified via `tests/test_v4_brains.py` (using recorded transcripts where external CLIs are absent; live CLI invocation on `claude`/`codex`/`opencode`/`agy` on this host is **unverified**). Desktop macOS/Windows/Linux builds + bundle-parity smoke checks run in GitHub Actions (`.github/workflows/release.yml`).
@@ -564,7 +564,7 @@ q1-research-os/
 ├── templates/    project skeleton copied by `rosctl init`
 ├── examples/     worked proposal (`agriculture-rice-yield-transfer`)
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · v4/
-├── tests/        584 automated tests + mutation/ (604 mutants across 28 phases)
+├── tests/        584 automated tests + mutation/ (611 mutants across 28 phases)
 └── install.sh · install.ps1 · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

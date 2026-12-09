@@ -193,6 +193,7 @@ def stage_literature(root: Path, state: dict) -> Report:
             rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
     _check_search_log(root, log, rep)
     rep.extend(check_screening(root))
+    rep.extend(check_quick_leak(root))
     rep.extend(check_extracted_figures(root))
     rep.extend(check_graph_sync(root))
     rep.extend(check_bib(root))
@@ -1049,6 +1050,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
     rep.extend(check_ledger_integrity(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
+    rep.extend(check_quick_leak(root))
     rep.extend(check_hermes_rules(root, stage="human_review"))
     return rep
 

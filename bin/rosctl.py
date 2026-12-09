@@ -1339,6 +1339,15 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     return rc
 
 
+def _cli_fail(args: argparse.Namespace, cmd: str, prefix: str, exc: object, rc: int = 1) -> int:
+    msg = str(exc)
+    if getattr(args, "json", False):
+        emit_json({"command": cmd, "ok": False, "error": msg})
+    else:
+        print(f"{prefix}: {msg}")
+    return rc
+
+
 def cmd_deposit(args: argparse.Namespace) -> int:
     """Legally deposit a researcher-obtained PDF (or scan a folder) with C135 preflight & DOI/title verification."""
     root = find_root(Path.cwd())
@@ -1346,25 +1355,26 @@ def cmd_deposit(args: argparse.Namespace) -> int:
     src = Path(args.path).expanduser()
     try:
         if src.is_dir():
+            if args.key:
+                raise ValueError("--key cannot be combined with a folder scan; pass a single PDF file with --key")
             res = rosaccess.deposit_from_dir(root, src)
             if getattr(args, "json", False):
                 emit_json({"command": "deposit", **res})
             else:
                 print(
-                    f"deposit scan ({src}): {len(res['deposited'])} deposited, "
+                    f"deposit scan ({src.name}): {len(res['deposited'])} deposited, "
                     f"{len(res['skipped'])} skipped, {len(res['rejected'])} rejected"
                 )
                 for d in res["deposited"]:
                     print(f"  DEPOSITED @{d['citekey']} ({d['matched_by']}, {d['access']}) -> {d['pdf']}")
                 for r in res["rejected"]:
                     print(f"  REJECTED  {r['file']}: {r['reason']}")
-            record_outputs(root, ["rosctl", "deposit", str(src)], before, started_ns)
+            record_outputs(root, ["rosctl", "deposit", src.name], before, started_ns)
             return 1 if (res["rejected"] and not res["deposited"]) else 0
         res = rosaccess.deposit_pdf(root, src, key=args.key)
-    except (RuntimeError, ValueError) as exc:
-        print(f"DEPOSIT REFUSED: {exc}")
-        return 1
-    record_outputs(root, ["rosctl", "deposit", str(src)], before, started_ns)
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "deposit", "DEPOSIT REFUSED", exc)
+    record_outputs(root, ["rosctl", "deposit", f"@{res['citekey']}"], before, started_ns)
     if getattr(args, "json", False):
         emit_json({"command": "deposit", **res})
     else:
@@ -1380,9 +1390,8 @@ def cmd_access_help(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     try:
         info = rosaccess.access_help(root, args.key, write_draft=not bool(args.no_draft))
-    except (RuntimeError, ValueError) as exc:
-        print(f"ACCESS-HELP FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "access-help", "ACCESS-HELP FAILED", exc)
     if getattr(args, "json", False):
         emit_json({"command": "access-help", **info})
         return 0
@@ -1407,9 +1416,8 @@ def cmd_extract_figures(args: argparse.Namespace) -> int:
         res = rospdfimg.extract_pdf_figures(
             root, args.key, mode=args.mode, pages=args.pages, dpi=args.dpi,
         )
-    except (RuntimeError, ValueError) as exc:
-        print(f"EXTRACT-FIGURES FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, subprocess.TimeoutExpired, OSError) as exc:
+        return _cli_fail(args, "extract-figures", "EXTRACT-FIGURES FAILED", exc)
     if getattr(args, "json", False):
         emit_json({"command": "extract-figures", **res})
     else:
@@ -1426,9 +1434,8 @@ def cmd_graph(args: argparse.Namespace) -> int:
     out = (root / args.out) if args.out else None
     try:
         res = rosgraph.write_citation_graph(root, out_html=out)
-    except (RuntimeError, ValueError) as exc:
-        print(f"GRAPH FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "graph", "GRAPH FAILED", exc)
     if getattr(args, "json", False):
         emit_json({"command": "graph", **res})
     else:
@@ -1446,9 +1453,8 @@ def cmd_export_obsidian(args: argparse.Namespace) -> int:
     out = Path(args.out) if args.out else None
     try:
         res = rosgraph.export_obsidian_vault(root, out_dir=out)
-    except (RuntimeError, ValueError) as exc:
-        print(f"EXPORT-OBSIDIAN FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "export-obsidian", "EXPORT-OBSIDIAN FAILED", exc)
     if getattr(args, "json", False):
         emit_json({"command": "export-obsidian", **res})
     else:
@@ -1462,8 +1468,7 @@ def cmd_quick(args: argparse.Namespace) -> int:
     try:
         if args.action == "search":
             if not args.targets:
-                print("error: `rosctl quick search <query>` requires a query string")
-                return 2
+                return _cli_fail(args, "quick", "error", "`rosctl quick search <query>` requires a query string", rc=2)
             res = rosquick.quick_search(
                 " ".join(args.targets), source=args.source, year_from=args.year_from,
                 limit=args.limit, out_dir=out, fetch=rosrefs.http_fetch,
@@ -1478,8 +1483,7 @@ def cmd_quick(args: argparse.Namespace) -> int:
             return 0
         if args.action == "snowball":
             if not args.targets:
-                print("error: `rosctl quick snowball <doi>...` requires >= 1 seed DOI")
-                return 2
+                return _cli_fail(args, "quick", "error", "`rosctl quick snowball <doi>...` requires >= 1 seed DOI", rc=2)
             res = rosquick.quick_snowball(
                 list(args.targets), direction=args.direction, limit=args.limit,
                 out_dir=out, fetch=rosrefs.http_fetch,
@@ -1494,8 +1498,7 @@ def cmd_quick(args: argparse.Namespace) -> int:
             return 0
         if args.action == "verify":
             if not args.targets:
-                print("error: `rosctl quick verify <doi_or_bib>...` requires >= 1 DOI or .bib file")
-                return 2
+                return _cli_fail(args, "quick", "error", "`rosctl quick verify <doi_or_bib>...` requires >= 1 DOI or .bib file", rc=2)
             res = rosquick.quick_verify(list(args.targets), out_dir=out, fetch=rosrefs.http_fetch)
             if getattr(args, "json", False):
                 emit_json({"command": "quick", "action": "verify", **res})
@@ -1507,17 +1510,15 @@ def cmd_quick(args: argparse.Namespace) -> int:
             return 0 if res["ok"] else 1
         # promote
         if not args.targets or not args.to_project:
-            print("error: `rosctl quick promote <quick_dir> --to <project_dir>` requires both quick_dir and --to")
-            return 2
+            return _cli_fail(args, "quick", "error", "`rosctl quick promote <quick_dir> --to <project_dir>` requires both quick_dir and --to", rc=2)
         res = rosquick.promote_quick(Path(args.targets[0]), Path(args.to_project))
         if getattr(args, "json", False):
             emit_json({"command": "quick", "action": "promote", **res})
         else:
             print(f"promoted verified quick search -> {res['promoted_raw']} (logged in ledgers/SEARCH_LOG.csv; literature gate still required)")
         return 0
-    except (RuntimeError, ValueError) as exc:
-        print(f"QUICK FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "quick", "QUICK FAILED", exc)
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
@@ -1532,13 +1533,15 @@ def cmd_eval(args: argparse.Namespace) -> int:
             return 0
         if args.action == "compare":
             if not args.scorecards:
-                print("error: `rosctl eval compare <scorecard.json>...` requires >= 1 scorecard file")
-                return 2
+                return _cli_fail(args, "eval", "error", "`rosctl eval compare <scorecard.json>...` requires >= 1 scorecard file", rc=2)
             md = roseval.compare_scorecards(
                 [Path(p) for p in args.scorecards],
                 out_md=Path(args.out) if args.out else None,
             )
-            print(md)
+            if getattr(args, "json", False):
+                emit_json({"command": "eval", "action": "compare", "markdown": md})
+            else:
+                print(md)
             return 0
         # run
         rdir = Path(args.responses_dir) if args.responses_dir else None
@@ -1562,9 +1565,8 @@ def cmd_eval(args: argparse.Namespace) -> int:
                 tag = "PASS" if r["passed"] else "FAIL"
                 print(f"  [{tag}] {r['id']:<30} {r['detail']}")
         return 0 if card["passed"] == card["total"] else 1
-    except (RuntimeError, ValueError) as exc:
-        print(f"EVAL FAILED: {exc}")
-        return 1
+    except (RuntimeError, ValueError, OSError) as exc:
+        return _cli_fail(args, "eval", "EVAL FAILED", exc)
 
 
 def cmd_track(args: argparse.Namespace) -> int:
