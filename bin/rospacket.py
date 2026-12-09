@@ -124,11 +124,45 @@ def packet_refusal(root: Path, stage: str) -> str:
     return ""
 
 
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+
+
+def _strip_html_comments(text: str) -> str:
+    return _HTML_COMMENT_RE.sub("", text)
+
+
+def _summarize_packet_inputs(fp: Dict[str, str], max_flat: int = 50) -> List[str]:
+    """Render fingerprinted files concisely; group large fan-out subtrees instead of dumping 50k+ lines."""
+    if len(fp) <= max_flat:
+        return [f"- `{rel}` sha256 {h[:12]}" for rel, h in sorted(fp.items())]
+    grouped: Dict[str, List[Tuple[str, str]]] = {}
+    singles: List[Tuple[str, str]] = []
+    for rel, h in sorted(fp.items()):
+        if rel.startswith("dir:"):
+            singles.append((rel, h))
+        elif "/" in rel:
+            parts = rel.split("/")
+            bucket = "/".join(parts[:2]) + "/" if len(parts) >= 3 else parts[0] + "/"
+            grouped.setdefault(bucket, []).append((rel, h))
+        else:
+            singles.append((rel, h))
+    lines: List[str] = [f"- `{rel}` {h[:28]}" if rel.startswith("dir:") else f"- `{rel}` sha256 {h[:12]}"
+                        for rel, h in singles]
+    for bucket, items in sorted(grouped.items()):
+        if len(items) <= 5:
+            lines += [f"- `{rel}` sha256 {h[:12]}" for rel, h in items]
+        else:
+            digest = hashlib.sha256("\n".join(f"{r}:{h}" for r, h in items).encode("utf-8")).hexdigest()[:12]
+            lines.append(f"- `{bucket}*` ({len(items)} files, combined sha256 {digest})")
+    return lines
+
+
 def risk_lines(root: Path, stage: str, rep: Report) -> List[str]:
     out = [f"Gate warning: {w}" for w in rep.warnings]
     for st in approval_window(stage):
         rel = f"review/GAP_HUNT_{st}.md"
-        out += [f"Open gap ({rel}): {line.strip()}" for line in read_text(root / rel).splitlines()
+        clean = _strip_html_comments(read_text(root / rel))
+        out += [f"Open gap ({rel}): {line.strip()}" for line in clean.splitlines()
                 if OPEN_LABEL_RE.search(line)]
     if stage in {"review", "human_review", "submission"}:
         out += [f"Issue {r.get('issue_id')} ({r.get('severity')}, {r.get('status')}): {r.get('issue', '')[:120]}"
@@ -157,7 +191,7 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
              f"({len(rep.blockers)} blockers, {len(rep.warnings)} warnings).", ""]
     lines += [f"- BLOCKER: {b}" for b in rep.blockers]
     lines += ["", f"Files this approval judges ({len(fp)}; stages {', '.join(approval_window(stage))}):", ""]
-    lines += [f"- `{rel}` sha256 {h[:12]}" for rel, h in sorted(fp.items())]
+    lines += _summarize_packet_inputs(fp)
     risks = risk_lines(root, stage, rep)
     lines += ["", "## 3. Risks still open / যে ঝুঁকি এখনো খোলা", ""]
     lines += [f"- {r}" for r in risks] or ["- None recorded. Ask yourself what a hostile reviewer would attack first."]
@@ -218,7 +252,8 @@ def final_audit(root: Path, state: dict) -> List[Tuple[str, Report]]:
 def open_gap_items(root: Path) -> List[str]:
     """Gap-hunt items still labelled HYPOTHESIS or UNKNOWN: nobody has verified them."""
     return [f"{f.name}: {line.strip().lstrip('-').strip()}" for f in sorted((root / "review").glob("GAP_HUNT_*.md"))
-            for line in read_text(f).splitlines() if OPEN_GAP_RE.search(line)]
+            if f.name.upper() != "GAP_HUNT_TEMPLATE.MD"
+            for line in _strip_html_comments(read_text(f)).splitlines() if OPEN_GAP_RE.search(line)]
 
 
 FINDING_PREFIX_RE = re.compile(r"^(?:\[[^\]]+\]\s*)+")

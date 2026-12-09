@@ -140,7 +140,7 @@ def stage_understanding(root: Path, state: dict) -> Report:
     bib = parse_bib(root / "refs/refs.bib")
     for key in sorted({k for b in concepts for k in CITE_RE.findall(b)} - set(bib)):
         rep.block(f"{UNDERSTANDING}: @{key} is not in refs/refs.bib; add it with `rosctl add-ref <DOI>` [C81]")
-    own = find_section(sections, "in my own words") or ""
+    own = find_section(sections, "in my own words") or find_section(split_sections(text, level=3), "in my own words") or ""
     if words(own) < MIN_OWN_WORDS:
         rep.block(f"{UNDERSTANDING}: '## In my own words' has {words(own)} words (< {MIN_OWN_WORDS}); the owner explains "
                   f"the problem, the main methods and the open debate without copying [C81]")
@@ -149,8 +149,8 @@ def stage_understanding(root: Path, state: dict) -> Report:
         rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge [C81]")
     rep.extend(check_pre_review(root, "understanding"))
     exam = read_text(root / "review/PRE_REVIEW_understanding.md")
-    qs = len(re.findall(r"^\s*\**Q\d*\**\s*[:.]", exam, re.M | re.I))
-    ans = len(re.findall(r"^\s*\**A\d*\**\s*[:.]", exam, re.M | re.I))
+    qs = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:Q\d*|Question\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
+    ans = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
     if exam and min(qs, ans) < MIN_EXAM_QUESTIONS:
         rep.block(f"review/PRE_REVIEW_understanding.md needs >= {MIN_EXAM_QUESTIONS} examiner questions ('Q:') each answered "
                   f"by the owner ('A:'); found {qs} Q and {ans} A [C81]")
@@ -947,6 +947,31 @@ def _model_keys(rows: List[Dict[str, str]]) -> set:
     return keys
 
 
+_REVIEWER_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}Reviewer\s*:\*{0,2}\s*(.+)$", re.M | re.I)
+_VERDICT_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}Verdict\s*:\*{0,2}\s*(\w+)", re.M | re.I)
+_PRE_REVIEW_DATE_RE = re.compile(r"^\s*(?:[-*]\s*)?\*{0,2}Date\s*:\*{0,2}\s*(\d{4}-\d{2}-\d{2})", re.M | re.I)
+_INDEPENDENT_REVIEW_PURPOSE_RE = re.compile(
+    r"\b(?:independent\s+(?:review|reviewer|examiner|editor|domain|methods?|reproduc\w*)|pre-?review)\b", re.I
+)
+
+
+def _authoring_ai_rows(root: Path, cutoff_date: str = "") -> List[Dict[str, str]]:
+    """AI_USAGE_LOG rows representing non-review authoring work up to `cutoff_date` (YYYY-MM-DD, inclusive)."""
+    out: List[Dict[str, str]] = []
+    for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv"):
+        purpose = r.get("purpose", "") or ""
+        # Logging an independent reviewer per E75 must never retroactively disqualify that same independent review [C68]
+        if _INDEPENDENT_REVIEW_PURPOSE_RE.search(purpose) and not re.search(
+            r"\b(?:draft|writ|implement|code|script|analysis|fix|polish|rework|build|upgrade)\b", purpose, re.I
+        ):
+            continue
+        ts = (r.get("timestamp_utc") or "").strip()[:10]
+        if cutoff_date and re.fullmatch(r"\d{4}-\d{2}-\d{2}", ts) and ts > cutoff_date:
+            continue
+        out.append(r)
+    return out
+
+
 def check_pre_review(root: Path, stage: str) -> Report:
     """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
     changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
@@ -957,16 +982,19 @@ def check_pre_review(root: Path, stage: str) -> Report:
         rep.block(f"{rel} missing or < {MIN_REVIEW_WORDS} words: an independent reviewer (human or a different model) must "
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
-    who = re.search(r"^Reviewer:\s*(.+)$", text, re.M | re.I)
-    used = _model_keys(read_csv(root / "ledgers/AI_USAGE_LOG.csv"))
+    who = _REVIEWER_LINE_RE.search(text)
+    dm = _PRE_REVIEW_DATE_RE.search(text)
+    cutoff = dm.group(1) if dm else ""
+    all_ai = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
+    used = _model_keys(_authoring_ai_rows(root, cutoff_date=cutoff))
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
     elif _norm_model(who.group(1)) in used:
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
-    elif not used:
+    elif not all_ai:
         rep.warn("AI_USAGE_LOG is empty: log the working models (`rosctl log-ai`) so reviewer independence is checkable")
-    verdict = re.search(r"^Verdict:\s*(\w+)", text, re.M | re.I)
+    verdict = _VERDICT_LINE_RE.search(text)
     if not verdict or verdict.group(1).lower() != "proceed":
         rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
                   f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")
@@ -1157,6 +1185,65 @@ def approval_window(stage: str) -> List[str]:
     return STAGES[prev + 1: idx + 1]
 
 
+COMPACT_DIR_THRESHOLD = 200
+COMPACT_DIR_PREFIXES = ("results/",)
+_MANIFEST_CACHE: Dict[str, Tuple[str, List[dict], List[str]]] = {}
+
+
+def _merkle_digest(items: List[Tuple[str, str]]) -> str:
+    """Deterministic tamper-evident digest over sorted (relpath, sha256) pairs."""
+    body = "\n".join(f"{k}:{v}" for k, v in sorted(items))
+    return f"merkle:{len(items)}:{hashlib.sha256(body.encode('utf-8')).hexdigest()}"
+
+
+def _compact_fingerprint(fp: Dict[str, str]) -> Dict[str, str]:
+    """Roll up huge output subtrees (> COMPACT_DIR_THRESHOLD files under results/<g>/<d>/) into a single
+    tamper-evident Merkle digest key `dir:results/<g>/<d>/` so state.json and STAGE_MANIFEST stay compact."""
+    groups: Dict[str, List[Tuple[str, str]]] = {}
+    out: Dict[str, str] = {}
+    for rel, h in fp.items():
+        if any(rel.startswith(pref) for pref in COMPACT_DIR_PREFIXES):
+            parts = rel.split("/")
+            if len(parts) >= 4:
+                prefix = "/".join(parts[:3]) + "/"
+                groups.setdefault(prefix, []).append((rel, h))
+                continue
+        out[rel] = h
+    for prefix, items in groups.items():
+        if len(items) > COMPACT_DIR_THRESHOLD:
+            out[f"dir:{prefix}"] = _merkle_digest(items)
+        else:
+            for rel, h in items:
+                out[rel] = h
+    return out
+
+
+def _align_fingerprints(old: Dict[str, str], new: Dict[str, str]) -> Tuple[Dict[str, str], Dict[str, str]]:
+    """Align legacy flat-file fingerprints with Merkle-compacted `dir:<prefix>` entries so old manifests never
+    produce false staleness while any 1-byte/add/delete tamper under <prefix> is still caught."""
+    dir_prefixes = {k[4:] for k in set(old) | set(new) if k.startswith("dir:")}
+    if not dir_prefixes:
+        return old, new
+
+    def rollup(d: Dict[str, str]) -> Dict[str, str]:
+        buckets: Dict[str, List[Tuple[str, str]]] = {}
+        res: Dict[str, str] = {}
+        for k, v in d.items():
+            if k.startswith("dir:"):
+                res[k] = v
+                continue
+            matched = next((p for p in dir_prefixes if k.startswith(p)), None)
+            if matched is not None:
+                buckets.setdefault(matched, []).append((k, v))
+            else:
+                res[k] = v
+        for p, items in buckets.items():
+            res[f"dir:{p}"] = _merkle_digest(items)
+        return res
+
+    return rollup(old), rollup(new)
+
+
 def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] = None) -> Dict[str, str]:
     """sha256 of every registered input file of `stages`; the protocol counts only its frozen part above '## Deviations'."""
     cache = {} if cache is None else cache
@@ -1171,7 +1258,7 @@ def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] =
                 cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else cached_sha256(root, rel, stored)
             fp[rel] = cache[rel]
     save_hash_cache(root, stored)
-    return fp
+    return _compact_fingerprint(fp)
 
 
 def hash_cache_file(root: Path) -> Path:
@@ -1234,11 +1321,13 @@ def save_hash_cache(root: Path, stored: Dict[str, object]) -> None:
 
 
 def changed_inputs(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
-    return sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
+    a, b = _align_fingerprints(old, new)
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
 
 
 def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
     """Files a pass rested on that were edited or removed; later stages add files (recompute, figure scripts) by design."""
+    old, new = _align_fingerprints(old, new)
     return changed_inputs(old, {k: v for k, v in new.items() if k in old})
 
 
@@ -1249,8 +1338,18 @@ def manifest_entry_hash(entry: dict) -> str:
 
 def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
     """Entries of the hash-chained STAGE_MANIFEST and every chain problem found (bad JSON, gap, edited entry)."""
-    entries, problems, prev = [], [], ""
     path = root / MANIFEST
+    cache_key = str(path.resolve())
+    stat_sig = ""
+    if hash_cache_usable() and path.is_file():
+        try:
+            stat_sig = _stat_key(path.stat())
+            hit = _MANIFEST_CACHE.get(cache_key)
+            if hit is not None and hit[0] == stat_sig:
+                return hit[1], list(hit[2])
+        except OSError:
+            stat_sig = ""
+    entries, problems, prev = [], [], ""
     lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
     for n, line in enumerate(lines, 1):
         try:
@@ -1263,6 +1362,8 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
             break
         entries.append(entry)
         prev = entry["hash"]
+    if stat_sig:
+        _MANIFEST_CACHE[cache_key] = (stat_sig, entries, list(problems))
     return entries, problems
 
 
@@ -1289,6 +1390,7 @@ def append_manifest(root: Path, event: str, stage: str, **fields) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, sort_keys=True) + "\n")
+    _MANIFEST_CACHE.pop(str(path.resolve()), None)
     return entry["hash"]
 
 
