@@ -1838,7 +1838,9 @@ def cmd_sync_captions(args: argparse.Namespace) -> int:
 CHECKS: Dict[str, Callable[[Path], Report]] = {
     "numbers": check_numbers, "citations": check_citations, "recompute": check_recompute,
     "review": check_review, "manuscript": check_manuscript_structure, "stats": check_stats,
-    "splits": check_splits, "refs": check_bib, "language": check_language, "code": check_code,
+    "splits": check_splits, "refs": check_bib,
+    "language": lambda root: _merge(check_language(root), check_academic_language(root, load_state(root))),
+    "code": check_code,
     "schema": check_schema, "outputs": check_outputs, "environment": check_environment, "ai-log": check_ai_log,
     "cleaning": check_cleaning_log, "quotes": check_participant_quotes, "metric-split": check_metric_split,
     "reviewers": check_reviewer_diversity, "permissions": check_claude_settings,

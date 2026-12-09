@@ -244,10 +244,14 @@ class TestCaptionsLatexAndLanguageFixes(ProjectCase):
         self.assertTrue(any("E146" in b for b in rep.blockers), rep.blockers)
         self.assertFalse(any("E147" in b or "E148" in b or "E149" in b for b in rep.blockers), rep.blockers)
 
-        # Lowercase 'us' still blocks single-author E146
+        # Lowercase 'us' still blocks single-author E146; `rosctl check language` also enforces C130
         self.write("manuscript/manuscript.md", "## Methods\nThis helps us compare rates.\n")
+        rosctl.save_state(self.proj, st)
         rep_us = roslang.check_academic_language(self.proj, st)
         self.assertTrue(any("E146" in b for b in rep_us.blockers))
+        code_lang, out_lang = quiet(rosctl.main, ["check", "language"])
+        self.assertEqual(code_lang, 1)
+        self.assertIn("E146", out_lang)
 
 
 class TestScopeAndPilotFrictionFixes(ProjectCase):
