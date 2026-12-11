@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "4.1.2"
+VERSION = "4.1.3"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
@@ -93,7 +93,10 @@ MAX_ABSTRACT_WORDS = 300
 SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
 PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|"
                             r"<(?!https?:|/?(?:sub|sup|br|hr|i|b|u|em|strong|small|span|p|td|tr|th)\b)[A-Za-z][^<>\n]{1,200}>")
-NUMBER_RE = re.compile(r"(?<![\w.@/])(?:(?<=[\s(=:,])[-−])?\d[\d,]*(?:\.\d+)?%?(?![\w/]|\.\d)")
+SUPERSCRIPT_DIGITS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
+# 1.2e-5, 2.5E+3, 3.4 × 10^-5, 3.4×10⁻⁵: one number, so provenance checks the value, not the exponent's digits
+SCI_NUMBER = r"\d+(?:\.\d+)?(?:[eE][-+−]?\d+|\s*[×x]\s*10(?:\s*\^\s*[-+−]?\d+|[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+))"
+NUMBER_RE = re.compile(rf"(?<![\w.@/])(?:(?<=[\s(=:,])[-−])?(?:{SCI_NUMBER}|\d[\d,]*(?:\.\d+)?%?)(?![\w/]|\.\d)")
 LEADING_DOT_RE = re.compile(r"(?<![\w.])\.\d+%?(?![\w/]|\.\d)")  # APA style: r = .85, p < .001
 INEQ_RE = re.compile(r"^\s*([<>≤≥])\s*(.*)$")
 CODE_SPAN_NUMBER_RE = re.compile(r"`\s*[<>≤≥=]?\s*[-−]?(?:\d*\.\d+%?|\d+%)\s*`")  # a result hidden in a code span
@@ -302,8 +305,15 @@ def split_ineq(token: str) -> Tuple[str, str]:
     return (m.group(1), m.group(2)) if m else ("", token.strip())
 
 
+def sci_to_e(token: str) -> str:
+    """'3.4 × 10^-5' / '3.4×10⁻⁵' -> '3.4e-5' (other tokens unchanged)."""
+    t = token.translate(SUPERSCRIPT_DIGITS).replace("−", "-")
+    m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*[×x]\s*10\s*\^?\s*([-+]?\d+)\s*", t)
+    return f"{m.group(1)}e{m.group(2)}" if m else token
+
+
 def to_float(token: str) -> Optional[float]:
-    t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")
+    t = sci_to_e(split_ineq(token)[1]).replace(",", "").replace("−", "-").rstrip("%")
     try:
         v = float(t)
     except ValueError:
@@ -312,7 +322,10 @@ def to_float(token: str) -> Optional[float]:
 
 
 def decimals(token: str) -> int:
-    t = split_ineq(token)[1].rstrip("%")
+    t = sci_to_e(split_ineq(token)[1]).replace("−", "-").rstrip("%")
+    m = re.fullmatch(r"(\d*(?:\.(\d+))?)[eE]([-+]?\d+)", t)
+    if m:  # 1.2e-5 is rounded at the 6th decimal
+        return max(len(m.group(2) or "") - int(m.group(3)), 0)
     return len(t.split(".")[1]) if "." in t else 0
 
 
@@ -370,10 +383,18 @@ def save_state(root: Path, state: dict) -> None:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    """Unique temp name per writer, so two processes saving at once never share (and corrupt) one temp file."""
+    with atomic_open(path) as fh:
+        fh.write(text)
+
+
+@contextlib.contextmanager
+def atomic_open(path: Path):
+    """Write `path` (text, utf-8, newline="") through a unique temp file, then swap it in: a crash or a full disk
+    mid-write leaves the old file whole, and two processes saving at once never share one temp file."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
+        with tmp.open("w", newline="", encoding="utf-8") as fh:
+            yield fh
         for attempt in range(100):
             try:
                 os.replace(tmp, path)

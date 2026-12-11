@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosbase  # noqa: E402
+
 LEDGER = Path("ledgers/REFERENCE_VERIFICATION.csv")
 COLUMNS = ["citekey", "doi", "url", "status", "title_similarity", "registered_title", "registered_year",
            "bib_year", "first_author_bib", "first_author_registered", "work_type", "is_retracted", "source",
@@ -78,23 +80,38 @@ def url_refusal(url: str) -> str:
     return ""
 
 
+HTTP_ATTEMPTS = 3
+MAX_RETRY_AFTER_S = 30.0
+
+
+def retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
+    """Seconds to wait before retrying: the server's Retry-After (seconds, capped), else 2 s, 4 s, ..."""
+    raw = (exc.headers.get("Retry-After", "") if exc.headers else "").strip()
+    if raw.isdigit():
+        return min(float(raw), MAX_RETRY_AFTER_S)
+    return 2.0 * (2 ** attempt)
+
+
 def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
-    """GET with one retry on 429/5xx. Returns (status, body); status 0 on network failure or a refused URL."""
+    """GET; retries 429/5xx (honouring Retry-After) and network errors. Returns (status, body); status 0 on network
+    failure or a refused URL."""
     if url_refusal(url):
         return 0, ""
-    for attempt in range(2):
+    for attempt in range(HTTP_ATTEMPTS):
+        last = attempt == HTTP_ATTEMPTS - 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
                 return resp.status, resp.read(MAX_FETCH_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
+            delay = retry_delay(exc, attempt)
             exc.close()
-            if exc.code in (429, 500, 502, 503, 504) and attempt == 0:
-                time.sleep(2.0)
+            if exc.code in (429, 500, 502, 503, 504) and not last:
+                time.sleep(delay)
                 continue
             return exc.code, ""
         except (urllib.error.URLError, TimeoutError, OSError):
-            if attempt == 0:
+            if not last:
                 time.sleep(1.0)
                 continue
             return 0, ""
@@ -410,7 +427,7 @@ def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: floa
 def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
     path = root / LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
@@ -476,7 +493,7 @@ def verify_dependencies(root: Path, fetch: Fetch = http_fetch) -> List[Dict[str,
 def write_dep_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
     path = root / DEP_LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=DEP_COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

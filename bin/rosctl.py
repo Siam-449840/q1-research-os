@@ -1194,7 +1194,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
     row["sha256"] = new
     append_manifest(root, "rehash-data", "data", dataset=args.dataset_id, old_sha256=old, new_sha256=new,
                     git_head=head_sha, reason=args.reason)
-    with prov.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_open(prov) as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
@@ -1876,7 +1876,7 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
                 print(f"  RELOCATE {row.get('value'):<10} {key[0]}:{ln} is stale and its new line is ambiguous - "
                       f"fix with `rosctl cite-number`")
     if apply and moved:
-        with path.open("w", newline="", encoding="utf-8") as fh:
+        with atomic_open(path) as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
             w.writeheader()
             w.writerows(rows)
@@ -1910,11 +1910,13 @@ def cmd_provenance(args: argparse.Namespace) -> int:
     if (root / "protocol/PROTOCOL.md").is_file():
         files.append(root / "protocol/PROTOCOL.md")
     applied = ambiguous = missing = 0
+    # shortcut: each untraced number still scans every cell (minutes on ~40k results files); index by value if that bites
+    cells = rosauto.locator_cells(root, files)  # parse every results file once, not once per number
     for mf in manuscript_files(root):
         for ln, tok in manuscript_numbers(read_text(mf)):
             if any(number_matches(tok, v) for v in values):
                 continue
-            cands = rosauto.locator_candidates(root, tok, value_matches_cell, files)
+            cands = rosauto.locator_candidates(root, tok, value_matches_cell, files, cells)
             loc = f"{mf.relative_to(root).as_posix()}:{ln}"
             script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
             if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:

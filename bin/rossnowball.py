@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosbase
 import rosauto
 import rosconfig
 import rosrefs
@@ -319,7 +320,7 @@ def snowball_seeds(
 
     ledger_path = root / SNOWBALL_LEDGER
     ledger_path.parent.mkdir(parents=True, exist_ok=True)
-    with ledger_path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(ledger_path) as fh:
         w = csv.DictWriter(fh, fieldnames=SNOWBALL_HEADER, lineterminator="\n")
         w.writeheader()
         for r in ranked:

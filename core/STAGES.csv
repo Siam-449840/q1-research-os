@@ -1,7 +1,7 @@
 id,position,label,approval,gate,playbook,legacy_id,inputs
 intake,0,Proposal intake and lint,no,stage_intake,00_intake.md,S0,PROPOSAL.md;proposal/BRIEF.md;protocol/OWNER_METHOD.md
 understanding,1,Understanding of the field (examiner-checked),yes,stage_understanding,01_understanding.md,,understanding/UNDERSTANDING.md;review/PRE_REVIEW_understanding.md
-literature,2,"Literature, positioning and novelty",yes,stage_literature,02_literature.md,S1,literature/SEARCH_PROTOCOL.md;literature/CLOSEST_WORK.csv;literature/NOVELTY_VERDICT.md;review/PRE_REVIEW_literature.md;review/GAP_HUNT_literature.md;refs/refs.bib;ledgers/SCREENING_LOG.csv;literature/figures/*
+literature,2,"Literature, positioning and novelty",yes,stage_literature,02_literature.md,S1,literature/SEARCH_PROTOCOL.md;literature/CLOSEST_WORK.csv;literature/NOVELTY_VERDICT.md;review/PRE_REVIEW_literature.md;review/GAP_HUNT_literature.md;ledgers/SCREENING_LOG.csv;literature/figures/*
 protocol,3,Protocol specification and freeze,yes,stage_protocol,03_protocol.md,S2,protocol/PROTOCOL.md;review/PRE_REVIEW_protocol.md
 data,4,Data acquisition and provenance,no,stage_data,04_data.md,S3,data/DATA_CARD.md;data/COLLECTION_PROTOCOL.md;data/ETHICS.md;ledgers/DATA_PROVENANCE.csv;data/raw/*;ledgers/DATA_CLEANING_LOG.csv
 analysis,5,"Analysis pipeline (tested, logged)",no,stage_analysis,05_analysis.md,S4,analysis/*.py;analysis/*.R;analysis/tests/*;results/*;review/GAP_HUNT_analysis.md

@@ -169,8 +169,24 @@ def search_semantic_scholar(query: str, fetch: Fetch, year_from: str = "", limit
     return {"source": "semantic_scholar", "total": total, "papers": papers, "raw": data}
 
 
+PUBMED_TOOL = "q1-research-os"  # NCBI asks every E-utilities client to name itself (no email is sent)
+
+
+def arxiv_query(query: str) -> str:
+    """arXiv reads `all:rice yield` as rice OR yield (157k mostly unrelated hits): require every word instead.
+    A query that already uses arXiv fields or operators is kept as written, in parentheses."""
+    q = " ".join(query.split())
+    if ":" in q or re.search(r"\b(?:AND|OR|ANDNOT)\b", q):
+        return f"({q})"
+    words = re.findall(r'"[^"]+"|\S+', q)
+    return "(" + " AND ".join(f"all:{w}" for w in words) + ")"
+
+
 def search_arxiv(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
-    params = {"search_query": f"all:{query}", "start": "0", "max_results": str(limit)}
+    q = arxiv_query(query)
+    if year_from and year_from.strip().isdigit():  # filter on the server, or old papers fill the `limit` slots
+        q += f" AND submittedDate:[{year_from.strip()}01010000 TO 300001010000]"
+    params = {"search_query": q, "start": "0", "max_results": str(limit)}
     url = "https://export.arxiv.org/api/query?" + urllib.parse.urlencode(params)
     status, body = fetch(url, {"Accept": "application/atom+xml, application/xml"})
     if status != 200:
@@ -202,15 +218,14 @@ def search_arxiv(query: str, fetch: Fetch, year_from: str = "", limit: int = 25)
             "title": title, "doi": doi, "year": str(yr or ""), "authors": authors,
             "venue": "arXiv", "url": entry_id, "citations": 0, "source": "arxiv",
         })
-    if min_year is not None:
-        total = len(papers)
-    return {"source": "arxiv", "total": total or len(papers), "papers": papers}
+    return {"source": "arxiv", "total": total or len(papers), "papers": papers}  # total: the server's filtered count
 
 
 def search_pubmed(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
-    params = {"db": "pubmed", "term": query, "retmax": str(limit), "retmode": "json"}
+    params = {"db": "pubmed", "term": query, "retmax": str(limit), "retmode": "json", "tool": PUBMED_TOOL}
     if year_from and year_from.strip().isdigit():
         params["mindate"] = year_from.strip()
+        params["maxdate"] = "3000"  # E-utilities ignores mindate unless maxdate is also given
         params["datetype"] = "pdat"
     esearch_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?" + urllib.parse.urlencode(params)
     status, body = fetch(esearch_url, {"Accept": "application/json"})
@@ -224,7 +239,7 @@ def search_pubmed(query: str, fetch: Fetch, year_from: str = "", limit: int = 25
     raw_summary: dict = {}
     if pmids:
         sum_url = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?" + urllib.parse.urlencode({
-            "db": "pubmed", "id": ",".join(pmids), "retmode": "json",
+            "db": "pubmed", "id": ",".join(pmids), "retmode": "json", "tool": PUBMED_TOOL,
         })
         s2, b2 = fetch(sum_url, {"Accept": "application/json"})
         if s2 != 200:
