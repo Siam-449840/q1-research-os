@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.1.3 (2026-12-11) — Numbers in scientific notation, safer writes, steadier searches; checked on a real project
+
+- **Scientific notation is one number.** `1.2e-5`, `3.4 × 10^-5` and `3.4×10⁻⁵` were split, so the exponent (`5`)
+  was traced and checked as if it were a result. They are now traced, rounded and p-value-checked as one value, and
+  `1e1`/`2e3` are no longer skipped as small integers or years.
+- **Ledgers and CSVs are written atomically** (`rosbase.atomic_open`, 13 sites): a crash or full disk mid-write keeps
+  the old file whole.
+- **Searches survive rate limits.** HTTP 429/5xx are retried 3 times, honouring `Retry-After` (capped at 30 s).
+  PubMed's year filter is really applied (`maxdate` was missing) and the client names itself; arXiv now requires
+  every query word (`rice yield` was `rice OR yield`, 157k hits) and filters years on the server.
+- **Checked on a copy of a real 13-stage project** (the P2 pilot; the original was not touched). Fixed what it found:
+  - "not a demonstrated cause", "its cause, ...", "archived results in about four minutes" are no longer flagged as
+    causal claims;
+  - `refs/refs.bib` is no longer a literature-stage input, so adding a reference while writing does not make the
+    literature approval stale;
+  - provenance rows recorded by 4.1.2 or older from an exponent now say so and how to fix them
+    (delete the row, run `rosctl provenance --apply`);
+  - `rosctl provenance` parses each results file once (it took over 15 minutes on ~41k files).
+- **The packaged-app smoke test** also runs `lint-proposal`, `template list`, `config show` and a real HTTPS search.
+- Checked, no change needed: `rosstats` p-values against SciPy on 20,000 random t/z/r/F/χ² cases (max relative
+  error 1e-10).
+
 ## 4.1.2 (2026-12-11) — The desktop app updates itself, and its internet features work
 
 - **Automatic updates (`bin/rosupdate.py`):** at each launch the macOS app and the installed Windows app check the

@@ -1245,7 +1245,7 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '                rows = located or rows', '                rows = rows'),
                           (None, '    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))', '    return bool(_TRAIN_SOURCE_RE.search(blob))'),
                           ('core/ERROR_CONTROLS.csv', 'C136;C38,', 'C136;C40,'),
-                          ('CITATION.cff', 'version: 4.1.2', 'version: 4.1.1')]},
+                          ('CITATION.cff', 'version: 4.1.3', 'version: 4.1.2')]},
  'v411_hardening_3': {'tests': ['tests.test_v411_hardening'],
                       'mutants': [
                           (None, '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|\\b(?:SE|SD|SEM|s\\.e\\.|z)\\s*[=:]|', '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|'),
@@ -1398,7 +1398,7 @@ PHASES.update({
                      ('.github/workflows/release.yml', '    branches: [main]\n', ''),
                      ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),
                      ('.github/workflows/ci.yml', '        run: python3 packaging/release_guard.py --since', '        run: echo packaging/release_guard.py --since'),
-                     ('CHANGELOG.md', '## 4.1.2 (2026-12-11)', '### 4.1.2 (2026-12-11)'),
+                     ('CHANGELOG.md', '## 4.1.3 (2026-12-11)', '### 4.1.3 (2026-12-11)'),
                     ]},
 })
 
@@ -1423,7 +1423,7 @@ PHASES.update({
                      ('bin/rosdesktop.py', '            updater.apply_on_exit(rosupdate.app_location())', '            pass'),
                      ('bin/rosdesktop.py', '    if os.name == "nt" or env.get("SSL_CERT_FILE") or (cafile and os.path.isfile(cafile)):', '    if os.name == "nt" or env.get("SSL_CERT_FILE"):'),
                      ('bin/rosdesktop.py', '        env["SSL_CERT_FILE"] = found', '        pass'),
-                     ('CHANGELOG.md', '## 4.1.2 (2026-12-11)', '## 4.1.1b (2026-12-11)'),
+                     ('CHANGELOG.md', '## 4.1.3 (2026-12-11)', '## 4.1.2b (2026-12-11)'),
                     ]},
 })
 
