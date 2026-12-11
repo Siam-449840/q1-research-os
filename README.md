@@ -94,8 +94,10 @@ and contains no malware; the warning only means the developer has no paid signin
 - **Linux**: no warning. The `.deb` installs with `apt`; the `.tar.gz` runs as it is.
 
 Check each file against `SHA256SUMS.txt` in the release. Intel Macs and developers use the source install in
-[section 4](#4-install-10-minutes). Maintainers: a tag `vX.Y.Z` equal to `VERSION` in `bin/rosbase.py` builds all
-three on GitHub Actions, runs full bundle-parity smoke checks, and publishes the release
+[section 4](#4-install-10-minutes). Maintainers: no manual release step. A merge to `main` that bumps `VERSION` in
+`bin/rosbase.py` (plus `CITATION.cff` and `CHANGELOG.md`) builds all three on GitHub Actions, runs full bundle-parity
+smoke checks, and publishes release `vVERSION`, so the download links above always serve `main`; a pull request that
+changes app files under an already released `VERSION` fails CI (`packaging/release_guard.py`)
 (`.github/workflows/release.yml`, `packaging/build.py`; signing guide: [packaging/SIGNING.md](packaging/SIGNING.md)).
 
 | Dashboard with the stage guidance box | Connect a brain |
@@ -495,8 +497,8 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **683 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **756 mutants** across **42 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Automated tests:** **687 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Targeted mutation testing:** **767 mutants** across **43 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Competitive audit & benchmark:** Full static audit of 9 peer research-agent repositories ([CAPABILITY_MATRIX.md](docs/competitors/CAPABILITY_MATRIX.md), [LICENCES.md](docs/competitors/LICENCES.md)) and live public-topic benchmark ([BENCHMARK.md](docs/competitors/BENCHMARK.md): **4/4** adversarial references caught fail-closed vs `0/4`–`1/4` in tested competitors, plus unique end-to-end number provenance, GRIM/CI math checks, and tamper-checked PRISMA 2020 screening).
 - **Behavioral integrity eval:** `rosctl eval run --brain deterministic` passes **10/10** synthetic adversarial scenarios offline (`C141`); live multi-LLM runs are strictly opt-in (`--live`) and recorded transparently when executed.
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
@@ -591,7 +593,7 @@ q1-research-os/
 ├── templates/    project skeleton copied by `rosctl init`
 ├── examples/     worked proposal (`agriculture-rice-yield-transfer`)
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · DATA_FLOWS · v4/ · competitors/
-├── tests/        683 automated tests + mutation/ (756 mutants across 42 phases)
+├── tests/        687 automated tests + mutation/ (767 mutants across 43 phases)
 └── install.sh · install.ps1 · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

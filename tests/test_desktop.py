@@ -117,9 +117,15 @@ class TestReleaseBuild(unittest.TestCase):
             self.assertTrue((ROOT / folder).is_dir(), folder)
         self.assertIn("rosdesktop.py", spec)
 
-    def test_release_publishes_only_on_a_version_tag(self):
+    def test_release_publishes_only_for_an_unreleased_version(self):
         wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-        self.assertIn("if: startsWith(github.ref, 'refs/tags/v')", wf)
+        self.assertIn("    branches: [main]\n    tags: [\"v*\"]", wf)  # a merge to main releases by itself
+        self.assertIn("python3 packaging/release_guard.py > out.txt", wf)
+        self.assertIn("if: needs.version.outputs.publish == 'true'", wf)
+        self.assertIn("if: github.event_name != 'push' || needs.version.outputs.publish == 'true'", wf)
+        self.assertIn('WHERE=(--target "$GITHUB_SHA")', wf)
+        ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn('release_guard.py --since "${{ github.event.pull_request.base.sha }}"', ci)
         self.assertIn("packaging/build.py --smoke", wf)
         for runner in ("macos-latest", "windows-latest", "ubuntu-22.04"):
             self.assertIn(runner, wf)
@@ -294,3 +300,42 @@ class TestSigning(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReleaseGuard(unittest.TestCase):
+    """Main auto-releases the app; a shipped change under an already released VERSION is refused."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("q1_release_guard", ROOT / "packaging" / "release_guard.py")
+        self.g = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.g)
+
+    def test_app_change_under_a_released_version_is_refused(self):
+        msg = self.g.problem("4.1.1", True, ["README.md", "bin/rosctl.py"])
+        self.assertIn("v4.1.1 is already released", msg)
+        self.assertIn("bin/rosctl.py", msg)
+        self.assertNotIn("README.md", msg)
+        for path in ("apps/studio/studio.js", "packaging/build.py", "core/STAGES.csv", "skills/x.md", "tools.lock"):
+            self.assertTrue(self.g.problem("4.1.1", True, [path]), path)
+
+    def test_docs_only_changes_and_new_versions_pass(self):
+        self.assertEqual(self.g.problem("4.1.1", True, ["README.md", "docs/X.md", ".github/workflows/ci.yml",
+                                                        "tests/test_x.py", "binder/x"]), "")
+        self.assertEqual(self.g.problem("4.1.2", False, ["bin/rosctl.py"]), "")
+
+    def test_versions_agree_and_changelog_leads_with_this_version(self):
+        self.assertEqual(self.g.source_version(), rosbase.VERSION)
+        cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn(f"\nversion: {rosbase.VERSION}\n", cff)
+        first = next(l for l in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if l.startswith("## "))
+        self.assertTrue(first.startswith(f"## {rosbase.VERSION} "), first)
+
+    def test_main_reports_publish_and_fails_on_unbumped_change(self):
+        out = io.StringIO()
+        ok = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch.object(self.g, "git", return_value=mock.Mock(returncode=1)), contextlib.redirect_stdout(out):
+            self.assertEqual(self.g.main([]), 0)
+        self.assertIn(f"version={rosbase.VERSION}\npublish=true", out.getvalue())
+        changed = mock.Mock(returncode=0, stdout="bin/rosctl.py\n", stderr="")
+        with mock.patch.object(self.g, "git", side_effect=[ok, changed]), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.g.main([]), 1)
