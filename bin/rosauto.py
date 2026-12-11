@@ -369,25 +369,33 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
 
 # ----------------------------------------------------------------------------- number provenance (E38, E39, E65)
 
-def locator_candidates(root: Path, value: str, matches: Callable[[str, str], bool], files: List[Path]) -> List[Tuple[str, str]]:
-    """All (results_file, locator) cells whose content correctly rounds to `value`."""
-    found: List[Tuple[str, str]] = []
+def locator_candidates(root: Path, value: str, matches: Callable[[str, str], bool], files: List[Path],
+                       cells: Optional[List[Tuple[str, str, str]]] = None) -> List[Tuple[str, str]]:
+    """All (results_file, locator) cells whose content correctly rounds to `value`. Pass `cells` from
+    locator_cells() when looking up many values, so each results file is read and parsed once, not once per value."""
+    return [(rel, loc) for rel, loc, cell in (locator_cells(root, files) if cells is None else cells) if matches(value, cell)]
+
+
+def locator_cells(root: Path, files: List[Path]) -> List[Tuple[str, str, str]]:
+    """(results_file, locator, cell text) for every addressable cell: CSV/TSV cells, JSON leaves, text lines."""
+    out: List[Tuple[str, str, str]] = []
     for f in files:
         rel = f.relative_to(root).as_posix()
-        if f.suffix.lower() in {".csv", ".tsv"}:
-            found += _csv_candidates(f, rel, value, matches)
-        elif f.suffix.lower() == ".json":
+        suffix = f.suffix.lower()
+        if suffix in {".csv", ".tsv"}:
+            out += _csv_cells(f, rel)
+        elif suffix == ".json":
             try:
-                found += [(rel, loc) for loc, v in _json_leaves(json.loads(f.read_text(encoding="utf-8")), "$") if matches(value, str(v))]
+                out += [(rel, loc, str(v)) for loc, v in _json_leaves(json.loads(f.read_text(encoding="utf-8")), "$")]
             except ValueError:
                 continue
-        elif f.suffix.lower() in {".txt", ".log", ".md"}:
-            found += [(rel, f"line:{i}") for i, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1)
-                      if matches(value, line)]
-    return found
+        elif suffix in {".txt", ".log", ".md"}:
+            out += [(rel, f"line:{i}", line)
+                    for i, line in enumerate(f.read_text(encoding="utf-8", errors="replace").splitlines(), 1)]
+    return out
 
 
-def _csv_candidates(f: Path, rel: str, value: str, matches) -> List[Tuple[str, str]]:
+def _csv_cells(f: Path, rel: str) -> List[Tuple[str, str, str]]:
     delim = "\t" if f.suffix.lower() == ".tsv" else ","
     with f.open(newline="", encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=delim))
@@ -395,14 +403,13 @@ def _csv_candidates(f: Path, rel: str, value: str, matches) -> List[Tuple[str, s
         return []
     key_col = next(iter(rows[0]))
     key_unique = len({r[key_col] for r in rows}) == len(rows)
+    if len(rows) > 1 and not key_unique:
+        return []  # no unique locator can address a cell here
     out = []
     for r in rows:
         for col, cell in r.items():
-            if col != key_col and cell is not None and matches(value, cell):
-                if len(rows) == 1:
-                    out.append((rel, col))
-                elif key_unique:
-                    out.append((rel, f"{key_col}={r[key_col]}:{col}"))
+            if col != key_col and cell is not None:
+                out.append((rel, col if len(rows) == 1 else f"{key_col}={r[key_col]}:{col}", cell))
     return out
 
 

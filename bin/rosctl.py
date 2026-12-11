@@ -1910,11 +1910,13 @@ def cmd_provenance(args: argparse.Namespace) -> int:
     if (root / "protocol/PROTOCOL.md").is_file():
         files.append(root / "protocol/PROTOCOL.md")
     applied = ambiguous = missing = 0
+    # shortcut: each untraced number still scans every cell (minutes on ~40k results files); index by value if that bites
+    cells = rosauto.locator_cells(root, files)  # parse every results file once, not once per number
     for mf in manuscript_files(root):
         for ln, tok in manuscript_numbers(read_text(mf)):
             if any(number_matches(tok, v) for v in values):
                 continue
-            cands = rosauto.locator_candidates(root, tok, value_matches_cell, files)
+            cands = rosauto.locator_candidates(root, tok, value_matches_cell, files, cells)
             loc = f"{mf.relative_to(root).as_posix()}:{ln}"
             script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
             if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:

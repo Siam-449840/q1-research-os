@@ -178,5 +178,25 @@ class TestFoundOnTheRealPilot(unittest.TestCase):
         self.assertIn("exponent of '3×10⁻⁸'", roschecks.exponent_hint("8", "p = 3×10⁻⁸"))
 
 
+class TestProvenanceParsesOnce(unittest.TestCase):
+    def test_cells_are_read_once_and_match_like_before(self):
+        import tempfile
+        from pathlib import Path
+        import rosauto
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "results").mkdir()
+            (root / "results/t.csv").write_text("term,est\na,0.3559\nb,1.25\n", encoding="utf-8")
+            (root / "results/s.json").write_text('{"n": 42}', encoding="utf-8")
+            (root / "results/dup.csv").write_text("k,v\nx,0.36\nx,0.36\n", encoding="utf-8")  # no unique key
+            files = sorted((root / "results").iterdir())
+            cells = rosauto.locator_cells(root, files)
+            with mock.patch.object(rosauto, "locator_cells", side_effect=AssertionError("re-parsed")):
+                got = rosauto.locator_candidates(root, "0.36", roschecks.value_matches_cell, files, cells)
+                self.assertEqual(got, [("results/t.csv", "term=a:est")])
+                self.assertEqual(rosauto.locator_candidates(root, "42", roschecks.value_matches_cell, files, cells),
+                                 [("results/s.json", "$.n")])
+
+
 if __name__ == "__main__":
     unittest.main()
