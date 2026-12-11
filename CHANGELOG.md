@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.1.2 (2026-12-11) — The desktop app updates itself, and its internet features work
+
+- **Automatic updates (`bin/rosupdate.py`):** at each launch the macOS app and the installed Windows app check the
+  latest GitHub release in the background, download this system's installer, verify it against the release's
+  `SHA256SUMS.txt`, and install it after you quit. The next launch is the new version. Off with
+  `rosctl config set auto_update off`. Not covered: the Linux .deb/.tar.gz and the Windows portable .zip (download
+  them again), and apps older than 4.1.2, which have no updater (install 4.1.2 once by hand).
+- **Fix: every HTTPS call in the packaged app failed ("HTTP 0").** The frozen OpenSSL looked for CA certificates at
+  the build machine's path. The app now uses the system bundle (`/etc/ssl/cert.pem` on macOS), so search,
+  snowball, reference verification and PDF access work in the desktop app, as they always did from source.
+
 ## 4.1.1 (2026-12-11) — Hardening, cross-platform fixes and automatic desktop releases
 
 No new research features; this release fixes what two full audits found (PR #29).
