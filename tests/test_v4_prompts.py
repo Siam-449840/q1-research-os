@@ -37,6 +37,7 @@ class TestVersionedPromptTemplates(ProjectCase):
 
     def test_stage_task_prompt_injects_writing_profile_context_hermes_and_stays_bounded(self):
         # Missing writing_profile surfaces 'UNKNOWN — needs researcher'
+        self.assertTrue(rosprompts.format_writing_profile(None).startswith("- Status: UNKNOWN — needs researcher\n"))
         p_missing = rosctl.rosstudio.agent_prompt(
             self.proj, "manuscript", "Evidence-bound manuscript", {},
             "q1-pipeline/stages/08_manuscript.md", ["[manuscript] missing caption"],

@@ -143,6 +143,7 @@ class TestSnowballing(ProjectCase):
         self.assertEqual(info["total_unique"], 3)
         rows = {r["doi"]: r for r in rosctl.read_csv(self.proj / rossnowball.SNOWBALL_LEDGER)}
         self.assertEqual(rows["10.1000/shared.1"]["seed_hits"], "2")  # co-cited by both seeds
+        self.assertEqual(list(rows), ["10.1000/shared.1", "10.1000/ref.1", "10.1000/untitled.1"])  # ranked: seed hits, then citations
         self.assertEqual(rows["10.1000/shared.1"]["in_refs_bib"], "yes")
         self.assertEqual(rows["10.1000/shared.1"]["screening_decision"], "include")
         self.assertEqual(rows["10.1000/untitled.1"]["title"], "(untitled work)")  # never crashes on blank title
