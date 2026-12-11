@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 import rosbase  # noqa: E402
 import roschecks  # noqa: E402
+import roslang  # noqa: E402
 import rosrefs  # noqa: E402
 import rosscreen  # noqa: E402
 import rossearch  # noqa: E402
@@ -153,6 +154,28 @@ class TestPubMedAndArxiv(unittest.TestCase):
         self.assertEqual(self.query(seen[0])["search_query"],
                          ["(all:rice AND all:yield) AND submittedDate:[202401010000 TO 300001010000]"])
         self.assertEqual(res["total"], 76)
+
+
+class TestFoundOnTheRealPilot(unittest.TestCase):
+    """Running v4.1.2 on a copy of the P2 pilot raised blockers that were false or unexplained."""
+
+    def test_causal_noun_is_not_a_causal_claim(self):
+        for ok in ("this is an association, not a demonstrated cause. The",
+                   "its cause, the change of the default soil, was found",
+                   "recomputes every table from archived results in about four minutes",
+                   "the results in Table 2 show"):
+            self.assertIsNone(roslang.CAUSAL_VERB_RE.search(ok), ok)
+        for claim in ("Drought can cause yield loss.", "Late sowing results in lower yield.",
+                      "Nitrogen may cause (in part) lodging", "Heat caused loss", "This leads to errors"):
+            self.assertIsNotNone(roslang.CAUSAL_VERB_RE.search(claim), claim)
+
+    def test_rows_recorded_from_an_exponent_explain_the_fix(self):
+        hint = roschecks.exponent_hint("16", "| PCSE: noise 4.2e-16, phenology shift 0 |")
+        self.assertIn("exponent of '4.2e-16'", hint)
+        self.assertIn("rosctl provenance --apply", hint)
+        self.assertEqual(roschecks.exponent_hint("16", "16 sites"), "")
+        self.assertEqual(roschecks.exponent_hint("4.2", "noise 4.2e-16"), "")
+        self.assertIn("exponent of '3×10⁻⁸'", roschecks.exponent_hint("8", "p = 3×10⁻⁸"))
 
 
 if __name__ == "__main__":

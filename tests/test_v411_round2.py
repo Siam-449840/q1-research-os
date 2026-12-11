@@ -327,7 +327,10 @@ class TestStageFriction(ProjectCase):
 class TestAlignment(ProjectCase):
     def test_v4_artifacts_are_stage_inputs(self):
         inputs = {r["id"]: r["inputs"].split(";") for r in rosbase.read_csv(FW / "core/STAGES.csv")}
-        self.assertIn("refs/refs.bib", inputs["literature"])
+        # refs.bib grows while the manuscript is written: binding it to literature made that approval stale on the
+        # real P2 pilot for every added reference (v4.1.3); the manuscript stage owns it
+        self.assertNotIn("refs/refs.bib", inputs["literature"])
+        self.assertIn("refs/refs.bib", inputs["manuscript"])
         self.assertIn("ledgers/SCREENING_LOG.csv", inputs["literature"])
         self.assertIn("ledgers/DATA_CLEANING_LOG.csv", inputs["data"])
         self.assertIn("manuscript/flowchart.json", inputs["manuscript"])

@@ -312,8 +312,13 @@ ANTHRO_RE = re.compile(
 )
 CAUSAL_VERB_RE = re.compile(
     r"(?<!-)\b(causes|caused|leads\s+to|lead\s+to|led\s+to|drives|drove|induces|induced|induce|"
-    r"results\s+in|resulted\s+in|driven\s+by|"
-    r"(?<!the\s)(?<!a\s)(?<!no\s)(?<!one\s)(?<!main\s)(?<!root\s)(?<!common\s)cause(?!\s+of\b)|"
+    # "archived results in about four minutes", "results in Table 2": the noun, not the verb
+    r"(?<!the\s)(?<!our\s)(?<!these\s)(?<!archived\s)(?<!similar\s)(?<!same\s)results\s+in"
+    r"(?!\s+(?:about|under|less|more|Table|Tables|Fig|Figs|Figure|Figures|Section|Appendix|the\s+supplement)\b)|"
+    r"resulted\s+in|driven\s+by|"
+    # the verb "cause" takes an object; "not a demonstrated cause." / "its cause, the soil" are the noun
+    r"(?<!the\s)(?<!a\s)(?<!no\s)(?<!one\s)(?<!main\s)(?<!root\s)(?<!common\s)(?<!its\s)(?<!their\s)"
+    r"cause(?!\s+of\b)(?=\s+[\w(])|"
     r"(?<!hard\s)(?<!test\s)(?<!disk\s)(?<!a\s)(?<!the\s)drive(?!\s+(?:space|letter|test)\b))\b", re.I)
 CAUSAL_DISCLAIM_RE = re.compile(
     r"\b(?:not\s+cause|no\s+causal|cannot\s+establish|non-causal|does\s+not\s+imply|rival\s+explanation|"
