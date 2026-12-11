@@ -214,7 +214,7 @@ def _analysis_scripts(root: Path, include_tests: bool = False) -> List[Path]:
         return []
     out: List[Path] = []
     for p in sorted(adir.rglob("*")):
-        if not p.is_file() or p.suffix not in {".py", ".R"}:
+        if not p.is_file() or p.suffix.lower() not in {".py", ".r"}:
             continue
         rel_parts = p.relative_to(adir).parts
         if "archive" in rel_parts or "__pycache__" in rel_parts:
@@ -265,7 +265,7 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
         adir = root / "analysis"
         if adir.is_dir():
             for sp in sorted(adir.rglob("*")):
-                if sp.is_file() and sp.suffix in {".py", ".R", ".sh"} and "archive" not in sp.relative_to(adir).parts:
+                if sp.is_file() and sp.suffix.lower() in {".py", ".r", ".sh"} and "archive" not in sp.relative_to(adir).parts:
                     other_script_texts.append((sp, read_text(sp)))
         ref_blob = "\n".join(
             [plan_text]
@@ -273,7 +273,7 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
             + [r.get("script", "") for r in fig_man]
             + [r.get("script", "") for r in clean_log]
             + [r.get("script", "") for r in num_prov]
-            + [r.get("primary_method", "") + " " + r.get("recompute_method", "") for r in recomp]
+            + [r.get("primary_method", "") + " " + r.get("independent_method", "") for r in recomp]
         )
         imported_stems: Set[str] = set()
         for p in _analysis_scripts(root, include_tests=True):
@@ -499,7 +499,9 @@ def _check_unseeded_and_imports(root: Path, rep: Report) -> None:
         lines = src.splitlines()
         try:
             tree = ast.parse(src, filename=str(p))
-        except SyntaxError:
+        except SyntaxError as exc:
+            rep.block(f"{rel}: Python syntax error at line {exc.lineno} ({exc.msg}); a live analysis script that "
+                      "cannot parse cannot be checked or re-run - fix it or move it to analysis/archive/ [E140]")
             continue
         # 1. Unseeded stochastic ML / CV calls [E140]
         for node in ast.walk(tree):
@@ -718,7 +720,7 @@ def check_output_hygiene(root: Path) -> Report:
         if (root / fixed).is_file():
             scan_targets.append(root / fixed)
     for folder, exts in (
-        ("analysis", {".py", ".R", ".sh", ".jl", ".ipynb"}),
+        ("analysis", {".py", ".r", ".sh", ".jl", ".ipynb"}),
         ("manuscript", {".md"}),
         ("submission", {".md", ".tex"}),
     ):
@@ -726,7 +728,7 @@ def check_output_hygiene(root: Path) -> Report:
         if not fdir.is_dir():
             continue
         for p in sorted(fdir.rglob("*")):
-            if not p.is_file() or p.suffix not in exts:
+            if not p.is_file() or p.suffix.lower() not in exts:
                 continue
             rel_parts = p.relative_to(fdir).parts
             if "archive" in rel_parts or "guide" in rel_parts or "exemplars" in rel_parts or "template" in rel_parts:

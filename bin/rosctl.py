@@ -783,6 +783,10 @@ def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
 
 def record_approval(root: Path, state: dict, stage: str, note: str,
                     checklist: Optional[List[str]] = None, spots: Optional[List[str]] = None) -> None:
+    # Re-read: the owner may have typed for minutes while a brain's `rosctl run` saved state; never overwrite that.
+    fresh = load_state(root)
+    state.clear()
+    state.update(fresh)
     record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
               "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
     extra_manifest: Dict[str, object] = {}
@@ -956,6 +960,9 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
     if _human_guard():
         return 3
     f = (Path.cwd() / args.file).resolve()
+    if root.resolve() not in f.parents or not f.is_file():
+        print(f"REFUSED: {args.file} is not a file inside the project")
+        return 2
     rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
     state.setdefault("injection_acks", {})[rel] = sha256_file(f)
@@ -1843,9 +1850,9 @@ def cmd_provenance(args: argparse.Namespace) -> int:
 def cmd_cite_number(args: argparse.Namespace) -> int:
     """Record a provenance row chosen by a person or agent, but only if the locator and rounding check out."""
     root = find_root(Path.cwd())
-    f = root / args.results_file
-    if not f.is_file():
-        print(f"REFUSED: {args.results_file} not found")
+    f = (root / args.results_file).resolve()
+    if root.resolve() not in f.parents or not f.is_file():
+        print(f"REFUSED: {args.results_file} not found inside the project")
         return 1
     cell = resolve_locator(f, args.locator)
     if cell is None or not value_matches_cell(args.value, cell):

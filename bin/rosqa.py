@@ -504,8 +504,8 @@ def check_schema(root: Path) -> Findings:
 
 
 def _scan_file(root: Path, rel: str, rules: List[Dict[str, str]]) -> List[str]:
-    f = root / rel
-    if not f.is_file() or not rel.startswith("data/"):
+    f = (root / rel).resolve()
+    if not rel.startswith("data/") or (root / "data").resolve() not in f.parents or not f.is_file():
         return [f"SCHEMA file '{rel}' not found under data/"]
     out: List[str] = []
     with f.open(newline="", encoding="utf-8", errors="replace") as fh:

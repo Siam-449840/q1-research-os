@@ -7,8 +7,10 @@ import csv
 import getpass
 import hashlib
 import json
+import math
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import struct
@@ -83,7 +85,8 @@ MIN_CLOSEST_WORK = 10
 MIN_VERDICT_WORDS = 150
 MAX_ABSTRACT_WORDS = 300
 SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
-PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|<(?!https?:)[A-Za-z][^<>\n]{1,200}>")
+PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|"
+                            r"<(?!https?:|/?(?:sub|sup|br|hr|i|b|u|em|strong|small|span|p|td|tr|th)\b)[A-Za-z][^<>\n]{1,200}>")
 NUMBER_RE = re.compile(r"(?<![\w.@/])(?:(?<=[\s(=:,])[-−])?\d[\d,]*(?:\.\d+)?%?(?![\w/]|\.\d)")
 LEADING_DOT_RE = re.compile(r"(?<![\w.])\.\d+%?(?![\w/]|\.\d)")  # APA style: r = .85, p < .001
 INEQ_RE = re.compile(r"^\s*([<>≤≥])\s*(.*)$")
@@ -195,7 +198,7 @@ def read_text(path: Path) -> str:
 def read_csv(path: Path) -> List[Dict[str, str]]:
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:  # -sig: Excel writes a BOM
         return [{k.strip(): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(fh)]
 
 
@@ -275,9 +278,10 @@ def split_ineq(token: str) -> Tuple[str, str]:
 def to_float(token: str) -> Optional[float]:
     t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")
     try:
-        return float(t)
+        v = float(t)
     except ValueError:
         return None
+    return v if math.isfinite(v) else None  # NaN/Inf would slip past every "<"/">" comparison
 
 
 def decimals(token: str) -> int:
@@ -301,9 +305,18 @@ def load_state(root: Path) -> dict:
 def save_state(root: Path, state: dict) -> None:
     path = root / STATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_text(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Unique temp name per writer, so two processes saving at once never share (and corrupt) one temp file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def protocol_core(root: Path) -> str:

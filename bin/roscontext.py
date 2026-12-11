@@ -28,6 +28,7 @@ from rosbase import (
     stage_id,
 )
 import roshermes
+import roslang
 import rosloop
 
 CONTEXT_DIR = ".ros/context"
@@ -175,7 +176,7 @@ def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] 
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     row = next(r for r in STAGE_ROWS if r["id"] == stage)
-    wp = state.get("writing_profile") or {}
+    wp = roslang.effective_writing_profile(root, state)  # PROPOSAL.md + saved profile, as the gates see it
     blocked = state.get("blocked") or {}
     active = roshermes.active_rules(root, stage=stage, env=env)
     rules = roshermes.applicable_lessons_prompt(root, stage=stage, env=env)

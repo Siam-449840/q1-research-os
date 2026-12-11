@@ -154,6 +154,13 @@ def push_references(
             raise ValueError(
                 f"REFUSED to push '{key}': not verified in {rosrefs.LEDGER} (run `rosctl verify-refs` first)"
             )
+        f = rosrefs.bib_fields(entries[key][1])
+        same_id = (rosrefs.norm_doi(f["doi"]) == vrow.get("doi")) if f.get("doi") else (f.get("url") == vrow.get("url"))
+        if not same_id:
+            raise ValueError(
+                f"REFUSED to push '{key}': its DOI/URL in refs.bib differs from the one verified in {rosrefs.LEDGER} "
+                "(changed after verification); re-run `rosctl verify-refs`"
+            )
         st = vrow.get("status", "")
         if st not in (rosrefs.OK_STATUSES | rosrefs.WEAK_OK_STATUSES) or vrow.get("is_retracted") == "yes":
             raise ValueError(

@@ -511,6 +511,10 @@ def promote_quick(quick_dir: Path, project_root: Path) -> Dict[str, object]:
     return {"promoted_raw": row["raw_output"], "search_log_row": row}
 
 
+_PACKET_NAME_RE = re.compile(r"review/PACKET_[a-z_]+\.md")
+_PACKET_FP_RE = re.compile(r"<!-- packet-fingerprint: [0-9a-f]{64} -->")
+
+
 def check_quick_leak(root: Path, rep: Optional[rosbase.Report] = None) -> rosbase.Report:
     """Block unpromoted UNGATED_EXPLORATORY quick outputs inside gated project folders. [C138, E158]"""
     rep = rep or rosbase.Report("quick-leak")
@@ -540,9 +544,12 @@ def check_quick_leak(root: Path, rep: Optional[rosbase.Report] = None) -> rosbas
         try:
             with p.open("rb") as fh:
                 raw = fh.read(MAX_LEAK_SCAN_BYTES)
-        except OSError:
+        except OSError as exc:
+            rep.block(f"[C138, E158] {rel} cannot be read for the quick-leak scan ({exc}); fix its permissions")
             continue
         text = raw.decode("utf-8", errors="replace")
+        if _PACKET_NAME_RE.fullmatch(rel) and _PACKET_FP_RE.search(text):
+            continue  # an OS-written review packet only quotes blockers (incl. this one); scanning it self-blocks forever
         m = _QUICK_LEAK_RE.search(text)
         if m:
             rep.block(
