@@ -62,9 +62,9 @@ class TestVersionsAndTargets(unittest.TestCase):
         self.assertIsNone(rosupdate.app_location("/usr/bin/python3", "Darwin"))
         with tempfile.TemporaryDirectory() as tmp:
             exe_w = Path(tmp) / "Q1 Research Studio.exe"
-            exe_w.write_text("")
+            exe_w.write_text("", encoding="utf-8")
             self.assertIsNone(rosupdate.app_location(str(exe_w), "Windows"))  # portable .zip
-            (Path(tmp) / "unins000.exe").write_text("")
+            (Path(tmp) / "unins000.exe").write_text("", encoding="utf-8")
             self.assertEqual(rosupdate.app_location(str(exe_w), "Windows"), Path(tmp).resolve())
 
     def test_source_installs_and_opt_out_never_update(self):
@@ -187,7 +187,7 @@ class TestCaBundle(unittest.TestCase):
     def test_frozen_app_gets_the_system_ca_bundle(self):
         with tempfile.TemporaryDirectory() as tmp:
             pem = Path(tmp) / "cert.pem"
-            pem.write_text("x")
+            pem.write_text("x", encoding="utf-8")
             env = {}
             paths = mock.Mock(cafile=str(Path(tmp) / "build-machine/cert.pem"))
             with mock.patch("ssl.get_default_verify_paths", return_value=paths), \
