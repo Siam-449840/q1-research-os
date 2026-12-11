@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import fnmatch
 import getpass
@@ -1128,6 +1129,7 @@ def stage_revision(root: Path, state: dict) -> Report:
     for p in clarification_problems(text):
         rep.block(f"{p} [C96]")
     rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
+    rep.extend(check_hermes_rules(root, stage="revision"))  # accepted lessons apply to the revised manuscript too [C125]
     return rep
 
 
@@ -1454,8 +1456,48 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
     return rep
 
 
+# Read-only checks that several stage gates call with the same arguments. Inside one cumulative gate run the
+# project files do not change, so each runs once and every caller gets its own copy of the identical Report
+# (callers extend the Report they receive). Messages, order and stage attribution stay exactly the same.
+_MEMO_CHECKS = ["check_quick_leak", "check_output_hygiene", "check_figure_consistency", "check_ai_wording",
+                "check_academic_language", "check_stats_rigor", "check_stats_math", "check_presentation",
+                "check_numbers", "check_ledger_integrity", "check_human_review_lock", "check_claude_settings",
+                "check_citations", "check_captions"]
+_MEMO: Optional[Dict[tuple, Report]] = None
+
+
+def _memoized(fn: Callable) -> Callable:
+    def wrapper(*args, **kwargs):
+        if _MEMO is None:
+            return fn(*args, **kwargs)
+        key = (fn.__name__,) + tuple(id(a) if isinstance(a, dict) else str(a) for a in args) + tuple(
+            sorted((k, id(v) if isinstance(v, dict) else str(v)) for k, v in kwargs.items()))
+        if key not in _MEMO:
+            _MEMO[key] = fn(*args, **kwargs)
+        return copy.deepcopy(_MEMO[key])
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
+for _name in _MEMO_CHECKS:
+    globals()[_name] = _memoized(globals()[_name])
+
+
 def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
     """Cumulative: a stage's gate re-checks every earlier stage so later edits cannot break earlier guarantees."""
+    global _MEMO
+    outer = _MEMO is not None
+    if not outer:
+        _MEMO = {}
+    try:
+        return _run_stage_checks(root, state, upto)
+    finally:
+        if not outer:
+            _MEMO = None
+
+
+def _run_stage_checks(root: Path, state: dict, upto: str) -> Report:
     total = Report(f"gate {upto}")
     entries, problems = read_manifest(root)
     for p in problems:

@@ -271,12 +271,21 @@ def clusters(bundles: List[Dict[str, object]], triage: Optional[Dict[str, Dict[s
 
 def test_stub(cluster: Mapping[str, object]) -> str:
     """A failing-first regression test skeleton for one cluster. The maintainer fills in the frozen fixture."""
-    codes = "_".join(str(c).lower() for c in cluster.get("codes", []) or []) or "nocode"
-    stage = str(cluster.get("stage", "") or "unknown")
-    return f'''class TestFriction_{cluster["signature"]}(ProjectCase):
-    """Hermes cluster {cluster["signature"]}: {cluster.get("count")} report(s), codes {", ".join(cluster.get("codes", []) or []) or "none"},
-    stage {stage}, versions {", ".join(cluster.get("versions", []) or [])}.
-    Example (scrubbed): {str(cluster.get("example", ""))[:160]}
+    # Inbox bundles are untrusted: identifiers become [a-z0-9_] and docstring text cannot close the docstring.
+    def ident(v: object) -> str:
+        return re.sub(r"[^a-z0-9_]", "_", str(v).lower())[:40]
+
+    def doc(v: object) -> str:
+        return re.sub(r"[\\\r\n\"\']", " ", str(v))[:160]
+
+    codes_list = [str(c) for c in (cluster.get("codes", []) or [])]
+    codes = "_".join(ident(c) for c in codes_list) or "nocode"
+    stage = ident(cluster.get("stage", "") or "unknown")
+    sig = ident(cluster.get("signature", "")) or "unknown"
+    return f'''class TestFriction_{sig}(ProjectCase):
+    """Hermes cluster {sig}: {doc(cluster.get("count"))} report(s), codes {doc(", ".join(codes_list)) or "none"},
+    stage {stage}, versions {doc(", ".join(str(v) for v in cluster.get("versions", []) or []))}.
+    Example (scrubbed): {doc(cluster.get("example", ""))}
     Write the test first, see it fail, then fix the core (Phase 0 rule)."""
 
     def test_{codes}_{stage}_reproduces_then_passes(self):

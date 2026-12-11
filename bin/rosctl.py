@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import getpass
 import hashlib
 import json
@@ -321,6 +322,49 @@ def _upgrade_claude_settings_deny(root: Path) -> bool:
     return True
 
 
+def _upgrade_reference_ledger(root: Path) -> bool:
+    """Append columns added by later versions (published_doi, venue_status) without touching existing values."""
+    path = root / rosrefs.LEDGER
+    if not path.is_file():
+        return False
+    with path.open(newline="", encoding="utf-8-sig") as fh:
+        reader = csv.DictReader(fh)
+        header = [h.strip() for h in reader.fieldnames or []]
+        rows = list(reader)
+    missing = [c for c in rosrefs.COLUMNS if c not in header]
+    if not header or not missing:
+        return False
+    out = io.StringIO()
+    w = csv.DictWriter(out, fieldnames=header + missing, lineterminator="\n")
+    w.writeheader()
+    for r in rows:
+        w.writerow({**{k.strip(): v for k, v in r.items() if k}, **{c: "" for c in missing}})
+    atomic_write_text(path, out.getvalue())
+    return True
+
+
+def _refresh_framework_files(root: Path, state: dict) -> List[str]:
+    """Refresh every rosctl-managed copy in the project (never the owner's files). Returns what changed."""
+    changes: List[str] = []
+    if _upgrade_claude_settings_deny(root):
+        changes.append("upgraded .claude/settings.json with the current deny rules")
+    if _upgrade_reference_ledger(root):
+        changes.append(f"added missing columns to {rosrefs.LEDGER}")
+    for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
+        if (root / sdir).is_dir():
+            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
+    shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
+    changes.append("refreshed skills and .ros/core")
+    dom = str(state.get("domain") or "").strip()
+    domains_root = (FRAMEWORK_ROOT / "domains").resolve()
+    if dom and dom != "_template" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", dom):
+        cand_dom = (domains_root / dom).resolve()
+        if domains_root in cand_dom.parents and cand_dom.is_dir() and (root / ".ros/domain").is_dir():
+            shutil.copytree(cand_dom, root / ".ros/domain", dirs_exist_ok=True)
+            changes.append(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
+    return changes
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
@@ -331,7 +375,14 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     except (TypeError, ValueError):
         raise SystemExit(f"error: malformed state version {raw_ver!r} in {STATE_FILE}")
     if old_ver >= STATE_VERSION:
-        print(f"Already on the latest v4 stage registry (state v{STATE_VERSION}); nothing to do.")
+        # Same state schema, older framework (e.g. v4.0 -> v4.1): still refresh rosctl-managed copies, or the
+        # project keeps old skills, core CSVs and deny rules and silently diverges from the gates that run.
+        changes = _refresh_framework_files(root, state)
+        if state.get("framework_version") != VERSION:
+            changes.append(f"framework_version {state.get('framework_version')} -> {VERSION}")
+            state["framework_version"] = VERSION
+            save_state(root, state)
+        print(f"Already on the latest v4 stage registry (state v{STATE_VERSION}); " + "; ".join(changes) + ".")
         return 0
     new = migrate_state(state)
     backup = path.with_name(f"state.v{old_ver}.json")
@@ -348,8 +399,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
         for rec in new.get("passed", {}).values():
             if isinstance(rec, dict) and isinstance(rec.get("inputs"), dict) and "ledgers/FIGURE_MANIFEST.csv" in rec["inputs"]:
                 rec["inputs"]["ledgers/FIGURE_MANIFEST.csv"] = new_fm_sha
-    if _upgrade_claude_settings_deny(root):
-        print("upgraded .claude/settings.json with v4 human-review & Hermes deny rules")
+    for change in _refresh_framework_files(root, new):
+        print(change)
     if not new.get("writing_profile"):
         parsed_wp = roslang.parse_writing_profile(read_text(root / "PROPOSAL.md"))
         if parsed_wp:
@@ -360,20 +411,6 @@ def cmd_migrate(args: argparse.Namespace) -> int:
                       f"set them via `rosctl writing-profile set ...`)")
             else:
                 print("backfilled writing_profile from PROPOSAL.md")
-    for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
-        if (root / sdir).is_dir():
-            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
-    shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
-    dom = str(new.get("domain") or "").strip()
-    domains_root = (FRAMEWORK_ROOT / "domains").resolve()
-    dom_src = None
-    if dom and dom != "_template" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", dom):
-        cand_dom = (domains_root / dom).resolve()
-        if domains_root in cand_dom.parents and cand_dom.is_dir():
-            dom_src = cand_dom
-    if dom_src and (root / ".ros/domain").is_dir():
-        shutil.copytree(dom_src, root / ".ros/domain", dirs_exist_ok=True)
-        print(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
     save_state(root, new)
     print(f"Migrated to v4 (state v{STATE_VERSION}; backup: {backup.relative_to(root)}). Stage names: {', '.join(STAGES)}.")
     if old_ver == 1:
@@ -2124,7 +2161,9 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "stats-rigor": lambda root: check_stats_rigor(root, strict_ci=True),
     "cleaning-truth": check_cleaning_truth, "ledger-integrity": check_ledger_integrity,
     "ref-completeness": lambda root: check_reference_completeness(root, strict_unused_bib=False),
-    "hermes-rules": check_hermes_rules,
+    # the project's current stage, not always "manuscript", so stage-scoped lessons are checked where they apply
+    "hermes-rules": lambda root: check_hermes_rules(
+        root, stage=(lambda st: "manuscript" if st == "DONE" else st)(current_stage(load_state(root)))),
     "human-review-lock": lambda root: check_human_review_lock(root, load_state(root)),
     "latex-submission": check_latex_submission,
     "context": lambda root: check_context_summary(root, current_stage(load_state(root)) if current_stage(load_state(root)) in STAGES else STAGES[-1], require_if_no_manifest=True),

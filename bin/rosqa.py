@@ -41,6 +41,23 @@ TORTURED = ["counterfeit consciousness", "profound learning", "profound neural",
 CITATION = re.compile(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)")
 
 
+_PROOF_NEGATION_RE = re.compile(r"\b(?:not|cannot|can't|never|no|neither|nor)\b[^.;]{0,20}$", re.I)
+_MATH_PROOF_RE = re.compile(r"\b(?:theorem|lemma|proposition|corollary|appendix|by\s+induction|q\.e\.d)\b", re.I)
+
+
+def _unnegated_proof(s: str) -> bool:
+    """'do not prove' is the honest wording, and a mathematical proof of a theorem is not a statistical claim."""
+    if _MATH_PROOF_RE.search(s):
+        return False
+    return any(not _PROOF_NEGATION_RE.search(s[:m.start()]) for m in PROOF_WORDS.finditer(s))
+
+
+def _significant_decimals(tok: str) -> int:
+    """Decimals after leading zeros: p = 0.00001 has one significant digit, 3.141593 has six."""
+    whole, frac = tok.split(".", 1)
+    return len(frac.lstrip("0")) if int(whole or "0") == 0 else len(frac)
+
+
 def sentences(text: str) -> Iterable[Tuple[int, str]]:
     for ln, line in enumerate(text.splitlines(), 1):
         if line.lstrip().startswith("#"):
@@ -59,7 +76,7 @@ def check_language(name: str, text: str) -> Findings:
             blockers.append(f"{loc} consensus claim with < 3 citations: '{s.strip()[:80]}' [E12]")
         if NOVELTY_CLAIM.search(s) and not HEDGED_NOVELTY.search(s):
             blockers.append(f"{loc} unhedged novelty claim (write 'to our knowledge' and rely on S1): '{s.strip()[:80]}' [E17]")
-        if PROOF_WORDS.search(s):
+        if _unnegated_proof(s):
             blockers.append(f"{loc} statistics do not 'prove': '{s.strip()[:80]}' [E41]")
         if NULL_AS_ABSENCE.search(s) and NONSIG.search(s):
             blockers.append(f"{loc} non-significance reported as absence of effect: '{s.strip()[:80]}' [E41]")
@@ -67,8 +84,9 @@ def check_language(name: str, text: str) -> Findings:
             blockers.append(f"{loc} significance spin ('highly/marginally significant'): '{s.strip()[:80]}' [E41,E60]")
         if PLUSMINUS.search(s) and not DISPERSION_LABEL.search(s):
             blockers.append(f"{loc} '±' without saying SD, SE or CI: '{s.strip()[:80]}' [E44]")
-        if OVERPRECISE.search(s):
-            blockers.append(f"{loc} false precision (>= 5 decimals): '{OVERPRECISE.search(s).group(0)}' [E113]")
+        over = next((m.group(0) for m in OVERPRECISE.finditer(s) if _significant_decimals(m.group(0)) >= 5), None)
+        if over:
+            blockers.append(f"{loc} false precision (>= 5 significant decimals): '{over}' [E113]")
         if HYPE.search(s):
             blockers.append(f"{loc} hype word '{HYPE.search(s).group(0)}' [E20]")
         low = s.lower()

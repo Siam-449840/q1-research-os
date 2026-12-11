@@ -200,18 +200,24 @@ class MathFinding(NamedTuple):
     message: str
 
 
-_NUM_S = r"[-−]?\d+(?:\.\d+)?"
+_NUM_S = r"(?<![\d.])[-−]?(?:\d+(?:\.\d+)?|\.\d+)"  # APA leading dot (.82) is one number, not "82"
 _CI_EST_RE = re.compile(
     rf"(?P<est>{_NUM_S})(?P<pct>%?)\s*(?:,\s*|\(\s*|;\s*)(?:9[059]%\s*)?CI\s*(?:=|:)?\s*"
     rf"(?:\[\s*(?P<lo1>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi1>{_NUM_S})%?\s*\]"
-    rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\))",
+    rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\)"
+    rf"|(?P<lo3>{_NUM_S})%?\s*(?:to|–|-|,)\s*(?P<hi3>{_NUM_S})%?(?=\s*[)\];]))",  # Lancet/NEJM: (95% CI 1.10–2.40)
     re.I,
 )
-_CI_NON_EST_PREFIX_RE = re.compile(r"(?:\bp\s*[=<>≤≥]|\b[Nn]\s*=|\b(?:Table|Fig(?:ure)?\.?|Section|Model|Study|Year|In)\s*)\s*$", re.I)
+_CI_NON_EST_PREFIX_RE = re.compile(
+    r"(?:\bp\s*[=<>≤≥]|\b[Nn]\s*=|\b(?:SE|SD|SEM|s\.e\.|z)\s*[=:]|\b[tF]\s*\([^)]*\)\s*=|"  # an SE or test value is not the estimate
+    r"\b(?:Table|Fig(?:ure)?\.?|Section|Model|Study|Year|In)\s*)\s*$", re.I)
 _YEAR_4_RE = re.compile(r"^(?:19|20)\d{2}$")
 _GRIM_CTX_RE = re.compile(r"\b(?:likert|integer|count|score|points?|scale|rating|items?)\b", re.I)
-_GRIM_ITEMS_RE = re.compile(r"\b(?P<items>\d+)[- ]item\b", re.I)
+_GRIM_ITEMS_RE = re.compile(r"\b(?P<items>\d+)[- ]items?\b", re.I)
 _GRIM_MULTI_NO_COUNT_RE = re.compile(r"\b(?:multi[- ]item|composite|subscale|averaged\s+across\s+items)\b", re.I)
+# continuous quantities that merely contain the words "score" or "scale": GRIM does not apply
+_GRIM_CONTINUOUS_RE = re.compile(
+    r"\b(?:propensity|z|t|f1|standardi[sz]ed|factor|risk|credit|bmi)[- ]?scores?\b|\blog[- ]?scale\b|\bon\s+a\s+log\b", re.I)
 _GRIM_MEAN_RE = re.compile(r"\b(?:M|mean)\s*=\s*(?P<mean>\d+\.\d+)\b")
 _N_RE = re.compile(r"\b[Nn]\s*=\s*(?P<n>\d+)\b")
 _PER_GROUP_RE = re.compile(r"\b(?:per\s+(?:group|arm|condition|cell|stratum)|each\s+(?:group|arm|condition|cell))\b", re.I)
@@ -260,8 +266,8 @@ def check_math_consistency(text: str) -> List[MathFinding]:
             prefix = line[max(0, m.start() - 24):m.start()]
             if _CI_NON_EST_PREFIX_RE.search(prefix) or (_YEAR_4_RE.match(est_s) and not m.group("pct")):
                 continue
-            lo_s = (m.group("lo1") or m.group("lo2") or "").replace("−", "-")
-            hi_s = (m.group("hi1") or m.group("hi2") or "").replace("−", "-")
+            lo_s = (m.group("lo1") or m.group("lo2") or m.group("lo3") or "").replace("−", "-")
+            hi_s = (m.group("hi1") or m.group("hi2") or m.group("hi3") or "").replace("−", "-")
             try:
                 est, lo, hi = float(est_s), float(lo_s), float(hi_s)
             except ValueError:
@@ -282,7 +288,7 @@ def check_math_consistency(text: str) -> List[MathFinding]:
         n_matches = [int(nm.group("n")) for nm in _N_RE.finditer(line)]
         if len(n_matches) == 1:
             n_val = n_matches[0]
-            if _GRIM_CTX_RE.search(line):
+            if _GRIM_CTX_RE.search(line) and not _GRIM_CONTINUOUS_RE.search(line):
                 im = _GRIM_ITEMS_RE.search(line)
                 items_n = int(im.group("items")) if im else 1
                 if im or not _GRIM_MULTI_NO_COUNT_RE.search(line):

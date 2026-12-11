@@ -369,5 +369,95 @@ class TestMetricSplit(ProjectCase):
         self.assertIn("manuscript/manuscript.md:3", blockers[0])
 
 
+class TestCiAndGrim(unittest.TestCase):
+    def kinds(self, line):
+        return [f.kind for f in rosstats.check_math_consistency(line)]
+
+    def test_lancet_style_and_leading_dot_cis_are_checked(self):
+        self.assertEqual(self.kinds("OR = 5.00 (95% CI 1.10–2.40)"), ["ci_containment"])
+        self.assertEqual(self.kinds("OR = 1.80 (95% CI 1.10–2.40)"), [])
+        self.assertEqual(self.kinds("r = .82, 95% CI [.10, .45]"), ["ci_containment"])
+        self.assertEqual(self.kinds("r = .32, 95% CI [.10, .45]"), [])
+
+    def test_standard_error_before_ci_is_not_read_as_the_estimate(self):
+        self.assertEqual(self.kinds("beta = 1.45, SE = 0.20, 95% CI [1.06, 1.84]"), [])
+
+    def test_grim_skips_continuous_scores_and_counts_items(self):
+        self.assertEqual(self.kinds("mean propensity score M = 0.53, N = 7"), [])
+        self.assertEqual(self.kinds("Likert score M = 3.47, N = 10"), ["grim"])
+        self.assertEqual(self.kinds("Likert score averaged across 3 items, M = 3.47, N = 10"), [])
+
+
+class TestProsePrecisionAndProof(unittest.TestCase):
+    def blockers(self, text):
+        import rosqa
+        return rosqa.check_language("m", text)[0]
+
+    def test_small_p_values_are_not_false_precision(self):
+        self.assertEqual(self.blockers("The effect was tiny (p = 0.00001)."), [])
+        self.assertTrue(self.blockers("The slope was 3.141593."))
+
+    def test_negated_or_mathematical_proof_is_allowed(self):
+        self.assertEqual(self.blockers("These data do not prove causation."), [])
+        self.assertEqual(self.blockers("The proof of Theorem 1 is in the appendix."), [])
+        self.assertTrue(self.blockers("These data prove that the method works."))
+
+
+class TestMigrateRefresh(ProjectCase):
+    def test_same_schema_migrate_refreshes_managed_files_and_ledger_columns(self):
+        state = rosbase.load_state(self.proj)
+        state["framework_version"] = "4.0.0"
+        rosbase.save_state(self.proj, state)
+        (self.proj / ".ros/core/CONTROLS.csv").write_text("stale\n")
+        self.write("ledgers/REFERENCE_VERIFICATION.csv", "citekey,doi,status\nk1,10.1/x,verified\n")
+        code, out = quiet(rosctl.main, ["migrate"])
+        self.assertEqual(code, 0, out)
+        self.assertNotEqual((self.proj / ".ros/core/CONTROLS.csv").read_text(), "stale\n")
+        self.assertEqual(rosbase.load_state(self.proj)["framework_version"], rosbase.VERSION)
+        header = (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text().splitlines()[0]
+        self.assertTrue(header.endswith("published_doi,venue_status") or "venue_status" in header, header)
+        self.assertIn("k1,10.1/x,verified", (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text())
+
+    def test_template_reference_ledger_has_every_column(self):
+        head = (rosctl.FRAMEWORK_ROOT / "templates/project/ledgers/REFERENCE_VERIFICATION.csv").read_text().splitlines()[0]
+        self.assertEqual(head.split(","), rosctl.rosrefs.COLUMNS)
+
+
+class TestMaintainerStub(unittest.TestCase):
+    def test_untrusted_cluster_fields_cannot_inject_code(self):
+        import ast
+        import rosapps
+        evil = {"signature": "abc", "count": 1, "codes": ["C1\n    import os"], "stage": "x(self):\n os.system('x')#",
+                "example": '"""\nimport os; os.system("boom")\n"""', "versions": ['"""']}
+        tree = ast.parse(rosapps.test_stub(evil))
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "system"]
+        self.assertEqual(calls, [])
+        self.assertEqual(len([n for n in tree.body if isinstance(n, ast.ClassDef)]), 1)
+
+
+class TestGateMemoAndRevision(ProjectCase):
+    def test_memoized_check_hands_each_caller_its_own_report(self):
+        import rosstages
+        rosstages._MEMO = {}
+        try:
+            first = rosstages.check_captions(self.proj)
+            first.block("caller-added blocker")
+            second = rosstages.check_captions(self.proj)
+        finally:
+            rosstages._MEMO = None
+        self.assertNotIn("caller-added blocker", second.blockers)
+
+    def test_revision_gate_enforces_accepted_hermes_rules(self):
+        from unittest import mock
+        import rosstages
+        fake = rosbase.Report("hermes learned rules")
+        fake.block("lesson violated [C125]")
+        self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment 1** x\n\n**Response** y\n" * 10)
+        with mock.patch.object(rosstages, "check_hermes_rules", return_value=fake) as m:
+            rep = rosstages.stage_revision(self.proj, rosbase.load_state(self.proj))
+        m.assert_called_with(self.proj, stage="revision")
+        self.assertIn("lesson violated", " ".join(rep.blockers))
+
+
 if __name__ == "__main__":
     unittest.main()
