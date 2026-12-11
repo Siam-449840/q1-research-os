@@ -399,7 +399,7 @@ class TestProsePrecisionAndProof(unittest.TestCase):
 
     def test_negated_or_mathematical_proof_is_allowed(self):
         self.assertEqual(self.blockers("These data do not prove causation."), [])
-        self.assertEqual(self.blockers("The proof of Theorem 1 is in the appendix."), [])
+        self.assertEqual(self.blockers("Theorem 2 gives a proof that the estimator is unbiased."), [])
         self.assertTrue(self.blockers("These data prove that the method works."))
 
 
