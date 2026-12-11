@@ -12,6 +12,12 @@ on:
       - "packaging/**"
       - "apps/**"
       - "bin/**"
+      - "core/**"
+      - "skills/**"
+      - "templates/**"
+      - "domains/**"
+      - "knowledge/**"
+      - "tools.lock"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 

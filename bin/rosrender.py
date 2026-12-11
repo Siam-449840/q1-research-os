@@ -48,8 +48,11 @@ def soffice() -> Optional[str]:
 
 
 def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
-    proc = subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(out_dir), str(docx)],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
+    # a private profile: with the desktop LibreOffice open, a headless run on the shared profile exits 0 and writes nothing
+    with tempfile.TemporaryDirectory(prefix="ros-lo-") as profile:
+        proc = subprocess.run([office, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless", "--convert-to",
+                               "pdf", "--outdir", str(out_dir), str(docx)],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     pdf = out_dir / (docx.stem + ".pdf")
     if proc.returncode != 0 or not pdf.is_file():
         raise RuntimeError(f"LibreOffice failed ({proc.returncode}): {proc.stderr.strip()[:300]}")

@@ -47,7 +47,7 @@ SELECT ia.path, att.key FROM items i
 JOIN itemData d ON d.itemID = i.itemID JOIN fields f ON f.fieldID = d.fieldID
 JOIN itemDataValues v ON v.valueID = d.valueID
 JOIN itemAttachments ia ON ia.parentItemID = i.itemID JOIN items att ON att.itemID = ia.itemID
-WHERE f.fieldName = 'DOI' AND lower(trim(v.value)) IN (?, ?, ?) AND ia.contentType = 'application/pdf'
+WHERE f.fieldName = 'DOI' AND lower(trim(v.value)) IN (?, ?, ?, ?, ?, ?) AND ia.contentType = 'application/pdf'
 """
 
 
@@ -245,12 +245,26 @@ def zotero_pdf(data_dir: Path, doi: str) -> Optional[Path]:
     db = data_dir / "zotero.sqlite"
     if not db.is_file():
         raise RuntimeError(f"{db} not found")
-    uri = db.resolve().as_uri() + "?mode=ro&immutable=1"  # as_uri: correct on Windows (file:///C:/...) too
+    keys = (doi, f"https://doi.org/{doi}", f"doi:{doi}", f"http://doi.org/{doi}", f"https://dx.doi.org/{doi}",
+            f"http://dx.doi.org/{doi}")
+
+    def query(path: Path) -> list:
+        # mode=ro, never immutable=1: Zotero 7 keeps new items in the -wal file until a checkpoint, and an
+        # "immutable" reader ignores it (missed attachments, or "database disk image is malformed")
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)) as con:
+            con.execute("PRAGMA busy_timeout = 2000")
+            return con.execute(ZOTERO_SQL, keys).fetchall()
     try:
-        with closing(sqlite3.connect(uri, uri=True)) as con:
-            rows = con.execute(ZOTERO_SQL, (doi, f"https://doi.org/{doi}", f"doi:{doi}")).fetchall()
-    except sqlite3.Error as exc:
-        raise RuntimeError(f"cannot read {db}: {exc}") from exc
+        rows = query(db)
+    except sqlite3.Error:
+        try:  # locked by a running Zotero: read a private snapshot (database + WAL) instead
+            with tempfile.TemporaryDirectory(prefix="ros-zotero-") as tmp:
+                for suffix in ("", "-wal"):
+                    if Path(f"{db}{suffix}").is_file():
+                        shutil.copy2(f"{db}{suffix}", Path(tmp) / f"zotero.sqlite{suffix}")
+                rows = query(Path(tmp) / "zotero.sqlite")
+        except (sqlite3.Error, OSError) as exc:
+            raise RuntimeError(f"cannot read {db}: {exc}") from exc
     for path, att_key in rows:
         if not path:
             continue
@@ -443,7 +457,8 @@ def openalex(lad: Ladder) -> Optional[str]:
 
 def semantic_scholar(lad: Ladder) -> Optional[str]:
     url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{lad.q}?fields=openAccessPdf"
-    s2 = lad.json_route("semantic-scholar", url)
+    key = rosconfig.get("s2_api_key", lad.env)
+    s2 = lad.json_route("semantic-scholar", url, {"x-api-key": key} if key else None)
     return lad.candidates("semantic-scholar", url, [((s2.get("openAccessPdf") or {}).get("url") or "", "")]) if s2 else None
 
 

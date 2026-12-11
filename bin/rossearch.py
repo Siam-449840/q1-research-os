@@ -80,7 +80,9 @@ def normalize_openalex(data: dict) -> List[Dict[str, object]]:
             "title": _clean_text(w.get("display_name") or ""),
             "doi": doi,
             "year": str(w.get("publication_year") or ""),
-            "authors": "",
+            "authors": "; ".join(_clean_text(str((a.get("author") or {}).get("display_name") or ""))
+                                 for a in (w.get("authorships") or []) if isinstance(a, dict)
+                                 and isinstance(a.get("author"), dict) and a["author"].get("display_name")),
             "venue": _clean_text(src.get("display_name") or ""),
             "url": str(w.get("id") or ""),
             "citations": int(w.get("cited_by_count") or 0),

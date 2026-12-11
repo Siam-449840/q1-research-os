@@ -104,7 +104,7 @@ def parse_page_spec(spec: str, max_pages: int = MAX_RENDER_PAGES) -> List[int]:
 
 
 def _page_from_filename(name: str, kind: str) -> str:
-    m = re.match(r"^(?:emb|page)-p(\d+)-", name, re.I)
+    m = re.match(r"^(?:emb|page)-p(\d+)-", name, re.I) or re.match(r"^emb-(\d+)-\d+\.png$", name, re.I)
     if m:
         return str(int(m.group(1)))
     m2 = re.search(r"(\d+)\.png$", name, re.I)
@@ -218,7 +218,7 @@ def extract_pdf_figures(
             if not page_list:
                 # Single bounded range 1..MAX_RENDER_PAGES
                 rem = max(5, int(deadline - time.monotonic()))
-                cmd = [pdfimages_exe, "-png", "-f", "1", "-l", str(MAX_RENDER_PAGES),
+                cmd = [pdfimages_exe, "-png", "-p", "-f", "1", "-l", str(MAX_RENDER_PAGES),  # -p: emb-<page>-<n>.png
                        str(pdf_path), str(stage_dir / "emb")]
                 proc = runner(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=rem)
                 if proc.returncode != 0:

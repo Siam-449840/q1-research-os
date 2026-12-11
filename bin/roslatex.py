@@ -517,19 +517,31 @@ _TEX_ESC_MAP = {
     "_": r"\_",
     "^": r"\^{}",
     "~": r"\textasciitilde{}",
+    "$": r"\$",  # a $ outside math is a literal dollar (currency)
 }
-_TEX_ESC_RE = re.compile(r"([\\{}&%#_^~])")
+_TEX_ESC_RE = re.compile(r"([\\{}&%#_^~$])")
+
+
+# pdflatex's utf8 inputenc has no glyph for these: "Unicode character not set up for use with LaTeX"
+_TEX_UNICODE = {"≤": r"$\leq$", "≥": r"$\geq$", "−": r"$-$", "±": r"$\pm$", "×": r"$\times$", "α": r"$\alpha$",
+                "β": r"$\beta$", "μ": r"$\mu$", "°": r"\textdegree{}", "²": r"\textsuperscript{2}", "–": "--", "—": "---"}
+_TEX_UNICODE_RE = re.compile("[" + "".join(_TEX_UNICODE) + "]")
+# pandoc's rule: an opening $ has a non-space after it, a closing $ a non-space before it and no digit after it,
+# so "costs $50 and $100" stays text
+_TEX_MATH_RE = re.compile(r"(\$(?=\S)[^$\n]*?\S\$(?!\d)|\$(?=\S)[^$\s]\$(?!\d))")
 
 
 def _tex_escape(text: str) -> str:
-    """Escape LaTeX special chars (including braces `{`/`}`) in a single pass outside inline math `$...$`."""
-    parts = re.split(r"(\$[^$\n]+\$)", text)
+    """Escape LaTeX special chars (including braces `{`/`}` and `$`) outside inline math `$...$`, and map scientific
+    Unicode symbols to LaTeX commands."""
+    parts = _TEX_MATH_RE.split(text)
     out: List[str] = []
     for idx, part in enumerate(parts):
         if idx % 2 == 1:
             out.append(part)
             continue
-        out.append(_TEX_ESC_RE.sub(lambda m: _TEX_ESC_MAP[m.group(1)], part))
+        esc = _TEX_ESC_RE.sub(lambda m: _TEX_ESC_MAP[m.group(1)], part)
+        out.append(_TEX_UNICODE_RE.sub(lambda m: _TEX_UNICODE[m.group(0)], esc))
     return "".join(out)
 
 
@@ -551,7 +563,7 @@ def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
     s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", lambda m: stash(r"\textit{" + _tex_escape(m.group(1)) + "}"), s)
     s = re.sub(r"`([^`\n]+)`", lambda m: stash(r"\texttt{" + _tex_escape(m.group(1)) + "}"), s)
     s = _tex_escape(s)
-    for i, val in enumerate(tokens):
+    for i, val in reversed(list(enumerate(tokens))):  # later tokens may contain earlier ones: **bold [@key]**
         s = s.replace(f"@@TEX{i}@@", val)
     return s
 

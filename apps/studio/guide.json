@@ -157,7 +157,7 @@
     "ai": [
      "Drafts the protocol from your proposal and the literature verdict.",
      "Writes a decision rule and the smallest meaningful effect for every hypothesis.",
-     "Runs the pre-review and the gap hunt."
+     "Runs the independent pre-review of the design."
     ],
     "done": "The protocol check passes and you approve it. From now on changes go only under 'Deviations'.",
     "skip": "Without a frozen plan, reviewers can say the results were chosen after the fact. Trust in the findings is lost.",
@@ -181,7 +181,7 @@
     "ai": [
      "আপনার প্রস্তাব আর সাহিত্যের রায় থেকে প্রটোকলের খসড়া লেখে।",
      "প্রতিটি hypothesis-এর জন্য সিদ্ধান্তের নিয়ম আর অর্থবহ ন্যূনতম প্রভাব লেখে।",
-     "Pre-review আর ফাঁক খোঁজা চালায়।"
+     "ডিজাইনের স্বাধীন pre-review চালায়।"
     ],
     "done": "প্রটোকল check পাস করে আর আপনি অনুমোদন করেন। এরপর পরিবর্তন শুধু 'Deviations' অংশে।",
     "skip": "ফ্রিজ করা পরিকল্পনা না থাকলে রিভিউয়ার বলতে পারেন ফল দেখে পরে বিশ্লেষণ বাছা হয়েছে। ফলাফলের ওপর আস্থা চলে যায়।",

@@ -120,8 +120,10 @@ def scrub_lesson_text(text: str, keep_regex: bool = False) -> str:
 def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
     """Inspect parsed regex AST for nested repeats or quantified alternations (ReDoS risk)."""
     wildcard_repeats = 0
+    prev_body = None  # body of the directly preceding unbounded single-item repeat
     for op, av in nodes:
         op_name = str(op)
+        body = None
         if op_name in {"MAX_REPEAT", "MIN_REPEAT"}:
             min_r, max_r, sub = av
             is_unbounded = (max_r == _re_parser.MAXREPEAT) or (max_r > 1 and max_r - min_r > 0)
@@ -132,7 +134,13 @@ def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
                 wildcard_repeats += 1
                 if wildcard_repeats >= 2:
                     return True
-            if _ast_has_redos(sub, inside_repeat=inside_repeat or is_unbounded):
+            if is_unbounded and len(sub) == 1:
+                body = repr(sub[0])
+                if body == prev_body:  # `\w+\w+`: adjacent identical repeats split the same run many ways
+                    return True
+            # a long fixed repeat `{25}` around an alternation backtracks as badly as `*` does
+            repeated = is_unbounded or max_r >= 10
+            if _ast_has_redos(sub, inside_repeat=inside_repeat or repeated):
                 return True
         elif op_name == "SUBPATTERN":
             if _ast_has_redos(av[3], inside_repeat=inside_repeat):
@@ -148,6 +156,7 @@ def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
                 return True
         elif op_name in {"GROUPREF", "GROUPREF_EXISTS"}:
             return True
+        prev_body = body
     return False
 
 

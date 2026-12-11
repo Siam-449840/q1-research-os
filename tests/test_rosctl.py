@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import importlib.util
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -22,6 +24,7 @@ spec.loader.exec_module(rosctl)
 EXAMPLE = ROOT / "examples/agriculture-rice-yield-transfer/PROPOSAL.md"
 # file-hash caches written during tests stay in a throwaway folder, never in the developer's ~/.cache
 os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="ros-test-cache-")
+atexit.register(shutil.rmtree, os.environ["XDG_CACHE_HOME"], True)  # never leave it behind in /tmp
 LEDGER_HEADER = "citekey,doi,url,status,title_similarity,registered_title,registered_year,bib_year,is_retracted,source,checked_at\n"  # v1.1 subset; extra v1.2 columns are optional for gates
 
 

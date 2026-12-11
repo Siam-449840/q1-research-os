@@ -158,7 +158,7 @@ def slug(text: str, n: int = 40) -> str:
 
 # ----------------------------------------------------------------------------- search (E81, E86, E15)
 
-OPENALEX_FIELDS = "id,doi,display_name,publication_year,cited_by_count,type,primary_location"
+OPENALEX_FIELDS = "id,doi,display_name,publication_year,cited_by_count,type,primary_location,authorships"
 
 
 def openalex_search(query: str, fetch: Fetch, year_from: str = "", per_page: int = 25, attempts: int = 3) -> Tuple[int, str]:

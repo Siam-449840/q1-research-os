@@ -249,7 +249,8 @@ def _s2_published_doi(preprint_doi: str, fetch: Fetch) -> str:
     """Query Semantic Scholar for a peer-reviewed published DOI superseding an arXiv/preprint DOI. [C134]"""
     url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{urllib.parse.quote(preprint_doi)}?fields=externalIds,venue,publicationTypes"
     headers = {"Accept": "application/json"}
-    s2_key = os.environ.get("S2_API_KEY", "").strip()
+    import rosconfig  # lazy: rosconfig is a leaf module, kept out of rosrefs' import-time graph
+    s2_key = rosconfig.get("s2_api_key")  # env S2_API_KEY or the saved key (rosctl config set s2_api_key ...)
     if s2_key:
         headers["x-api-key"] = s2_key
     status, body = fetch(url, headers)
