@@ -48,7 +48,7 @@ def manuscript_numbers(text: str) -> List[Tuple[int, str]]:
             if val is None:
                 continue
             before = line[: m.start()]
-            is_int = "." not in tok and not tok.endswith("%") and val == int(val)  # 1e-4 is not an integer
+            is_int = bool(re.fullmatch(r"[-−]?[\d,]+", tok))  # 1e1, 2e3, 5% are not bare integers
             is_count = bool(re.search(r"\b[nN]\s*=\s*$", before))  # "n = 2045" is a sample size, not a year
             if is_int and not is_count and (abs(val) <= SKIP_INT_MAX or 1900 <= val <= 2100):
                 continue
@@ -131,7 +131,7 @@ def value_matches_cell(value: str, cell: str) -> bool:
 def exponent_hint(value: str, text: str) -> str:
     """Q1 OS <= 4.1.2 split '4.2e-16' and recorded its exponent '16' as a traced number: say so, and how to fix it."""
     v = (value or "").strip()
-    if not v.isdigit():
+    if not v:  # "" would match the exponent of 1e0
         return ""
     for m in re.finditer(SCI_NUMBER, text or ""):
         if sci_to_e(m.group(0)).split("e")[-1].lstrip("+-").lstrip("0") == v.lstrip("0"):
@@ -174,8 +174,8 @@ def _check_location(root: Path, i: int, row: Dict[str, str], lines: Dict[str, Di
         for n, tok in manuscript_numbers(read_text(mf)) if mf.is_file() else []:
             lines[rel].setdefault(n, []).append(tok)
     if not any(number_matches(tok, row.get("value", "")) for tok in lines[rel].get(ln, [])):
-        text = read_text(root / rel).splitlines()[ln - 1] if (root / rel).is_file() else ""
-        hint = exponent_hint(row.get("value", ""), text) if ln >= 1 and text else ""
+        src = read_text(root / rel).splitlines() if (root / rel).is_file() else []
+        hint = exponent_hint(row.get("value", ""), src[ln - 1]) if 1 <= ln <= len(src) else ""
         rep.block(f"NUMBER_PROVENANCE row {i}: value {row.get('value')!r} is not on {rel}:{ln} "
                   + (hint.lstrip(" -") if hint else "(stale location after an edit?) - re-run `rosctl provenance` or "
                      "`rosctl cite-number` [E39,E102]"))

@@ -1428,12 +1428,12 @@ PHASES.update({
 })
 
 PHASES.update({
- 'v413': {'tests': ['tests.test_v413', 'tests.test_v4_language', 'tests.test_v411_round2'],
+ 'v413': {'tests': ['tests.test_v413', 'tests.test_v4_language', 'tests.test_v411_round2', 'tests.test_controls'],
           'mutants': [
            ('bin/rosbase.py', '    return f"{m.group(1)}e{m.group(2)}" if m else token', '    return token'),
            ('bin/rosbase.py', '        return max(len(m.group(2) or "") - int(m.group(3)), 0)', '        return len(m.group(2) or "")'),
            ('bin/rosbase.py', '    t = sci_to_e(split_ineq(token)[1]).replace(",", "").replace("−", "-").rstrip("%")', '    t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")'),
-           ('bin/roschecks.py', '            is_int = "." not in tok and not tok.endswith("%") and val == int(val)  # 1e-4 is not an integer', '            is_int = val == int(val)'),
+           ('bin/roschecks.py', '            is_int = bool(re.fullmatch(r"[-−]?[\\d,]+", tok))  # 1e1, 2e3, 5% are not bare integers', '            is_int = val == int(val)'),
            ('bin/rosstats.py', '    m = _SCI_P_RE.fullmatch(tok.strip().translate(_SUPERSCRIPT))', '    m = _SCI_P_RE.fullmatch(tok.strip())'),
            ('bin/rosbase.py', '                os.replace(tmp, path)\n                break', '                break'),
            ('bin/rosbase.py', '        if tmp.exists():\n            tmp.unlink()', '        pass'),
@@ -1448,8 +1448,9 @@ PHASES.update({
            ('bin/rossearch.py', '    if ":" in q or re.search(r"\\b(?:AND|OR|ANDNOT)\\b", q):', '    if False:'),
            ('bin/rossearch.py', '        q += f" AND submittedDate:[{year_from.strip()}01010000 TO 300001010000]"', '        pass'),
            ('bin/roschecks.py', '        if sci_to_e(m.group(0)).split("e")[-1].lstrip("+-").lstrip("0") == v.lstrip("0"):', '        if m.group(0).split("e")[-1].lstrip("+-").lstrip("0") == v.lstrip("0"):'),
-           ('bin/roschecks.py', '    if not v.isdigit():', '    if not v:'),
+           ('bin/roschecks.py', '    if not v:  # "" would match the exponent of 1e0', '    if False:'),
            ('bin/rosauto.py', '    if len(rows) > 1 and not key_unique:', '    if False:'),
+           ('bin/roschecks.py', '        hint = exponent_hint(row.get("value", ""), src[ln - 1]) if 1 <= ln <= len(src) else ""', '        hint = exponent_hint(row.get("value", ""), src[ln - 1]) if ln >= 1 else ""'),
            ('bin/roslang.py', '    r"(?<!the\\s)(?<!our\\s)(?<!these\\s)(?<!archived\\s)(?<!similar\\s)(?<!same\\s)results\\s+in"', '    r"results\\s+in"'),
            ('bin/roslang.py', '    r"cause(?!\\s+of\\b)(?=\\s+[\\w(])|"', '    r"cause(?!\\s+of\\b)|"'),
           ]},

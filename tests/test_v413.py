@@ -163,7 +163,7 @@ class TestFoundOnTheRealPilot(unittest.TestCase):
         for ok in ("this is an association, not a demonstrated cause. The",
                    "its cause, the change of the default soil, was found",
                    "recomputes every table from archived results in about four minutes",
-                   "the results in Table 2 show"):
+                   "the results in Table 2 show", "our results in rice were robust"):
             self.assertIsNone(roslang.CAUSAL_VERB_RE.search(ok), ok)
         for claim in ("Drought can cause yield loss.", "Late sowing results in lower yield.",
                       "Nitrogen may cause (in part) lodging", "Heat caused loss", "This leads to errors"):
@@ -175,7 +175,30 @@ class TestFoundOnTheRealPilot(unittest.TestCase):
         self.assertIn("rosctl provenance --apply", hint)
         self.assertEqual(roschecks.exponent_hint("16", "16 sites"), "")
         self.assertEqual(roschecks.exponent_hint("4.2", "noise 4.2e-16"), "")
+        self.assertEqual(roschecks.exponent_hint("", "noise 1e0"), "")
         self.assertIn("exponent of '3×10⁻⁸'", roschecks.exponent_hint("8", "p = 3×10⁻⁸"))
+
+
+class TestSciTokensAreNotSkippedAsSmallIntegers(unittest.TestCase):
+    def test_integer_valued_sci_and_percent_are_traced(self):
+        toks = [t for _, t in roschecks.manuscript_numbers("noise 1e1, rate 5% in 2e3")]
+        self.assertEqual(toks, ["1e1", "5%", "2e3"])
+
+
+class TestAtomicOpenNewline(unittest.TestCase):
+    def test_csv_writes_are_not_newline_translated(self):
+        import tempfile
+        from pathlib import Path
+        seen = []
+        real = Path.open
+
+        def spy(self, *a, **k):
+            seen.append(k.get("newline"))
+            return real(self, *a, **k)
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(Path, "open", spy):
+            with rosbase.atomic_open(Path(d) / "x.csv") as fh:
+                fh.write("a\n")
+        self.assertEqual(seen, [""])  # csv module writes \r\n itself; translation would make \r\r\n on Windows
 
 
 class TestProvenanceParsesOnce(unittest.TestCase):
