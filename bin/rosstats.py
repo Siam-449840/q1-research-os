@@ -21,15 +21,17 @@ RESULT_RE = re.compile(
     r"(?:\(\s*(?P<df1>[-−]?\d+(?:\.\d+)?)\s*(?:,\s*(?P<df2>[-−]?\d+(?:\.\d+)?))?"
     r"\s*(?:,\s*N\s*=\s*[\d,]+)?\s*\))?\s*"  # APA 7: χ²(1, N = 90)
     r"=\s*(?P<stat>[-−]?\d*\.?\d+)\s*,\s*p\s*(?P<cmp>[<>=≤≥])\s*"
-    r"(?P<p>(?:\d*\.\d+|\d+)(?:\s*(?:[eE]|[×x]\s*10\s*\^?)\s*[-−]?\d+)?)(?!\d|\.\d)",  # p = 1.2e-5, 3.4 × 10^-5
+    r"(?P<p>(?:\d*\.\d+|\d+)(?:\s*(?:[eE]|[×x]\s*10\s*\^?)\s*[-−]?\d+|\s*[×x]\s*10[⁻⁺]?[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?)"
+    r"(?!\d|\.\d)",  # p = 1.2e-5, 3.4 × 10^-5, 3.4×10⁻⁵  # p = 1.2e-5, 3.4 × 10^-5
     re.I,
 )
+_SUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
 _SCI_P_RE = re.compile(r"(?P<m>\d*\.?\d+)\s*(?:[eE]|[×x]\s*10\s*\^?)\s*(?P<e>[-−]?\d+)")
 
 
 def parse_p(tok: str) -> Tuple[float, int]:
     """Reported p as (value, decimals used for rounding tolerance); '1.2e-5' and '3.4 × 10^-5' are scientific."""
-    m = _SCI_P_RE.fullmatch(tok.strip())
+    m = _SCI_P_RE.fullmatch(tok.strip().translate(_SUPERSCRIPT))
     if m:
         exp = int(m.group("e").replace("−", "-"))
         mant_dec = len(m.group("m").split(".")[1]) if "." in m.group("m") else 0

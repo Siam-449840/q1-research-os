@@ -48,7 +48,7 @@ def manuscript_numbers(text: str) -> List[Tuple[int, str]]:
             if val is None:
                 continue
             before = line[: m.start()]
-            is_int = "." not in tok and not tok.endswith("%")
+            is_int = "." not in tok and not tok.endswith("%") and val == int(val)  # 1e-4 is not an integer
             is_count = bool(re.search(r"\b[nN]\s*=\s*$", before))  # "n = 2045" is a sample size, not a year
             if is_int and not is_count and (abs(val) <= SKIP_INT_MAX or 1900 <= val <= 2100):
                 continue
