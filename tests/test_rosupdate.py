@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import sys
 import tempfile
 import unittest
@@ -25,21 +24,20 @@ def bump(v: str) -> str:
 
 class FakeGitHub:
     def __init__(self, tag, payload=b"installer-bytes", name="Q1-Research-Studio-macos-arm64.dmg", sums=None,
-                 url_prefix=DL):
+                 landing=None):
         self.calls = []
         digest = hashlib.sha256(payload).hexdigest() if sums is None else sums
+        self.landing = landing or rosupdate.TAG_PREFIX + tag  # where releases/latest redirects
         self.files = {
-            rosupdate.LATEST_API: json.dumps({"tag_name": tag, "assets": [
-                {"name": name, "browser_download_url": f"{url_prefix}{tag}/{name}"},
-                {"name": "SHA256SUMS.txt", "browser_download_url": f"{url_prefix}{tag}/SHA256SUMS.txt"},
-            ]}).encode(),
-            f"{url_prefix}{tag}/{name}": payload,
-            f"{url_prefix}{tag}/SHA256SUMS.txt": f"{digest}  {name}\n".encode(),
+            f"{DL}{tag}/{name}": payload,
+            f"{DL}{tag}/SHA256SUMS.txt": f"{digest}  {name}\n".encode(),
         }
 
     def __call__(self, url):
         self.calls.append(url)
-        return self.files[url]
+        if url == rosupdate.LATEST_PAGE:
+            return self.landing, b"<html>"
+        return url, self.files[url]
 
 
 class TestVersionsAndTargets(unittest.TestCase):
@@ -100,7 +98,7 @@ class TestCheck(unittest.TestCase):
     def test_same_version_downloads_nothing(self):
         gh = FakeGitHub(f"v{rosbase.VERSION}")
         self.assertIsNone(rosupdate.Updater(self.cache, fetch=gh, system="Darwin").check())
-        self.assertEqual(gh.calls, [rosupdate.LATEST_API])
+        self.assertEqual(gh.calls, [rosupdate.LATEST_PAGE])
 
     def test_tampered_installer_is_refused(self):
         gh = FakeGitHub(bump(rosbase.VERSION), sums="0" * 64)
@@ -111,12 +109,14 @@ class TestCheck(unittest.TestCase):
         self.assertIn("does not match SHA256SUMS.txt", self.log())
         self.assertEqual(list((self.cache / "updates").glob("*.dmg")), [])
 
-    def test_download_from_anywhere_but_this_repo_is_refused(self):
-        gh = FakeGitHub(bump(rosbase.VERSION), url_prefix="https://evil.example/releases/download/")
-        up = rosupdate.Updater(self.cache, fetch=gh, system="Darwin")
-        with mock.patch.object(rosupdate.platform, "machine", return_value="arm64"):
-            self.assertIsNone(up.check())
-        self.assertEqual(gh.calls, [rosupdate.LATEST_API])
+    def test_only_a_plain_version_tag_of_this_repo_is_followed(self):
+        for landing in ("https://evil.example/o/r/releases/tag/v99.0.0",
+                        rosupdate.TAG_PREFIX + "v99.0.0/../../x", rosupdate.TAG_PREFIX + "nightly"):
+            gh = FakeGitHub("v99.0.0", landing=landing)
+            up = rosupdate.Updater(self.cache, fetch=gh, system="Darwin")
+            self.assertIsNone(up.check(), landing)
+            self.assertEqual(gh.calls, [rosupdate.LATEST_PAGE], landing)
+        self.assertIn("not " + rosupdate.TAG_PREFIX, self.log())
 
     def test_offline_never_raises(self):
         def offline(url):

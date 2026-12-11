@@ -1,6 +1,7 @@
 """Automatic updates for the packaged desktop app (macOS .app, Windows installed .exe).
 
-At each launch a background thread asks GitHub for the latest release. If it is newer than VERSION it downloads this
+At each launch a background thread opens github.com/<repo>/releases/latest (a plain page redirect, not the API,
+which allows only 60 calls an hour per network) and reads the tag it redirects to. If it is newer than VERSION it downloads this
 system's installer, checks its SHA-256 against the release's SHA256SUMS.txt, and keeps it ready. When the researcher
 quits, a small detached helper waits for the app to exit, installs the new version in place, and the next launch is
 the new version. Nothing is installed while the app runs, and nothing ever touches project folders.
@@ -12,7 +13,6 @@ ROS_AUTO_UPDATE=off. Every step is logged to <cache>/updates/update.log.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import platform
 import re
@@ -21,15 +21,16 @@ import sys
 import threading
 import urllib.request
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 import rosbase
 
 REPO = "Siam-449840/q1-research-os"
-LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
+LATEST_PAGE = f"https://github.com/{REPO}/releases/latest"
+TAG_PREFIX = f"https://github.com/{REPO}/releases/tag/"
 DOWNLOAD_PREFIX = f"https://github.com/{REPO}/releases/download/"
 APP_NAME = "Q1 Research Studio"
-Fetch = Callable[[str], bytes]
+Fetch = Callable[[str], Tuple[str, bytes]]  # url -> (final url after redirects, body)
 
 
 def parse_version(text: str) -> tuple:
@@ -87,11 +88,10 @@ def expected_sha256(sums: str, name: str) -> str:
     return ""
 
 
-def _fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": "q1-research-studio-updater",
-                                               "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310  https only (checked by callers)
-        return resp.read()
+def _fetch(url: str) -> Tuple[str, bytes]:
+    req = urllib.request.Request(url, headers={"User-Agent": "q1-research-studio-updater"})
+    with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310  fixed https github.com URLs only
+        return resp.geturl(), resp.read()
 
 
 class Updater:
@@ -113,17 +113,15 @@ class Updater:
             name = asset_name(self.system)
             if not name:
                 return None
-            release = json.loads(self.fetch(LATEST_API).decode("utf-8"))
-            tag = str(release.get("tag_name") or "")
+            final, _ = self.fetch(LATEST_PAGE)
+            tag = final[len(TAG_PREFIX):] if final.startswith(TAG_PREFIX) else ""
+            if not parse_version(tag):  # also keeps anything but vX.Y.Z out of the download URLs below
+                self.log(f"latest release page went to {final!r}, not {TAG_PREFIX}vX.Y.Z; skipped")
+                return None
             if not is_newer(tag):
                 return None
-            urls = {str(a.get("name")): str(a.get("browser_download_url") or "") for a in release.get("assets") or []}
-            for need in (name, "SHA256SUMS.txt"):
-                if not urls.get(need, "").startswith(DOWNLOAD_PREFIX):
-                    self.log(f"{tag}: {need} missing or not on {DOWNLOAD_PREFIX}; skipped")
-                    return None
-            want = expected_sha256(self.fetch(urls["SHA256SUMS.txt"]).decode("utf-8"), name)
-            data = self.fetch(urls[name])
+            want = expected_sha256(self.fetch(f"{DOWNLOAD_PREFIX}{tag}/SHA256SUMS.txt")[1].decode("utf-8"), name)
+            data = self.fetch(f"{DOWNLOAD_PREFIX}{tag}/{name}")[1]
             if not want or hashlib.sha256(data).hexdigest() != want:
                 self.log(f"{tag}: {name} does not match SHA256SUMS.txt; not installed")
                 return None

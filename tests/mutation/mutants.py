@@ -1413,7 +1413,7 @@ PHASES.update({
                      ('bin/rosupdate.py', '    if not getattr(sys, "frozen", False):\n        return False', '    if False:\n        return False'),
                      ('bin/rosupdate.py', '        return rosconfig.get("auto_update", env).lower() not in ("off", "0", "false", "no")', '        return rosconfig.get("auto_update", env) != "off"'),
                      ('bin/rosupdate.py', '        if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-f]{64}", parts[0]):', '        if len(parts) == 2 and name in parts[1]:'),
-                     ('bin/rosupdate.py', '                if not urls.get(need, "").startswith(DOWNLOAD_PREFIX):', '                if not urls.get(need, ""):'),
+                     ('bin/rosupdate.py', '            tag = final[len(TAG_PREFIX):] if final.startswith(TAG_PREFIX) else ""', '            tag = final.rsplit("/", 1)[-1]'),
                      ('bin/rosupdate.py', '            if not want or hashlib.sha256(data).hexdigest() != want:', '            if want and hashlib.sha256(data).hexdigest() != want:'),
                      ('bin/rosupdate.py', '            os.replace(tmp, target)', '            tmp.rename(target.with_suffix(".x")); target = target.with_suffix(".x")'),
                      ('bin/rosupdate.py', '                \'while kill -0 "$1" 2>/dev/null; do sleep 1; done\\n\'', "                ''"),
