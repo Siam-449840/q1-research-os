@@ -1,8 +1,13 @@
 """v4.1.3: each test fails on v4.1.2."""
 from __future__ import annotations
 
+import email.message
+import io
+import json
 import re
 import sys
+import urllib.error
+import urllib.parse
 import tempfile
 import unittest
 from unittest import mock
@@ -12,7 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 import rosbase  # noqa: E402
 import roschecks  # noqa: E402
+import rosrefs  # noqa: E402
 import rosscreen  # noqa: E402
+import rossearch  # noqa: E402
 import rosstats  # noqa: E402
 
 
@@ -78,6 +85,74 @@ class TestAtomicWrites(unittest.TestCase):
                 if re.search(r'\.open\("w"', line) and not re.search(r"\btmp\.open", line):
                     offenders.append(f"{f.name}:{n}")
         self.assertEqual(offenders, [], "use rosbase.atomic_open(path)")
+
+
+def _http_error(code, retry_after=None):
+    hdrs = email.message.Message()
+    if retry_after is not None:
+        hdrs["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://api.openalex.org/x", code, "busy", hdrs, io.BytesIO(b""))
+
+
+class TestRateLimits(unittest.TestCase):
+    """OpenAlex/S2/Crossref answer 429 under load: one 2 s retry used to give up and fail the search."""
+
+    def test_retry_after_is_honoured_then_succeeds(self):
+        ok = mock.MagicMock()
+        ok.__enter__.return_value = mock.Mock(status=200, read=mock.Mock(return_value=b"{}"))
+        with mock.patch.object(rosrefs.urllib.request, "urlopen",
+                               side_effect=[_http_error(429, "7"), _http_error(503), ok]) as op, \
+                mock.patch.object(rosrefs.time, "sleep") as sleep:
+            self.assertEqual(rosrefs.http_fetch("https://api.openalex.org/works?search=x", {}), (200, "{}"))
+        self.assertEqual(op.call_count, 3)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [7.0, 4.0])  # server's wait, then backoff
+
+    def test_gives_up_after_three_attempts_with_the_real_status(self):
+        with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=[_http_error(429)] * 3) as op, \
+                mock.patch.object(rosrefs.time, "sleep"):
+            self.assertEqual(rosrefs.http_fetch("https://api.openalex.org/works", {}), (429, ""))
+        self.assertEqual(op.call_count, 3)
+
+    def test_retry_after_is_capped_and_404_is_not_retried(self):
+        self.assertEqual(rosrefs.retry_delay(_http_error(429, "86400"), 0), rosrefs.MAX_RETRY_AFTER_S)
+        self.assertEqual(rosrefs.retry_delay(_http_error(429, "soon"), 0), 2.0)
+        with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=[_http_error(404)]) as op, \
+                mock.patch.object(rosrefs.time, "sleep") as sleep:
+            self.assertEqual(rosrefs.http_fetch("https://api.openalex.org/works", {}), (404, ""))
+        self.assertEqual(op.call_count, 1)
+        sleep.assert_not_called()
+
+
+class TestPubMedAndArxiv(unittest.TestCase):
+    def query(self, url):
+        return urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+
+    def test_pubmed_year_filter_is_applied_and_client_named(self):
+        seen = []
+
+        def fetch(url, headers):
+            seen.append(url)
+            return 200, json.dumps({"esearchresult": {"idlist": [], "count": "0"}})
+        rossearch.search_pubmed("rice", fetch, year_from="2020")
+        q = self.query(seen[0])
+        self.assertEqual((q["mindate"], q["maxdate"], q["datetype"]), (["2020"], ["3000"], ["pdat"]))
+        self.assertEqual(q["tool"], ["q1-research-os"])
+        self.assertNotIn("email", q)  # never sends the researcher's address
+
+    def test_arxiv_requires_every_word_and_filters_on_the_server(self):
+        self.assertEqual(rossearch.arxiv_query("rice  yield"), "(all:rice AND all:yield)")
+        self.assertEqual(rossearch.arxiv_query('"rice yield" transfer'), '(all:"rice yield" AND all:transfer)')
+        self.assertEqual(rossearch.arxiv_query("ti:rice OR abs:drought"), "(ti:rice OR abs:drought)")
+        seen = []
+
+        def fetch(url, headers):
+            seen.append(url)
+            return 200, ('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">'
+                         "<opensearch:totalResults>76</opensearch:totalResults></feed>")
+        res = rossearch.search_arxiv("rice yield", fetch, year_from="2024")
+        self.assertEqual(self.query(seen[0])["search_query"],
+                         ["(all:rice AND all:yield) AND submittedDate:[202401010000 TO 300001010000]"])
+        self.assertEqual(res["total"], 76)
 
 
 if __name__ == "__main__":
