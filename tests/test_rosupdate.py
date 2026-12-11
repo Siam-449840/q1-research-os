@@ -156,7 +156,8 @@ class TestInstall(unittest.TestCase):
     def test_mac_helper_waits_then_swaps_the_bundle(self):
         argv = self.ready("Darwin").install_command(Path("/Applications/Q1 Research Studio.app"), 4242)
         self.assertEqual(argv[:2], ["/bin/sh", "-c"])
-        self.assertEqual(argv[4:], ["4242", str(self.cache / "updates/v9.9.9-pkg"), "/Applications/Q1 Research Studio.app"])
+        self.assertEqual(argv[4:], ["4242", str(self.cache / "updates/v9.9.9-pkg"),
+                                    str(Path("/Applications/Q1 Research Studio.app"))])
         script = argv[2]
         self.assertLess(script.index('kill -0 "$1"'), script.index("hdiutil attach"))  # never while the app runs
         self.assertIn('ditto "$mnt/Q1 Research Studio.app" "$3.new" && rm -rf "$3" && mv "$3.new" "$3"', script)

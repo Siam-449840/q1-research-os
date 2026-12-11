@@ -1408,7 +1408,7 @@ PHASES.update({
                      ('bin/rosupdate.py', '    return bool(new and cur and new > cur)', '    return bool(new and cur and new >= cur)'),
                      ('bin/rosupdate.py', '    m = re.fullmatch(r"v?(\\d+)\\.(\\d+)\\.(\\d+)", (text or "").strip())', '    m = re.match(r"v?(\\d+)\\.(\\d+)\\.(\\d+)", (text or "").strip())'),
                      ('bin/rosupdate.py', '    return tuple(int(x) for x in m.groups()) if m else ()', '    return tuple(x for x in m.groups()) if m else ()'),
-                     ('bin/rosupdate.py', '        if app is None or str(app).startswith("/Volumes/") or "AppTranslocation" in str(app):', '        if app is None or str(app).startswith("/Volumes/"):'),
+                     ('bin/rosupdate.py', '        if app is None or app.parts[1:2] == ("Volumes",) or "AppTranslocation" in app.parts:', '        if app is None or app.parts[1:2] == ("Volumes",):'),
                      ('bin/rosupdate.py', '        return folder if any(folder.glob("unins*.exe")) else None', '        return folder'),
                      ('bin/rosupdate.py', '    if not getattr(sys, "frozen", False):\n        return False', '    if False:\n        return False'),
                      ('bin/rosupdate.py', '        return rosconfig.get("auto_update", env).lower() not in ("off", "0", "false", "no")', '        return rosconfig.get("auto_update", env) != "off"'),

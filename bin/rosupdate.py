@@ -60,7 +60,7 @@ def app_location(executable: Optional[str] = None, system: Optional[str] = None)
     system = system or platform.system()
     if system == "Darwin":
         app = next((p for p in exe.parents if p.suffix == ".app"), None)
-        if app is None or str(app).startswith("/Volumes/") or "AppTranslocation" in str(app):
+        if app is None or app.parts[1:2] == ("Volumes",) or "AppTranslocation" in app.parts:
             return None  # running from the .dmg or a quarantine copy: replacing it would not stick
         return app
     if system == "Windows":
