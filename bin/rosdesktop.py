@@ -32,6 +32,26 @@ for _name in ("stdout", "stderr"):
     if getattr(sys, _name) is None:
         setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
 
+
+
+def use_system_ca_bundle(env=os.environ, candidates=("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt",
+                                                     "/etc/pki/tls/certs/ca-bundle.crt")) -> str:
+    """The frozen app's OpenSSL looks for CA certificates at the build machine's path, which does not exist on the
+    user's computer, so every HTTPS call failed ("HTTP 0"). Point it at the system bundle; children inherit it.
+    Windows reads its own certificate store and needs nothing."""
+    import ssl
+    cafile = ssl.get_default_verify_paths().cafile
+    if os.name == "nt" or env.get("SSL_CERT_FILE") or (cafile and os.path.isfile(cafile)):
+        return ""
+    found = next((c for c in candidates if os.path.isfile(c)), "")
+    if found:
+        env["SSL_CERT_FILE"] = found
+    return found
+
+
+if getattr(sys, "frozen", False):
+    use_system_ca_bundle()
+
 RUNNABLE = {"rosctl.py", "rosmanu.py"}
 APP_NAME = "Q1 Research Studio"
 
@@ -83,6 +103,25 @@ def native_window(url: str) -> bool:
 
 def desktop() -> int:
     server = start_server()
+    updater = start_updater()
+    try:
+        return _show(server)
+    finally:
+        if updater:
+            import rosupdate
+            updater.apply_on_exit(rosupdate.app_location())  # installs after this process exits
+
+
+def start_updater():
+    try:
+        import rosstudio
+        import rosupdate
+        return rosupdate.start(rosstudio.cache_dir())
+    except Exception:  # noqa: BLE001  an update problem must never stop the Studio from opening
+        return None
+
+
+def _show(server) -> int:
     if native_window(server.url):
         server.shutdown()  # the window was closed: the app quits
         return 0

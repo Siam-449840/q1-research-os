@@ -1245,7 +1245,7 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '                rows = located or rows', '                rows = rows'),
                           (None, '    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))', '    return bool(_TRAIN_SOURCE_RE.search(blob))'),
                           ('core/ERROR_CONTROLS.csv', 'C136;C38,', 'C136;C40,'),
-                          ('CITATION.cff', 'version: 4.1.1', 'version: 4.1.0')]},
+                          ('CITATION.cff', 'version: 4.1.2', 'version: 4.1.1')]},
  'v411_hardening_3': {'tests': ['tests.test_v411_hardening'],
                       'mutants': [
                           (None, '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|\\b(?:SE|SD|SEM|s\\.e\\.|z)\\s*[=:]|', '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|'),
@@ -1398,7 +1398,32 @@ PHASES.update({
                      ('.github/workflows/release.yml', '    branches: [main]\n', ''),
                      ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),
                      ('.github/workflows/ci.yml', '        run: python3 packaging/release_guard.py --since', '        run: echo packaging/release_guard.py --since'),
-                     ('CHANGELOG.md', '## 4.1.1 (2026-12-11)', '### 4.1.1 (2026-12-11)'),
+                     ('CHANGELOG.md', '## 4.1.2 (2026-12-11)', '### 4.1.2 (2026-12-11)'),
+                    ]},
+})
+
+PHASES.update({
+ 'v412_autoupdate': {'tests': ['tests.test_rosupdate', 'tests.test_desktop'],
+                    'mutants': [
+                     ('bin/rosupdate.py', '    return bool(new and cur and new > cur)', '    return bool(new and cur and new >= cur)'),
+                     ('bin/rosupdate.py', '    m = re.fullmatch(r"v?(\\d+)\\.(\\d+)\\.(\\d+)", (text or "").strip())', '    m = re.match(r"v?(\\d+)\\.(\\d+)\\.(\\d+)", (text or "").strip())'),
+                     ('bin/rosupdate.py', '    return tuple(int(x) for x in m.groups()) if m else ()', '    return tuple(x for x in m.groups()) if m else ()'),
+                     ('bin/rosupdate.py', '        if app is None or app.parts[1:2] == ("Volumes",) or "AppTranslocation" in app.parts:', '        if app is None or app.parts[1:2] == ("Volumes",):'),
+                     ('bin/rosupdate.py', '        return folder if any(folder.glob("unins*.exe")) else None', '        return folder'),
+                     ('bin/rosupdate.py', '    if not getattr(sys, "frozen", False):\n        return False', '    if False:\n        return False'),
+                     ('bin/rosupdate.py', '        return rosconfig.get("auto_update", env).lower() not in ("off", "0", "false", "no")', '        return rosconfig.get("auto_update", env) != "off"'),
+                     ('bin/rosupdate.py', '        if len(parts) == 2 and parts[1].lstrip("*") == name and re.fullmatch(r"[0-9a-f]{64}", parts[0]):', '        if len(parts) == 2 and name in parts[1]:'),
+                     ('bin/rosupdate.py', '            tag = final[len(TAG_PREFIX):] if final.startswith(TAG_PREFIX) else ""', '            tag = final.rsplit("/", 1)[-1]'),
+                     ('bin/rosupdate.py', '            if not want or hashlib.sha256(data).hexdigest() != want:', '            if want and hashlib.sha256(data).hexdigest() != want:'),
+                     ('bin/rosupdate.py', '            os.replace(tmp, target)', '            tmp.rename(target.with_suffix(".x")); target = target.with_suffix(".x")'),
+                     ('bin/rosupdate.py', '                \'while kill -0 "$1" 2>/dev/null; do sleep 1; done\\n\'', "                ''"),
+                     ('bin/rosupdate.py', '        q = pkg.replace("\'", "\'\'")', '        q = pkg'),
+                     ('bin/rosupdate.py', '        if not self.ready or not self.ready.is_file() or app is None:', '        if not self.ready or app is None:'),
+                     ('bin/rosupdate.py', '            kw["start_new_session"] = True', '            pass'),
+                     ('bin/rosdesktop.py', '            updater.apply_on_exit(rosupdate.app_location())', '            pass'),
+                     ('bin/rosdesktop.py', '    if os.name == "nt" or env.get("SSL_CERT_FILE") or (cafile and os.path.isfile(cafile)):', '    if os.name == "nt" or env.get("SSL_CERT_FILE"):'),
+                     ('bin/rosdesktop.py', '        env["SSL_CERT_FILE"] = found', '        pass'),
+                     ('CHANGELOG.md', '## 4.1.2 (2026-12-11)', '## 4.1.1b (2026-12-11)'),
                     ]},
 })
 

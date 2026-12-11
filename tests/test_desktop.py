@@ -125,7 +125,7 @@ class TestReleaseBuild(unittest.TestCase):
         self.assertIn("if: github.event_name != 'push' || needs.version.outputs.publish == 'true'", wf)
         self.assertIn('WHERE=(--target "$GITHUB_SHA")', wf)
         ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        self.assertIn('release_guard.py --since "${{ github.event.pull_request.base.sha }}"', ci)
+        self.assertIn('run: python3 packaging/release_guard.py --since "${{ github.event.pull_request.base.sha }}"', ci)
         self.assertIn("packaging/build.py --smoke", wf)
         for runner in ("macos-latest", "windows-latest", "ubuntu-22.04"):
             self.assertIn(runner, wf)
@@ -336,6 +336,10 @@ class TestReleaseGuard(unittest.TestCase):
         with mock.patch.object(self.g, "git", return_value=mock.Mock(returncode=1)), contextlib.redirect_stdout(out):
             self.assertEqual(self.g.main([]), 0)
         self.assertIn(f"version={rosbase.VERSION}\npublish=true", out.getvalue())
+        out = io.StringIO()
+        with mock.patch.object(self.g, "git", side_effect=[ok, ok]), contextlib.redirect_stdout(out):
+            self.assertEqual(self.g.main([]), 0)  # already released, nothing shipped changed: no second release
+        self.assertIn("publish=false", out.getvalue())
         changed = mock.Mock(returncode=0, stdout="bin/rosctl.py\n", stderr="")
         with mock.patch.object(self.g, "git", side_effect=[ok, changed]), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.g.main([]), 1)
