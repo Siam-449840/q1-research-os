@@ -26,7 +26,7 @@ STATUS_COLUMNS = {"source_url": ("url_status", "url_checked"), "official_url": (
 def main(argv: list) -> int:
     registry = ROOT / (argv[0] if argv else "core/DISCIPLINES.csv")
     column = argv[1] if len(argv) > 1 else "source_url"
-    with registry.open(newline="", encoding="utf-8") as fh:
+    with registry.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         header, rows = reader.fieldnames, list(reader)
     if column not in header:

@@ -66,6 +66,7 @@ class TestAllFourBrainsParity(ProjectCase):
                 code, payload = studio.agent_task({}, {"stage": "intake"})
                 self.assertEqual(code, 200)
                 self.assertIn("rosctl context intake", payload["prompt"])
+                studio._dispatch_context(self.proj, "intake", payload["prompt"])  # handed to the brain
                 self.assertTrue((self.proj / payload["context_manifest"]).is_file())
 
                 # 3. Recorded weak-brain transcript: skips context summary, adds Dockerfile, writes bad prose

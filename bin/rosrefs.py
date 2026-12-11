@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import ipaddress
 import json
 import os
 import re
@@ -52,14 +53,42 @@ WEAK_OK_STATUSES = {"url_reachable"}
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
 
 
+MAX_FETCH_BYTES = 5_000_000
+
+
+def url_refusal(url: str) -> str:
+    """Why a refs.bib URL must not be fetched ('' = fine): only public http(s); never local files, this computer,
+    the private network, or a shadow library."""
+    import rosaccess  # local import: rosaccess imports this module
+    parts = urllib.parse.urlparse(url.strip())
+    if parts.scheme.lower() not in {"http", "https"}:
+        return f"scheme '{parts.scheme or 'none'}' refused (only http/https)"
+    host = (parts.hostname or "").lower().rstrip(".")
+    if not host or host == "localhost" or host.endswith(".localhost") or host.endswith(".local"):
+        return f"host '{host or 'none'}' refused (this computer or the local network)"
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None and (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or
+                           ip.is_multicast or ip.is_unspecified):
+        return f"address {host} refused (not a public internet address)"
+    if rosaccess.is_blocked(url):
+        return f"host '{host}' is a shadow library (refused by policy)"
+    return ""
+
+
 def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
-    """GET with one retry on 429/5xx. Returns (status, body); status 0 on network failure."""
+    """GET with one retry on 429/5xx. Returns (status, body); status 0 on network failure or a refused URL."""
+    if url_refusal(url):
+        return 0, ""
     for attempt in range(2):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
-                return resp.status, resp.read().decode("utf-8", "replace")
+                return resp.status, resp.read(MAX_FETCH_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
+            exc.close()
             if exc.code in (429, 500, 502, 503, 504) and attempt == 0:
                 time.sleep(2.0)
                 continue
@@ -220,7 +249,8 @@ def _s2_published_doi(preprint_doi: str, fetch: Fetch) -> str:
     """Query Semantic Scholar for a peer-reviewed published DOI superseding an arXiv/preprint DOI. [C134]"""
     url = f"https://api.semanticscholar.org/graph/v1/paper/DOI:{urllib.parse.quote(preprint_doi)}?fields=externalIds,venue,publicationTypes"
     headers = {"Accept": "application/json"}
-    s2_key = os.environ.get("S2_API_KEY", "").strip()
+    import rosconfig  # lazy: rosconfig is a leaf module, kept out of rosrefs' import-time graph
+    s2_key = rosconfig.get("s2_api_key")  # env S2_API_KEY or the saved key (rosctl config set s2_api_key ...)
     if s2_key:
         headers["x-api-key"] = s2_key
     status, body = fetch(url, headers)
@@ -347,6 +377,10 @@ def work_type(meta: dict) -> str:
 
 
 def verify_url(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
+    refused = url_refusal(fields["url"])
+    if refused:
+        return {"citekey": key, "doi": "", "url": fields["url"], "bib_year": fields.get("year", ""),
+                "status": "url_refused", "source": "policy", "venue_status": refused}
     venue_status = _openreview_acceptance(fields["url"], fields, fetch)
     if venue_status.startswith("not_accepted:"):
         return {"citekey": key, "doi": "", "url": fields["url"], "bib_year": fields.get("year", ""),

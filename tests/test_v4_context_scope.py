@@ -97,6 +97,9 @@ class TestContextGateC128(ProjectCase):
                 rosctl.roshermes.accept_rule(props[0]["id"], note="ok", env=env)
                 studio = rosctl.rosstudio.Studio(rosctl, self.proj)
                 code, payload = studio.agent_task({}, {"stage": "intake"})
+                # a preview (browsing stages in the Assistants tab) never arms C128 [showstopper 5]
+                self.assertFalse((self.proj / ".ros/context/intake_manifest.json").is_file())
+                studio._dispatch_context(self.proj, "intake", payload["prompt"])  # Open / Run in background
         self.assertEqual(code, 200)
         self.assertEqual(payload["context_manifest"], ".ros/context/intake_manifest.json")
         self.assertTrue((self.proj / ".ros/context/intake_manifest.json").is_file())
@@ -140,9 +143,9 @@ class TestContextGateC128(ProjectCase):
         self.write("literature/text/jones2021.txt", "Jones et al. 2021 verified full text content.\n")
         self.write(
             "ledgers/CLAIM_SUPPORT.csv",
-            "claim_id,manuscript_file,line_number,claim_summary,citekey,support_level,evidence_quote\n"
-            "CL1,manuscript/01_introduction.md,1,Prior work,smith2020,supports,Smith et al. 2020\n"
-            "CL2,manuscript/01_introduction.md,2,Traversal,../PROPOSAL,supports,nope\n",
+            "claim_id,manuscript_location,claim_text,citekey,evidence_location,evidence_quote,support_level,checked_by\n"
+            "CL1,manuscript/01_introduction.md:1,Prior work,smith2020,p. 1,Smith et al. 2020,supports,owner\n"
+            "CL2,manuscript/01_introduction.md:2,Traversal,../PROPOSAL,p. 1,nope,supports,owner\n",
         )
         _, ms_manifest = rosctl.roscontext.write_manifest(self.proj, "manuscript")
         lit_paths = [f["path"] for f in ms_manifest["files"] if f["role"] == "literature_text"]

@@ -17,6 +17,10 @@ jobs:
       - name: Word-export, proposal-import and render tests ran (not skipped)
         shell: bash  # -eo pipefail: a test failure inside the pipe must fail this step
         run: python -m unittest tests.test_journal_style tests.test_proposal_v2 tests.test_presentation -v 2>&1 | tee export.log; ! grep -q "skipped '.* not installed'" export.log
+      - name: Studio JavaScript and install.sh parse
+        run: |
+          node --check apps/studio/studio.js
+          bash -n install.sh
       - name: Worked example passes the proposal linter
         run: python bin/rosctl.py lint-proposal examples/agriculture-rice-yield-transfer/PROPOSAL.md
       # Ubuntu runner images no longer ship 3.9; uv provides the interpreters reproducibly.

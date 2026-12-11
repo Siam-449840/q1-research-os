@@ -16,7 +16,8 @@ untraceable or overclaimed.
 ## 1. Absolute rules (never break these)
 
 1. **No fabrication.** Never invent a number, result, dataset, reference, DOI, quote, author, p-value,
-   or "expected" output. If you do not know, write `[VERIFY: ...]` and tell the owner.
+   or "expected" output. If you do not know, write `UNKNOWN — needs researcher` (or `[VERIFY: ...]`; both block the
+   gate) and tell the owner.
 2. **Stop on failure.** If a script, download, test or tool fails, STOP, report the exact error, and fix
    the root cause. Never mock, simulate or "estimate" what the output would have been.
 3. **Every number is traceable.** Every number in `manuscript/` has a row in
@@ -47,6 +48,12 @@ untraceable or overclaimed.
     `rosctl change --reason "..."` and redo the stages it names. Evidence of work is `rosctl verify`, not your summary.
     `rosctl knowledge accept` and `rosctl knowledge rollback` are human-only too: propose shared-knowledge changes
     with `rosctl knowledge propose` and stop. Never edit `domains/` or `core/DISCIPLINES.csv` directly.
+    Stage `human_review` (between `review` and `submission`) is human-only: only the owner edits `manuscript/*.md`
+    there and signs off with `rosctl approve human_review`; an agent may only suggest. Human-only commands (denied to
+    agents in `.claude/settings.json`): `approve`, `human-review sign-off`, `hermes accept-rule|reject-rule|rollback-rule|
+    pin-rules`, `writing-profile set`, `relock-tests`, `ack-injection`, `checklist remove`, `retain-run`, `rehash-data`,
+    `track set`, `knowledge accept|rollback`.
+    After `rosctl approve submission`, manuscript edits belong to `revision` (stage 12, playbook `12_revision.md`).
 11. **Never act externally.** Never submit, email, post issues, contact authors, or upload anything.
     Draft it; the owner sends it.
 12. **No overclaiming.** "We found / in our sample / under these assumptions". Never claim "first"
@@ -69,8 +76,10 @@ untraceable or overclaimed.
 
 1. Run `rosctl status`. Read `PROPOSAL.md`, this file, and `.ros/domain/DOMAIN.md`.
 2. Open the playbook for the current stage: `.claude/skills/q1-pipeline/stages/<NN>_<stage>.md`
-   (Antigravity: `.agents/skills/q1-pipeline/stages/<NN>_<stage>.md`; order in `.ros/core/STAGES.csv`). Follow it
-   literally. In the understanding stage, teach and test; never write the owner's "In my own words".
+   (Antigravity: `.agent/skills/` or `.agents/skills/`; Codex and OpenCode: `.agents/skills/`; order in
+   `.ros/core/STAGES.csv`). Follow it literally. In the understanding stage, teach and test; never write the owner's
+   "In my own words". Before editing, run `rosctl context <stage>`, read every file it lists, and save your notes with
+   `rosctl context <stage> --save-from <file>` (`C128`). Write prose in the owner's `writing_profile`.
 3. Do the work. Run every analysis through `rosctl run -- <command>` so it is logged.
 4. Run `rosctl gate`. If it fails, fix the blockers and re-run. After 3 failed attempts on the same
    blocker, stop and ask the owner.

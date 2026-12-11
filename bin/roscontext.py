@@ -28,6 +28,7 @@ from rosbase import (
     stage_id,
 )
 import roshermes
+import roslang
 import rosloop
 
 CONTEXT_DIR = ".ros/context"
@@ -55,7 +56,8 @@ STAGE_SKILLS: Dict[str, List[str]] = {
 STAGE_LEDGERS: Dict[str, List[str]] = {
     "intake": ["PROPOSAL.md", "proposal/BRIEF.md", "protocol/OWNER_METHOD.md"],
     "understanding": ["PROPOSAL.md", "refs/refs.bib"],
-    "literature": ["PROPOSAL.md", "ledgers/SEARCH_LOG.csv", "literature/CLOSEST_WORK.csv", "refs/refs.bib"],
+    "literature": ["PROPOSAL.md", "ledgers/SEARCH_LOG.csv", "ledgers/SCREENING_LOG.csv",
+                   "ledgers/SNOWBALL_CANDIDATES.csv", "literature/CLOSEST_WORK.csv", "refs/refs.bib"],
     "protocol": [
         "PROPOSAL.md", "literature/NOVELTY_VERDICT.md", "literature/CLOSEST_WORK.csv",
         "proposal/SUGGESTIONS.csv", "submission/JOURNAL_PROFILE.md", "submission/REQUIREMENTS.csv",
@@ -75,27 +77,38 @@ STAGE_LEDGERS: Dict[str, List[str]] = {
         "ledgers/NUMBER_PROVENANCE.csv", "ledgers/CLAIM_SUPPORT.csv", "ledgers/FIGURE_MANIFEST.csv",
         "ledgers/PROTOCOL_EXECUTION.csv", "ledgers/AI_USAGE_LOG.csv", "refs/refs.bib",
     ],
-    "review": [
-        "PROPOSAL.md", "protocol/PROTOCOL.md", "submission/JOURNAL_PROFILE.md",
+    "review": [  # blind review: never PROPOSAL.md (core/prompts/review_panel.md); the page and the rubric instead
+        "manuscript/manuscript.md", ".ros/core/Q1_RUBRIC.md", "protocol/PROTOCOL.md", "submission/JOURNAL_PROFILE.md",
         "ledgers/NUMBER_PROVENANCE.csv", "ledgers/CLAIM_SUPPORT.csv", "ledgers/FIGURE_MANIFEST.csv",
         "review/ISSUES.csv",
     ],
     "human_review": [
-        "PROPOSAL.md", "submission/JOURNAL_PROFILE.md", "review/HUMAN_REVIEW_BRIEF.md",
+        "PROPOSAL.md", "manuscript/manuscript.md", "submission/JOURNAL_PROFILE.md", "review/HUMAN_REVIEW_BRIEF.md",
         "review/HUMAN_REVIEW_ROUNDS.csv", "review/Q1_SCORECARD.csv", "review/ISSUES.csv",
     ],
     "submission": [
         "PROPOSAL.md", "submission/JOURNAL_PROFILE.md", "submission/REQUIREMENTS.csv",
-        "submission/TEMPLATE_SOURCE.csv", "ledgers/FIGURE_MANIFEST.csv", "ledgers/AI_USAGE_LOG.csv",
-        "refs/refs.bib",
+        "submission/TEMPLATE_SOURCE.csv", "submission/JOURNAL_CHECK.csv", "submission/COVER_LETTER.md",
+        "manuscript/manuscript.md", "ledgers/FIGURE_MANIFEST.csv", "ledgers/AI_USAGE_LOG.csv", "refs/refs.bib",
     ],
     "revision": [
-        "PROPOSAL.md", "protocol/PROTOCOL.md", "review/ISSUES.csv",
-        "ledgers/CLAIM_SUPPORT.csv", "ledgers/NUMBER_PROVENANCE.csv",
+        "PROPOSAL.md", "protocol/PROTOCOL.md", "review/ISSUES.csv", "review/RESPONSE_TO_REVIEWERS.md",
+        "manuscript/manuscript.md", "ledgers/CLAIM_SUPPORT.csv", "ledgers/NUMBER_PROVENANCE.csv",
     ],
 }
 
-LIT_STAGES = {"literature", "protocol", "manuscript", "review", "human_review", "revision"}
+# Full paper texts (40-80 KB each) only where claims are checked against sources; protocol/human_review/submission
+# work from the ledgers, so a small-context brain is not forced to read ~200k tokens it does not need.
+LIT_STAGES = {"literature", "manuscript", "review", "revision"}
+# Domain-pack files per stage (a custom pack's other files are always included, so nothing is silently dropped).
+STAGE_DOMAIN: Dict[str, List[str]] = {
+    "intake": ["DOMAIN", "JOURNALS"], "understanding": ["DOMAIN", "METHODS"],
+    "literature": ["DOMAIN", "JOURNALS", "PITFALLS"], "protocol": ["METHODS", "PITFALLS", "REPORTING", "DATASETS"],
+    "data": ["DATASETS", "PITFALLS"], "analysis": ["METHODS", "PITFALLS"], "recompute": ["METHODS"],
+    "figures": ["REPORTING"], "manuscript": ["REPORTING", "PITFALLS", "JOURNALS"], "review": ["REPORTING", "PITFALLS"],
+    "human_review": ["REPORTING"], "submission": ["JOURNALS", "REPORTING"], "revision": ["REPORTING", "PITFALLS"],
+}
+STANDARD_DOMAIN = {"DOMAIN", "JOURNALS", "METHODS", "PITFALLS", "REPORTING", "DATASETS"}
 FILE_SECTION_RE = re.compile(r"^(?:#{2,3}\s+(?:File:\s*)?|-\s*\*\*File:\*\*\s*)(.+?)\s*$", re.M)
 LINE_REF_RE = re.compile(r"(?:\bL(\d+)\b|\blines?\s+(\d+)\b|:(\d+)\b)", re.I)
 QUOTE_RE = re.compile(r'"([^"\n]{12,400})"')
@@ -175,7 +188,7 @@ def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] 
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     row = next(r for r in STAGE_ROWS if r["id"] == stage)
-    wp = state.get("writing_profile") or {}
+    wp = roslang.effective_writing_profile(root, state)  # PROPOSAL.md + saved profile, as the gates see it
     blocked = state.get("blocked") or {}
     active = roshermes.active_rules(root, stage=stage, env=env)
     rules = roshermes.applicable_lessons_prompt(root, stage=stage, env=env)
@@ -262,8 +275,10 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
     # 4. Domain pack files
     dom_dir = root / ".ros/domain"
     if dom_dir.is_dir():
+        wanted = set(STAGE_DOMAIN.get(stage, STANDARD_DOMAIN))
         for p in sorted(dom_dir.glob("*.md")):
-            add(p.relative_to(root).as_posix(), p, "domain_pack")
+            if p.stem.upper() in wanted or p.stem.upper() not in STANDARD_DOMAIN:
+                add(p.relative_to(root).as_posix(), p, "domain_pack")
 
     # 5. Snapshot brief (blockers, writing_profile, accepted Hermes lessons)
     brief_rel, brief_path, hermes_lessons = _write_stage_brief(root, stage, state, env=env)
@@ -290,7 +305,7 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
         "label": row["label"],
         "created_utc": now_utc(),
         "run_id_hint": now_utc().replace("-", "").replace(":", ""),
-        "writing_profile": state.get("writing_profile") or {},
+        "writing_profile": roslang.effective_writing_profile(root, state),
         "hermes_rules_count": len(hermes_lessons),
         "hermes_lessons": hermes_lessons,
         "files": entries,

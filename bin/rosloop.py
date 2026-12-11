@@ -192,7 +192,7 @@ def suggestion_rows(root: Path) -> Tuple[Report, List[str]]:
     if not path.is_file():
         rep.block(f"Track B needs {SUGGESTIONS} with columns {','.join(SUGGESTION_HEADER)} [C102]")
         return rep, pending
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         header = next(csv.reader(fh), [])
     missing = [c for c in SUGGESTION_HEADER if c not in header]
     if missing:
@@ -321,7 +321,7 @@ def next_round(root: Path) -> int:
 def acknowledge_minor(root: Path, ids: List[str], rnd: int) -> None:
     """Bulk acknowledgement of MINOR rows the owner did not decide one by one; BLOCKER/MAJOR rows are never touched."""
     path = root / SUGGESTIONS
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         header, rows = list(reader.fieldnames or []), list(reader)
     for r in rows:

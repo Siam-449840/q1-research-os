@@ -25,7 +25,7 @@ Acquire all datasets into read-only `data/raw/<dataset_id>/`, record cryptograph
      (For `owner-collected`, also write `data/COLLECTION_PROTOCOL.md` >= 150 words; for `primary-data` mode or PII columns, write `data/ETHICS.md` documenting approval/exemption and consent, `C28`, `C80`.)
    - **If download fails or a URL requires authentication:** stop and report the exact failure; ask the researcher to download the file and supply its local path for `rosctl add-data`.
    - Exact `ledgers/DATA_PROVENANCE.csv` header: `dataset_id,name,source_url,version_or_access_date,license,path,sha256,size_bytes,notes,origin,ethics`.
-3. Write `data/DATA_CARD.md` (>= 100 words: source, units, spatial/temporal coverage, missingness, known caveats) and `data/SCHEMA.csv` with exact header:
+3. Write `data/DATA_CARD.md` (>= 120 words: source, units, spatial/temporal coverage, missingness, known caveats) and `data/SCHEMA.csv` with exact header:
    `file,column,type,unit,min,max,date_format,coded_numeric,notes`
    Run `rosctl check schema` (`C27`).
 4. Run a logged audit/cleaning script ONLY via `rosctl run` writing audit summaries to `results/data_audit/` and cleaned outputs to `data/processed/` (NEVER edit `data/raw/`):

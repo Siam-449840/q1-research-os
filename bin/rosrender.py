@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 POPPLER = ("pdfinfo", "pdftoppm", "pdftotext")
-SOFFICE_PATHS = ("soffice", "libreoffice", "/Applications/LibreOffice.app/Contents/MacOS/soffice")
+SOFFICE_PATHS = ("soffice", "libreoffice", "/Applications/LibreOffice.app/Contents/MacOS/soffice",
+                 r"C:\Program Files\LibreOffice\program\soffice.exe",
+                 r"C:\Program Files (x86)\LibreOffice\program\soffice.exe")
 INSTALL_HINT = ("no LibreOffice to turn the DOCX into a PDF. Either install it (brew install --cask libreoffice, about "
                 "700 MB; ask the owner first) or open submission/out/manuscript.docx in Word, save it as PDF, and run "
                 "`rosctl render --pdf <file.pdf>`")
@@ -46,8 +48,11 @@ def soffice() -> Optional[str]:
 
 
 def docx_to_pdf(office: str, docx: Path, out_dir: Path) -> Path:
-    proc = subprocess.run([office, "--headless", "--convert-to", "pdf", "--outdir", str(out_dir), str(docx)],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
+    # a private profile: with the desktop LibreOffice open, a headless run on the shared profile exits 0 and writes nothing
+    with tempfile.TemporaryDirectory(prefix="ros-lo-") as profile:
+        proc = subprocess.run([office, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless", "--convert-to",
+                               "pdf", "--outdir", str(out_dir), str(docx)],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S)
     pdf = out_dir / (docx.stem + ".pdf")
     if proc.returncode != 0 or not pdf.is_file():
         raise RuntimeError(f"LibreOffice failed ({proc.returncode}): {proc.stderr.strip()[:300]}")
@@ -128,8 +133,10 @@ def analyse(pdf: Path, preview_dir: Path) -> Tuple[List[Dict[str, object]], str]
     with tempfile.TemporaryDirectory() as tmp:
         _run(["pdftoppm", "-gray", "-r", str(ANALYSIS_DPI), str(pdf), str(Path(tmp) / "p")])
         images = {int(re.search(r"-(\d+)\.pgm$", p.name).group(1)): p for p in Path(tmp).glob("p-*.pgm")}
+        # one pdftotext call for all pages (pages are separated by form feeds) instead of one process per page
+        page_texts = _run(["pdftotext", "-layout", str(pdf), "-"]).split("\x0c")
         for i in range(1, n + 1):
-            text = _run(["pdftotext", "-f", str(i), "-l", str(i), "-layout", str(pdf), "-"])
+            text = page_texts[i - 1] if i - 1 < len(page_texts) else ""
             texts.append(text)
             if i not in images:
                 pages.append({"page": i, "ink": 0.0, "issues": ["page could not be rasterised"]})

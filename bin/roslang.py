@@ -210,20 +210,19 @@ def effective_writing_profile(root: Path, state: Optional[dict] = None) -> Dict[
     return parsed
 
 
-def _manifest_writing_profile(root: Path) -> Optional[dict]:
-    """Return latest hash-chain-verified writing_profile recorded in ledgers/STAGE_MANIFEST.jsonl (or None)."""
-    try:
-        import rosstages
-        entries, problems = rosstages.read_manifest(root)
-    except Exception:
-        return None
+def _manifest_writing_profile(root: Path) -> Tuple[Optional[dict], List[str]]:
+    """Latest hash-chain-verified writing_profile in ledgers/STAGE_MANIFEST.jsonl, plus manifest problems.
+
+    A broken or tampered manifest is reported, never treated as "no profile recorded" (that would fail open)."""
+    import rosstages
+    entries, problems = rosstages.read_manifest(root)
     if problems:
-        return None
+        return None, list(problems)
     latest = None
     for e in entries:
         if e.get("event") in {"writing-profile", "approve-proposal"} and isinstance(e.get("writing_profile"), dict):
             latest = e["writing_profile"]
-    return latest
+    return latest, []
 
 
 def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_guide_audit: bool = False) -> Report:
@@ -235,8 +234,11 @@ def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_g
         rep.block(err)
     saved = state.get("writing_profile") if isinstance(state.get("writing_profile"), dict) else {}
     if state.get("proposal_approval") and saved:
-        man_wp = _manifest_writing_profile(root)
-        if man_wp is not None and man_wp != saved:
+        man_wp, man_problems = _manifest_writing_profile(root)
+        if man_problems:
+            rep.block("ledgers/STAGE_MANIFEST.jsonl is broken or tampered, so the writing profile cannot be verified: "
+                      f"{man_problems[0]} [C130, E146]")
+        elif man_wp is not None and man_wp != saved:
             rep.block(
                 "state.json writing_profile does not match ledgers/STAGE_MANIFEST.jsonl (hand-edited?): "
                 "update only via human-only `rosctl writing-profile set ...` [C130, E146]"
@@ -308,7 +310,11 @@ ANTHRO_RE = re.compile(
     r"\s+(believes?|thinks?|feels?|wants?|hopes?|tries?|attempts?\s+to\s+understand|knows?|decides?)\b",
     re.I,
 )
-CAUSAL_VERB_RE = re.compile(r"(?<!-)\b(causes|caused|leads\s+to|led\s+to|drives|drove|induces|induced)\b", re.I)
+CAUSAL_VERB_RE = re.compile(
+    r"(?<!-)\b(causes|caused|leads\s+to|lead\s+to|led\s+to|drives|drove|induces|induced|induce|"
+    r"results\s+in|resulted\s+in|driven\s+by|"
+    r"(?<!the\s)(?<!a\s)(?<!no\s)(?<!one\s)(?<!main\s)(?<!root\s)(?<!common\s)cause(?!\s+of\b)|"
+    r"(?<!hard\s)(?<!test\s)(?<!disk\s)(?<!a\s)(?<!the\s)drive(?!\s+(?:space|letter|test)\b))\b", re.I)
 CAUSAL_DISCLAIM_RE = re.compile(
     r"\b(?:not\s+cause|no\s+causal|cannot\s+establish|non-causal|does\s+not\s+imply|rival\s+explanation|"
     r"(?:root|main|leading|primary|major|common|underlying)\s+causes|"
@@ -335,7 +341,7 @@ STRONG_REPORT_RE = re.compile(
     re.I,
 )
 TENTATIVE_QUOTE_RE = re.compile(
-    r"\b(may|might|could|suggest(?:s|ed)?|preliminary|tentative|associated\s+with|possible|potentially|uncertain)\b",
+    r"\b(may(?!\s+\d)|might|could|suggest(?:s|ed)?|preliminary|tentative|associated\s+with|possible|potentially|uncertain)\b",
     re.I,
 )
 WEAK_EVIDENCE_LINE_RE = re.compile(
@@ -406,9 +412,16 @@ def _strip_inline_noise(line: str) -> str:
     return s
 
 
+_DESIGN_NEGATION_RE = re.compile(
+    r"\b(?:not|no|non|neither|nor|without|unlike|instead\s+of|rather\s+than|cannot|isn't|is\s+not|was\s+not)\b"
+    r"[^.!?\n]{0,40}$", re.I)
+
+
 def _is_causal_design(root: Path) -> bool:
+    """True only for an affirmed design: "this is not an RCT" or "unlike an RCT" must never unlock causal verbs."""
     blob = read_text(root / "PROPOSAL.md") + "\n" + read_text(root / "protocol/PROTOCOL.md")
-    return bool(CAUSAL_DESIGN_RE.search(blob))
+    return any(not _DESIGN_NEGATION_RE.search(blob[max(0, m.start() - 60):m.start()])
+               for m in CAUSAL_DESIGN_RE.finditer(blob))
 
 
 def _claim_support_by_key(root: Path) -> Dict[str, List[Dict[str, str]]]:

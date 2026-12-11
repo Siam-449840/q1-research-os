@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
+import contextvars
+import copy
 import csv
 import fnmatch
 import getpass
@@ -14,6 +17,7 @@ import shutil
 import subprocess
 import struct
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -289,7 +293,8 @@ def check_journal_declarations(root: Path) -> Report:
     """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. [C108]"""
     rep = Report("journal declarations")
     text = "\n".join(read_text(p) for p in manuscript_files(root))
-    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements()):
+    title_page = read_text(root / "submission/TITLE_PAGE.md") if roslatex.is_double_blind(root) else None
+    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements(), title_page):
         rep.block(msg)
     return rep
 
@@ -382,12 +387,19 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     return sum(1 for r in rows if r[3]), sum(1 for pg in pages if pg["issues"])
 
 
+def render_steps(root: Path) -> str:
+    """The commands that rebuild the submission PDF for this journal (LaTeX-first or Word)."""
+    if roslatex.detect_submission_format(root)[0] == "latex":
+        return "`rosctl export-latex --compile` then `rosctl render`"
+    return "`rosctl export-docx` then `rosctl render`"
+
+
 def check_render_report(root: Path) -> Report:
     """The submitted PDF was rendered from the current manuscript, every page was checked, none is flagged. [C94]"""
     rep = Report("render")
     text = read_text(root / RENDER_REPORT)
     if not text:
-        rep.block(f"{RENDER_REPORT} missing: run `rosctl export-docx` then `rosctl render` and fix every flagged page [C94]")
+        rep.block(f"{RENDER_REPORT} missing: run {render_steps(root)} and fix every flagged page [C94]")
         return rep
     head = dict(RENDER_HEAD_RE.findall(text))
     pdf = (root / head.get("PDF", "")).resolve()
@@ -396,8 +408,7 @@ def check_render_report(root: Path) -> Report:
     elif sha256_file(pdf) != head.get("PDF sha256"):
         rep.block(f"{head['PDF']} changed after it was rendered; re-run `rosctl render` [C94]")
     if head.get("Manuscript sha256") != presentation_fingerprint(root):
-        rep.block("the manuscript or a figure changed after the render; re-export (`rosctl export-docx`) and re-run "
-                  "`rosctl render` [C94]")
+        rep.block(f"the manuscript or a figure changed after the render; run {render_steps(root)} again [C94]")
     pages = RENDER_PAGE_RE.findall(text)
     count = int(head["Pages"]) if head.get("Pages", "").isdigit() else -1
     if count < 1 or [int(n) for n, _, _ in pages] != list(range(1, count + 1)):
@@ -611,7 +622,10 @@ def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
 def stage_analysis(root: Path, state: dict) -> Report:
     rep = Report("analysis")
     frozen_at = state.get("protocol_frozen_at", "")
-    runs = [r for r in read_csv(root / "ledgers/RUN_LOG.csv") if r.get("timestamp_utc", "") >= frozen_at]
+    # data acquisition (`rosctl fetch` / `rosctl add-data`) is logged here too, but it is not an analysis run: a
+    # failed download must not fail the analysis, and a successful one must not count as an analysis run
+    runs = [r for r in read_csv(root / "ledgers/RUN_LOG.csv") if r.get("timestamp_utc", "") >= frozen_at
+            and not re.match(r"\s*rosctl\s+(?:fetch|add-data)\b", r.get("command", ""))]
     if not any(r.get("exit_code") == "0" for r in runs):
         rep.block("no successful `rosctl run` after the protocol freeze")
     if not any(r.get("exit_code") == "0" and re.search(r"pytest|unittest|testthat", r.get("command", "")) for r in runs):
@@ -865,17 +879,37 @@ def check_execution(root: Path, state: dict) -> Report:
     return rep
 
 
+_TRAIN_SOURCE_RE = re.compile(
+    r"(?<![a-z])(?:train(?:ing)?)(?:[\s_-]?(?:set|data|split|fold|score|loss|fit))?(?![a-z])"
+    r"(?![\s_/-]*(?:test|val|validation|holdout|hold-out|eval))", re.I)
+_NOT_TRAIN_RE = re.compile(r"\b(?:(?:after|before)\s+|post[- ]?|pre[- ]?)training\b|\btrained\s+on\b|\bheld[- ]out\b", re.I)
+
+
+def _from_training(r: Dict[str, str]) -> bool:
+    blob = " ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])
+    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))
+
+
 def check_metric_split(root: Path) -> Report:
-    """A performance number may not be traced only to training-set results. [E47]"""
+    """A performance number may not be traced only to training-set results. [E47]
+
+    Provenance rows are matched by their manuscript_location (file:line) first, so a training value that happens to
+    equal a held-out value elsewhere neither blocks the held-out line nor hides a training-set metric."""
     rep = Report("metric split")
     prov = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
-    for line in manuscript_text(root).splitlines():
-        if not METRIC_RE.search(line):
-            continue
-        for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
-            rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
-            if rows and all(TRAIN_RE.search(" ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])) for r in rows):
-                rep.block(f"performance value {tok} comes from training data ('{line.strip()[:60]}'); report held-out results [E47]")
+    for mf in manuscript_files(root):
+        rel = mf.relative_to(root).as_posix()
+        for lineno, line in enumerate(body_without_references(read_text(mf)).splitlines(), 1):
+            if not METRIC_RE.search(line):
+                continue
+            here = f"{rel}:{lineno}"
+            for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
+                rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
+                located = [r for r in rows if r.get("manuscript_location", "").strip() == here]
+                rows = located or rows
+                if rows and all(_from_training(r) for r in rows):
+                    rep.block(f"{here}: performance value {tok} comes from training data ('{line.strip()[:60]}'); "
+                              "report held-out results [E47]")
     return rep
 
 
@@ -960,7 +994,7 @@ def _model_keys(rows: List[Dict[str, str]]) -> set:
     return keys
 
 
-_REVIEWER_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}Reviewer\s*:\*{0,2}\s*(.+)$", re.M | re.I)
+_REVIEWER_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}Reviewer\*{0,2}\s*:\*{0,2}\s*(.+)$", re.M | re.I)
 _VERDICT_LINE_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}Verdict\s*:\*{0,2}\s*(\w+)", re.M | re.I)
 _PRE_REVIEW_DATE_RE = re.compile(r"^\s*(?:[-*]\s*)?\*{0,2}Date\s*:\*{0,2}\s*(\d{4}-\d{2}-\d{2})", re.M | re.I)
 _INDEPENDENT_REVIEW_PURPOSE_RE = re.compile(
@@ -974,13 +1008,20 @@ _AUTHORING_PURPOSE_RE = re.compile(
 )
 
 
+_REVIEW_OBJECT_RE = re.compile(
+    r"\b(?:analy\w*|review\w*|critique\w*|assess\w*|check\w*|audit\w*|evaluat\w*)\s+(?:of|on)\s+(?:the\s+|a\s+)?"
+    r"(?:draft\w*|manuscript|code|scripts?|analysis|analyses|writing|text|paper)\b", re.I)
+
+
 def _authoring_ai_rows(root: Path) -> List[Dict[str, str]]:
     """AI_USAGE_LOG rows representing non-review authoring work (never trusts editable file dates)."""
     out: List[Dict[str, str]] = []
     for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv"):
         purpose = r.get("purpose", "") or ""
-        # Logging an independent reviewer per E75 must never retroactively disqualify that same independent review [C68]
-        if _INDEPENDENT_REVIEW_PURPOSE_RE.search(purpose) and not _AUTHORING_PURPOSE_RE.search(purpose):
+        # Logging an independent reviewer per E75 must never retroactively disqualify that same independent review [C68].
+        # "review and analysis of the draft" names what was reviewed, not authoring work: drop such object phrases first.
+        doing = _REVIEW_OBJECT_RE.sub(" ", purpose)
+        if _INDEPENDENT_REVIEW_PURPOSE_RE.search(purpose) and not _AUTHORING_PURPOSE_RE.search(doing):
             continue
         out.append(r)
     return out
@@ -1020,11 +1061,11 @@ def check_reviewer_diversity(root: Path) -> Report:
                             if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)])
     reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
-        m = re.search(r"^Reviewer:\s*(.+)$", read_text(p), re.M | re.I)
+        m = _REVIEWER_LINE_RE.search(read_text(p))  # same forms as check_pre_review: '**Reviewer:**', '- Reviewer:'
         if not m:
             rep.block(f"{p.relative_to(root).as_posix()} must state 'Reviewer: <model id or human name>' [E89]")
         else:
-            reviewers.append(_norm_model(m.group(1)))
+            reviewers.append(_norm_model(m.group(1).strip().strip("*").strip()))
     if reviewers and all(r in drafting for r in reviewers):
         rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
     return rep
@@ -1091,6 +1132,8 @@ def stage_submission(root: Path, state: dict) -> Report:
         text = read_text(root / rel)
         if text:
             rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(text))))
+    for ph in placeholders(read_text(root / "submission/TITLE_PAGE.md")):  # scaffolded: unfilled is not uploadable
+        rep.block(f"submission/TITLE_PAGE.md: placeholder {ph!r} [C118]")
     return rep
 
 
@@ -1100,6 +1143,7 @@ SUBMISSION_TEXTS = ("submission/COVER_LETTER.md", "submission/TITLE_PAGE.md", "s
 
 def stage_revision(root: Path, state: dict) -> Report:
     rep = Report("revision")
+    require_file(root, "review/DECISION_LETTER.md", rep, 20)  # the journal's letter, pasted verbatim: what is answered
     text = require_file(root, "review/RESPONSE_TO_REVIEWERS.md", rep, 50)
     comments = len(re.findall(r"^\*\*Comment", text, re.M))
     responses = len(re.findall(r"^\*\*Response", text, re.M))
@@ -1108,6 +1152,7 @@ def stage_revision(root: Path, state: dict) -> Report:
     for p in clarification_problems(text):
         rep.block(f"{p} [C96]")
     rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
+    rep.extend(check_hermes_rules(root, stage="revision"))  # accepted lessons apply to the revised manuscript too [C125]
     return rep
 
 
@@ -1162,6 +1207,29 @@ def stages_reading(rel: str, excluded: Optional[set] = None) -> List[str]:
     return [st for st in STAGES if any(fnmatch.fnmatchcase(rel, p) for p in STAGE_INPUTS[st])]
 
 
+def current_stage(state: dict) -> str:
+    for st in STAGES:
+        if st not in state.get("passed", {}):
+            return st
+    return "DONE"
+
+
+def owned_by_later_stage(state: dict, stage: str, rel: str) -> bool:
+    """True when `rel` is also an input of a stage after `stage` that the project has already reached: that later
+    stage now owns the file (human_review owns manuscript/*.md after review is approved; revision owns it after
+    submission), so an edit there is judged by the later stage's own gate, approval and freeze, and does not make
+    `stage`'s earlier pass or approval stale. Files no later reached stage reads (data/, analysis/, results/,
+    figures, review/...) still invalidate `stage` at once."""
+    cur = current_stage(state)
+    reached = len(STAGES) if cur == "DONE" else STAGES.index(cur)
+    after = STAGES.index(stage) + 1
+    return any(STAGES.index(st) <= reached for st in stages_reading(rel) if STAGES.index(st) >= after)
+
+
+def unowned_changes(state: dict, stage: str, changed: List[str]) -> List[str]:
+    return [rel for rel in changed if not owned_by_later_stage(state, stage, rel)]
+
+
 def _walk_files(root: Path, base: str) -> List[str]:
     """Every file under root/base as a posix path relative to root (fast: os.walk on strings, no Path objects)."""
     top = os.path.join(str(root), base) if base else str(root)
@@ -1202,6 +1270,8 @@ def approval_window(stage: str) -> List[str]:
 COMPACT_DIR_THRESHOLD = 200
 COMPACT_DIR_PREFIXES = ("results/",)
 _MANIFEST_CACHE: Dict[str, Tuple[str, List[dict], List[str]]] = {}
+_MANIFEST_CACHE_LOCK = threading.Lock()
+_MANIFEST_CACHE_MAX = 32  # projects open in one Studio session; bounded so it never grows without limit
 
 
 def _merkle_digest(items: List[Tuple[str, str]]) -> str:
@@ -1326,9 +1396,7 @@ def save_hash_cache(root: Path, stored: Dict[str, object]) -> None:
     target = hash_cache_file(root)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"schema": 1, "entries": stored["entries"]}), encoding="utf-8")
-        os.replace(tmp, target)  # atomic: Studio may read while a command writes
+        atomic_write_text(target, json.dumps({"schema": 1, "entries": stored["entries"]}))  # Studio may read meanwhile
         stored["dirty"] = False
     except OSError:
         pass  # a cache that cannot be written only costs time; the hashes above are still computed  # ros: allow-except cache write is optional by design
@@ -1358,9 +1426,10 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
     if hash_cache_usable() and path.is_file():
         try:
             stat_sig = _stat_key(path.stat())
-            hit = _MANIFEST_CACHE.get(cache_key)
+            with _MANIFEST_CACHE_LOCK:
+                hit = _MANIFEST_CACHE.get(cache_key)
             if hit is not None and hit[0] == stat_sig:
-                return [dict(e) for e in hit[1]], list(hit[2])
+                return copy.deepcopy(hit[1]), list(hit[2])  # callers may mutate nested "inputs" dicts
         except OSError:
             stat_sig = ""
     entries, problems, prev = [], [], ""
@@ -1377,7 +1446,10 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
         entries.append(entry)
         prev = entry["hash"]
     if stat_sig:
-        _MANIFEST_CACHE[cache_key] = (stat_sig, entries, list(problems))
+        with _MANIFEST_CACHE_LOCK:
+            if cache_key not in _MANIFEST_CACHE and len(_MANIFEST_CACHE) >= _MANIFEST_CACHE_MAX:
+                _MANIFEST_CACHE.pop(next(iter(_MANIFEST_CACHE)))  # oldest first
+            _MANIFEST_CACHE[cache_key] = (stat_sig, copy.deepcopy(entries), list(problems))
     return entries, problems
 
 
@@ -1391,6 +1463,13 @@ def _playbook_hash(root: Path, stage: str) -> str:
 
 def append_manifest(root: Path, event: str, stage: str, **fields) -> str:
     """Append one hash-chained entry (rules and playbook in force, run log, inputs) and return its hash. [C82]"""
+    with file_lock(root / MANIFEST):  # read-last-entry + append is one step: no forked chain from two writers
+        return _append_manifest_locked(root, event, stage, **fields)
+
+
+def _append_manifest_locked(root: Path, event: str, stage: str, **fields) -> str:
+    with _MANIFEST_CACHE_LOCK:  # re-read under the file lock, never a stale cached chain
+        _MANIFEST_CACHE.pop(str((root / MANIFEST).resolve()), None)
     entries, problems = read_manifest(root)
     if problems:
         raise SystemExit(f"error: {problems[0]}. Nothing was recorded; restore the file from git before continuing.")
@@ -1404,7 +1483,8 @@ def append_manifest(root: Path, event: str, stage: str, **fields) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, sort_keys=True) + "\n")
-    _MANIFEST_CACHE.pop(str(path.resolve()), None)
+    with _MANIFEST_CACHE_LOCK:
+        _MANIFEST_CACHE.pop(str(path.resolve()), None)
     return entry["hash"]
 
 
@@ -1426,7 +1506,8 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
             rep.block(f"{st} approval is not recorded in {MANIFEST} (edited by hand, or recorded before v2.0): the owner "
                       f"re-runs `rosctl approve {st}`")
             continue
-        changed = changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))
+        changed = unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+                                                            fingerprint(root, approval_window(st), cache)))
         if changed:
             shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
             rep.block(f"{st} approval is stale: {len(changed)} input(s) changed since the owner approved ({shown}). Run "
@@ -1434,8 +1515,59 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
     return rep
 
 
+# Read-only checks that several stage gates call with the same arguments. Inside one cumulative gate run the
+# project files do not change, so each runs once and every caller gets its own copy of the identical Report
+# (callers extend the Report they receive). Messages, order and stage attribution stay exactly the same.
+_MEMO_CHECKS = ["check_quick_leak", "check_output_hygiene", "check_figure_consistency", "check_ai_wording",
+                "check_academic_language", "check_stats_rigor", "check_stats_math", "check_presentation",
+                "check_numbers", "check_ledger_integrity", "check_human_review_lock", "check_claude_settings",
+                "check_citations", "check_captions", "check_analysis_hygiene", "check_cleaning_truth", "check_screening",
+                "check_eval_integrity", "check_blind_review", "check_recompute", "check_reviewer_diversity"]
+# Per thread / per context, never module-global: Studio serves requests from a ThreadingHTTPServer, and two
+# concurrent gate runs (or two projects) must not see each other's cached Reports.
+_MEMO: "contextvars.ContextVar[Optional[Dict[tuple, Report]]]" = contextvars.ContextVar("ros_gate_memo", default=None)
+
+
+def _memoized(fn: Callable) -> Callable:
+    def wrapper(*args, **kwargs):
+        memo = _MEMO.get()
+        if memo is None:
+            return fn(*args, **kwargs)
+        key = (fn.__name__,) + tuple(id(a) if isinstance(a, dict) else str(a) for a in args) + tuple(
+            sorted((k, id(v) if isinstance(v, dict) else str(v)) for k, v in kwargs.items()))
+        if key not in memo:
+            memo[key] = fn(*args, **kwargs)
+        return copy.deepcopy(memo[key])
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
+for _name in _MEMO_CHECKS:
+    globals()[_name] = _memoized(globals()[_name])
+
+
+@contextlib.contextmanager
+def gate_memo():
+    """One memo for a whole run: the gate, the final audit and the report then share every memoized check. A nested
+    use joins the outer memo."""
+    if _MEMO.get() is not None:
+        yield
+        return
+    token = _MEMO.set({})
+    try:
+        yield
+    finally:
+        _MEMO.reset(token)
+
+
 def run_stage_checks(root: Path, state: dict, upto: str) -> Report:
     """Cumulative: a stage's gate re-checks every earlier stage so later edits cannot break earlier guarantees."""
+    with gate_memo():
+        return _run_stage_checks(root, state, upto)
+
+
+def _run_stage_checks(root: Path, state: dict, upto: str) -> Report:
     total = Report(f"gate {upto}")
     entries, problems = read_manifest(root)
     for p in problems:

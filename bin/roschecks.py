@@ -95,7 +95,7 @@ def resolve_locator(path: Path, locator: str) -> Optional[str]:
 
 def _csv_cell(path: Path, loc: str) -> Optional[str]:
     delim = "\t" if path.suffix.lower() == ".tsv" else ","
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=delim))
     key, _, col = loc.rpartition(":")
     if key:
@@ -120,7 +120,10 @@ def value_matches_cell(value: str, cell: str) -> bool:
     whole = to_float(cell.strip())
     for tok in ([cell.strip()] if whole is not None else NUMBER_RE.findall(cell)):
         x = to_float(tok)
-        if x is not None and (abs(x - target) <= tol or (value.endswith("%") and abs(x * 100 - target) <= tol)):
+        # "0.45%" must not match a bare proportion 0.45 (a 100x error): a percent matches x*100, a cell that is
+        # itself a percent, or a bare number that cannot be a proportion (|x| > 1, e.g. a "pct" column of 45.2)
+        direct = not value.endswith("%") or tok.strip().endswith("%") or abs(x if x is not None else 0) > 1
+        if x is not None and ((direct and abs(x - target) <= tol) or (value.endswith("%") and abs(x * 100 - target) <= tol)):
             return True
     return False
 
@@ -351,7 +354,9 @@ def check_stats(root: Path) -> Report:
     for mf in manuscript_files(root):
         for res in rosstats.check_text(strip_code(body_without_references(read_text(mf)))):
             n += 1
-            if not res.consistent:
+            if res.problem:
+                rep.block(f"{mf.relative_to(root).as_posix()}:{res.line} '{res.text}' is impossible: {res.problem} [C38]")
+            elif not res.consistent:
                 kind = "DECISION ERROR (significance flips)" if res.decision_error else "inconsistent"
                 rep.block(f"{mf.relative_to(root).as_posix()}:{res.line} '{res.text}' is {kind}: recomputed p in "
                           f"[{res.computed_low:.4g}, {res.computed_high:.4g}]")
@@ -388,24 +393,35 @@ def check_splits(root: Path) -> Report:
     return rep
 
 
+_SPLIT_ROLE = {"train": "train", "training": "train", "val": "val", "valid": "val", "validation": "val",
+               "dev": "val", "test": "test", "testing": "test", "holdout": "test", "hold-out": "test"}
+
+
 def _audit_split_file(root: Path, f: Path, rep: Report) -> None:
     rel = f.relative_to(root).as_posix()
     seen: Dict[Tuple[str, str], set] = {}
-    with f.open(newline="", encoding="utf-8") as fh:
+    with f.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
-        if not {"fold", "split", "group"} <= set(reader.fieldnames or []):
+        if not {"fold", "split", "group"} <= {c.strip() for c in reader.fieldnames or []}:
             rep.block(f"{rel} needs columns fold,split,group")
             return
         for row in reader:
-            seen.setdefault((row["fold"], row["split"].strip().lower()), set()).add(row["group"])
-    folds = {fold for fold, _ in seen}
-    for fold in sorted(folds):
-        leaked = seen.get((fold, "train"), set()) & seen.get((fold, "test"), set())
-        if leaked:
-            rep.block(f"LEAKAGE in {rel} fold {fold}: groups in both train and test: "
-                      f"{', '.join(sorted(leaked)[:5])}")
-        if not seen.get((fold, "test")):
-            rep.block(f"{rel} fold {fold} has no test rows")
+            row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
+            role = _SPLIT_ROLE.get(row["split"].lower(), row["split"].lower())
+            seen.setdefault((row["fold"], role), set()).add(row["group"])
+    if not seen:
+        rep.block(f"{rel} has a header but no rows: write the real fold/split/group assignment [E25]")
+        return
+    for fold in sorted({fold for fold, _ in seen}):
+        roles = {r: g for (fo, r), g in seen.items() if fo == fold}
+        for a, b in (("train", "test"), ("train", "val"), ("val", "test")):  # every pair, not only train/test
+            leaked = roles.get(a, set()) & roles.get(b, set())
+            if leaked:
+                rep.block(f"LEAKAGE in {rel} fold {fold}: groups in both {a} and {b}: "
+                          f"{', '.join(sorted(leaked)[:5])}")
+        for need in ("train", "test"):
+            if not roles.get(need):
+                rep.block(f"{rel} fold {fold} has no {need} rows")
 
 
 AI_HEADING_RE = re.compile(
@@ -533,8 +549,8 @@ def check_cleaning_log(root: Path) -> Report:
                   "and outlier rule with rows_in/rows_out [E34]")
     for i, r in enumerate(rows, 2):
         a, b = to_float(r.get("rows_in", "")), to_float(r.get("rows_out", ""))
-        if a is None or b is None or b > a:
-            rep.block(f"DATA_CLEANING_LOG row {i}: rows_in/rows_out must be numbers with rows_out <= rows_in [E34]")
+        if a is None or b is None or b > a or b < 0:
+            rep.block(f"DATA_CLEANING_LOG row {i}: rows_in/rows_out must be non-negative numbers with rows_out <= rows_in [E34]")
         script_rel = r.get("script", "").strip()
         script_path = (root / script_rel).resolve() if script_rel else None
         if not r.get("rule") or not script_path or root.resolve() not in script_path.parents or not script_path.is_file():
@@ -685,6 +701,14 @@ def check_outputs(root: Path) -> Report:
     matches the retained SHA-256; a changed or missing retained file, or one cited as evidence, blocks."""
     rep = Report("outputs")
     manifest = output_manifest(root)
+    for n, line in enumerate(read_text(root / OUTPUT_MANIFEST).splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            json.loads(line)
+        except ValueError:
+            rep.block(f"{OUTPUT_MANIFEST} line {n} is not valid JSON (edited by hand?): output provenance cannot be "
+                      "verified; restore it from git [E31]")
     scripts = {r.get("results_file"): r.get("script") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")}
     scripts.update({r.get("figure_file"): r.get("script") for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")})
     current_inputs = analysis_inputs(root)
@@ -769,6 +793,9 @@ def check_test_lock(root: Path, state: dict) -> Report:
     return rep
 
 
+MAX_REL_TOLERANCE = 0.05  # a re-computation that only agrees within 5% is not an independent confirmation
+
+
 def check_recompute(root: Path) -> Report:
     rep = Report("recompute")
     rows = read_csv(root / "ledgers/RECOMPUTATION_AUDIT.csv")
@@ -785,6 +812,11 @@ def check_recompute(root: Path) -> Report:
         raw_rtol = to_float(r.get("rel_tolerance", ""))
         atol = 1e-6 if raw_atol is None else raw_atol
         rtol = 1e-3 if raw_rtol is None else raw_rtol
+        scale = max(abs(a), abs(b))
+        if atol < 0 or rtol < 0 or rtol >= MAX_REL_TOLERANCE or (atol > 1e-6 and atol >= MAX_REL_TOLERANCE * scale):
+            rep.block(f"row {i} ({r.get('stat_id')}): tolerance abs={atol} rel={rtol} is negative or inflated "
+                      f"(must stay below {MAX_REL_TOLERANCE:.0%} of the value); a wide tolerance hides a mismatch [E31]")
+            continue
         if abs(a - b) > max(atol, rtol * max(abs(a), abs(b))):
             rep.block(f"row {i} ({r.get('stat_id')}): {a} vs {b} exceeds tolerance - STOP and investigate")
     covered = {r.get("hypothesis_id", "").upper() for r in rows}

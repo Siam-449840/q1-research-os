@@ -737,7 +737,9 @@ def check_graph_sync(root: Path, rep: Optional[rosbase.Report] = None) -> rosbas
         rep.block(f"[C140, E160] {OBSIDIAN_DIR_REL} is a symlink (refused)")
     elif vdir.is_dir():
         vault = vdir.resolve()
-        all_items = [p for p in sorted(vault.rglob("*")) if p.name not in rosbase.OS_METADATA_FILES]
+        # Obsidian writes its own settings to .obsidian/ when the vault is opened; that is app state, not notes.
+        all_items = [p for p in sorted(vault.rglob("*")) if p.name not in rosbase.OS_METADATA_FILES
+                     and not (p.relative_to(vault).parts[0] == ".obsidian" and p.suffix.lower() != ".md")]
         mpath = vault / OBSIDIAN_MANIFEST_NAME
         if all_items and (mpath.is_symlink() or not mpath.is_file()):
             rep.block(

@@ -120,8 +120,10 @@ def scrub_lesson_text(text: str, keep_regex: bool = False) -> str:
 def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
     """Inspect parsed regex AST for nested repeats or quantified alternations (ReDoS risk)."""
     wildcard_repeats = 0
+    prev_body = None  # body of the directly preceding unbounded single-item repeat
     for op, av in nodes:
         op_name = str(op)
+        body = None
         if op_name in {"MAX_REPEAT", "MIN_REPEAT"}:
             min_r, max_r, sub = av
             is_unbounded = (max_r == _re_parser.MAXREPEAT) or (max_r > 1 and max_r - min_r > 0)
@@ -132,7 +134,13 @@ def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
                 wildcard_repeats += 1
                 if wildcard_repeats >= 2:
                     return True
-            if _ast_has_redos(sub, inside_repeat=inside_repeat or is_unbounded):
+            if is_unbounded and len(sub) == 1:
+                body = repr(sub[0])
+                if body == prev_body:  # `\w+\w+`: adjacent identical repeats split the same run many ways
+                    return True
+            # a long fixed repeat `{25}` around an alternation backtracks as badly as `*` does
+            repeated = is_unbounded or max_r >= 10
+            if _ast_has_redos(sub, inside_repeat=inside_repeat or repeated):
                 return True
         elif op_name == "SUBPATTERN":
             if _ast_has_redos(av[3], inside_repeat=inside_repeat):
@@ -148,6 +156,7 @@ def _ast_has_redos(nodes, inside_repeat: bool = False) -> bool:
                 return True
         elif op_name in {"GROUPREF", "GROUPREF_EXISTS"}:
             return True
+        prev_body = body
     return False
 
 
@@ -332,6 +341,7 @@ def load_proposals(env: Optional[Mapping[str, str]] = None) -> Dict[str, Dict[st
 
 
 def _save_proposals(proposals: Dict[str, Dict[str, object]], env: Optional[Mapping[str, str]] = None) -> None:
+    _read_store(lessons_dir(env) / "proposals.json", {}, strict=True)  # a corrupt store is never overwritten
     _atomic_write_json(lessons_dir(env) / "proposals.json", {"schema": LESSON_SCHEMA, "proposals": proposals}, private=True)
 
 
@@ -347,6 +357,7 @@ def load_rules_store(env: Optional[Mapping[str, str]] = None, strict: bool = Fal
 
 
 def _save_rules_store(store: Dict[str, object], env: Optional[Mapping[str, str]] = None) -> None:
+    load_rules_store(env, strict=True)  # refuse to replace a corrupt rules.json with an empty one (data loss)
     _atomic_write_json(lessons_dir(env) / "rules.json", store, private=True)
 
 
@@ -742,8 +753,9 @@ def _conflicts_with_project_guide(rule: Mapping[str, object], root: Optional[Pat
     wp = roslang.effective_writing_profile(root, st)
     if not wp:
         return ""
-    variant = str(wp.get("english_variant") or "").strip().upper()
-    authors = str(wp.get("author_count") or "").strip().lower()
+    # Shared normalisers: "US English" -> US, "multiple (2)" -> multiple (raw string compares let rules leak). [E157]
+    variant = roslang.norm_english_variant(wp)
+    authors = roslang.author_mode(wp)
     lang = str(wp.get("manuscript_language") or "English").strip().lower()
     guidance = str(rule.get("guidance") or "")
     pattern = str(rule.get("anti_pattern") or "")
@@ -763,14 +775,14 @@ def _conflicts_with_project_guide(rule: Mapping[str, object], root: Optional[Pat
         return "conflicts with project writing_profile english_variant=UK"
     if variant == "US" and enforces_uk:
         return "conflicts with project writing_profile english_variant=US"
-    if lang not in {"", "english", "en"} and (enforces_us or enforces_uk):
+    if not roslang.is_english_manuscript(wp) and (enforces_us or enforces_uk):
         return f"English spelling rule skipped for manuscript_language={lang}"
 
     # 2) Author-count voice conflict
     if authors == "single" and _RULE_PLURAL_VOICE_RE.search(guidance):
         return "conflicts with project writing_profile author_count=single"
-    if authors == "multi" and _RULE_SINGULAR_VOICE_RE.search(guidance):
-        return "conflicts with project writing_profile author_count=multi"
+    if authors == "multiple" and _RULE_SINGULAR_VOICE_RE.search(guidance):
+        return "conflicts with project writing_profile author_count=multiple"
     return ""
 
 
@@ -790,6 +802,8 @@ def active_rules(
     jour = journal or proj_journal
     proj = project or proj_id
     pin = read_project_pin(root, strict=strict)
+    if pin is None and root and (root / PIN_REL).exists():
+        return []  # pinned but untrusted: no lessons rather than the unpinned global set (the gate reports it)
     if pin is not None:
         pool = [r for r in pin.get("rules", []) if isinstance(r, dict)]
     else:

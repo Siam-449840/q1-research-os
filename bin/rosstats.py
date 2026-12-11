@@ -18,10 +18,23 @@ _MAX_ITER = 300
 
 RESULT_RE = re.compile(
     r"(?P<test>\bt|\bF|χ2|χ²|\bchi2|\bchi-square|\br|\bz)\s*"
-    r"(?:\(\s*(?P<df1>\d+(?:\.\d+)?)\s*(?:,\s*(?P<df2>\d+(?:\.\d+)?))?\s*\))?\s*"
-    r"=\s*(?P<stat>[-−]?\d*\.?\d+)\s*,\s*p\s*(?P<cmp>[<>=≤≥])\s*(?P<p>0?\.\d+|1(?:\.0+)?)",
+    r"(?:\(\s*(?P<df1>[-−]?\d+(?:\.\d+)?)\s*(?:,\s*(?P<df2>[-−]?\d+(?:\.\d+)?))?"
+    r"\s*(?:,\s*N\s*=\s*[\d,]+)?\s*\))?\s*"  # APA 7: χ²(1, N = 90)
+    r"=\s*(?P<stat>[-−]?\d*\.?\d+)\s*,\s*p\s*(?P<cmp>[<>=≤≥])\s*"
+    r"(?P<p>(?:\d*\.\d+|\d+)(?:\s*(?:[eE]|[×x]\s*10\s*\^?)\s*[-−]?\d+)?)(?!\d|\.\d)",  # p = 1.2e-5, 3.4 × 10^-5
     re.I,
 )
+_SCI_P_RE = re.compile(r"(?P<m>\d*\.?\d+)\s*(?:[eE]|[×x]\s*10\s*\^?)\s*(?P<e>[-−]?\d+)")
+
+
+def parse_p(tok: str) -> Tuple[float, int]:
+    """Reported p as (value, decimals used for rounding tolerance); '1.2e-5' and '3.4 × 10^-5' are scientific."""
+    m = _SCI_P_RE.fullmatch(tok.strip())
+    if m:
+        exp = int(m.group("e").replace("−", "-"))
+        mant_dec = len(m.group("m").split(".")[1]) if "." in m.group("m") else 0
+        return float(m.group("m")) * 10.0 ** exp, max(mant_dec - exp, 0)
+    return float(tok), (len(tok.split(".")[1]) if "." in tok else 0)
 
 
 class StatResult(NamedTuple):
@@ -32,6 +45,7 @@ class StatResult(NamedTuple):
     computed_high: float
     consistent: bool
     decision_error: bool
+    problem: str = ""  # an impossible value (negative F or chi2, |r| >= 1, df <= 0, p = 0, p > 1)
 
 
 def _betacf(a: float, b: float, x: float) -> float:
@@ -129,8 +143,8 @@ def _p_range(test: str, stat_tok: str, df1: Optional[float], df2: Optional[float
 
 
 def _consistent(cmp: str, p_tok: str, lo: float, hi: float) -> bool:
-    reported = float(p_tok)
-    tol = 0.5 * 10 ** -len(p_tok.split(".")[1]) if "." in p_tok else 0.5
+    reported, dec = parse_p(p_tok)
+    tol = 0.5 * 10 ** -dec
     if cmp in "<≤":
         return lo < reported + 1e-12
     if cmp in ">≥":
@@ -138,19 +152,40 @@ def _consistent(cmp: str, p_tok: str, lo: float, hi: float) -> bool:
     return lo - tol <= reported <= hi + tol
 
 
+def _impossible(test: str, stat: float, df1: Optional[float], df2: Optional[float], cmp: str, p_tok: str) -> str:
+    t = test.lower()
+    if t in {"f", "chi2", "chi-square"} and stat < 0:
+        return f"{test} cannot be negative ({stat})"
+    if t == "r" and abs(stat) >= 1.0:
+        return f"|r| must be below 1 ({stat})"
+    if any(d is not None and d <= 0 for d in (df1, df2)):
+        return "degrees of freedom must be positive"
+    p, _ = parse_p(p_tok)
+    if p > 1.0:
+        return f"p cannot exceed 1 ({p_tok})"
+    if cmp in "=" and p == 0.0:
+        return f"p = {p_tok} is impossible (report p < .001)"
+    return ""
+
+
 def check_text(text: str, alpha: float = 0.05) -> List[StatResult]:
     out: List[StatResult] = []
     for ln, line in enumerate(text.splitlines(), 1):
         for m in RESULT_RE.finditer(line):
             test = m.group("test").replace("χ²", "chi2").replace("χ2", "chi2")
-            df1 = float(m.group("df1")) if m.group("df1") else None
-            df2 = float(m.group("df2")) if m.group("df2") else None
+            df1 = float(m.group("df1").replace("−", "-")) if m.group("df1") else None
+            df2 = float(m.group("df2").replace("−", "-")) if m.group("df2") else None
+            problem = _impossible(test, float(m.group("stat").replace("−", "-")), df1, df2, m.group("cmp"), m.group("p"))
+            if problem:
+                out.append(StatResult(ln, m.group(0), f"p {m.group('cmp')} {m.group('p')}", math.nan, math.nan,
+                                      False, False, problem))
+                continue
             rng = _p_range(test, m.group("stat"), df1, df2)
             if rng is None:
                 continue
             lo, hi = rng
             ok = _consistent(m.group("cmp"), m.group("p"), lo, hi)
-            reported_sig = float(m.group("p")) <= alpha if m.group("cmp") in "=<≤" else False
+            reported_sig = parse_p(m.group("p"))[0] <= alpha if m.group("cmp") in "=<≤" else False
             computed_sig = hi <= alpha
             out.append(StatResult(ln, m.group(0), f"p {m.group('cmp')} {m.group('p')}", lo, hi, ok,
                                   (not ok) and reported_sig != computed_sig))
@@ -165,18 +200,24 @@ class MathFinding(NamedTuple):
     message: str
 
 
-_NUM_S = r"[-−]?\d+(?:\.\d+)?"
+_NUM_S = r"(?<![\d.])[-−]?(?:\d+(?:\.\d+)?|\.\d+)"  # APA leading dot (.82) is one number, not "82"
 _CI_EST_RE = re.compile(
     rf"(?P<est>{_NUM_S})(?P<pct>%?)\s*(?:,\s*|\(\s*|;\s*)(?:9[059]%\s*)?CI\s*(?:=|:)?\s*"
     rf"(?:\[\s*(?P<lo1>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi1>{_NUM_S})%?\s*\]"
-    rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\))",
+    rf"|\(\s*(?P<lo2>{_NUM_S})%?\s*(?:,|to|–|-)\s*(?P<hi2>{_NUM_S})%?\s*\)"
+    rf"|(?P<lo3>{_NUM_S})%?\s*(?:to|–|-|,)\s*(?P<hi3>{_NUM_S})%?(?=\s*[)\];]))",  # Lancet/NEJM: (95% CI 1.10–2.40)
     re.I,
 )
-_CI_NON_EST_PREFIX_RE = re.compile(r"(?:\bp\s*[=<>≤≥]|\b[Nn]\s*=|\b(?:Table|Fig(?:ure)?\.?|Section|Model|Study|Year|In)\s*)\s*$", re.I)
+_CI_NON_EST_PREFIX_RE = re.compile(
+    r"(?:\bp\s*[=<>≤≥]|\b[Nn]\s*=|\b(?:SE|SD|SEM|s\.e\.|z)\s*[=:]|\b[tF]\s*\([^)]*\)\s*=|"  # an SE or test value is not the estimate
+    r"\b(?:Table|Fig(?:ure)?\.?|Section|Model|Study|Year|In)\s*)\s*$", re.I)
 _YEAR_4_RE = re.compile(r"^(?:19|20)\d{2}$")
 _GRIM_CTX_RE = re.compile(r"\b(?:likert|integer|count|score|points?|scale|rating|items?)\b", re.I)
-_GRIM_ITEMS_RE = re.compile(r"\b(?P<items>\d+)[- ]item\b", re.I)
+_GRIM_ITEMS_RE = re.compile(r"\b(?P<items>\d+)[- ]items?\b", re.I)
 _GRIM_MULTI_NO_COUNT_RE = re.compile(r"\b(?:multi[- ]item|composite|subscale|averaged\s+across\s+items)\b", re.I)
+# continuous quantities that merely contain the words "score" or "scale": GRIM does not apply
+_GRIM_CONTINUOUS_RE = re.compile(
+    r"\b(?:propensity|z|t|f1|standardi[sz]ed|factor|risk|credit|bmi)[- ]?scores?\b|\blog[- ]?scale\b|\bon\s+a\s+log\b", re.I)
 _GRIM_MEAN_RE = re.compile(r"\b(?:M|mean)\s*=\s*(?P<mean>\d+\.\d+)\b")
 _N_RE = re.compile(r"\b[Nn]\s*=\s*(?P<n>\d+)\b")
 _PER_GROUP_RE = re.compile(r"\b(?:per\s+(?:group|arm|condition|cell|stratum)|each\s+(?:group|arm|condition|cell))\b", re.I)
@@ -225,8 +266,8 @@ def check_math_consistency(text: str) -> List[MathFinding]:
             prefix = line[max(0, m.start() - 24):m.start()]
             if _CI_NON_EST_PREFIX_RE.search(prefix) or (_YEAR_4_RE.match(est_s) and not m.group("pct")):
                 continue
-            lo_s = (m.group("lo1") or m.group("lo2") or "").replace("−", "-")
-            hi_s = (m.group("hi1") or m.group("hi2") or "").replace("−", "-")
+            lo_s = (m.group("lo1") or m.group("lo2") or m.group("lo3") or "").replace("−", "-")
+            hi_s = (m.group("hi1") or m.group("hi2") or m.group("hi3") or "").replace("−", "-")
             try:
                 est, lo, hi = float(est_s), float(lo_s), float(hi_s)
             except ValueError:
@@ -247,7 +288,7 @@ def check_math_consistency(text: str) -> List[MathFinding]:
         n_matches = [int(nm.group("n")) for nm in _N_RE.finditer(line)]
         if len(n_matches) == 1:
             n_val = n_matches[0]
-            if _GRIM_CTX_RE.search(line):
+            if _GRIM_CTX_RE.search(line) and not _GRIM_CONTINUOUS_RE.search(line):
                 im = _GRIM_ITEMS_RE.search(line)
                 items_n = int(im.group("items")) if im else 1
                 if im or not _GRIM_MULTI_NO_COUNT_RE.search(line):

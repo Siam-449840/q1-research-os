@@ -12,9 +12,9 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def main() -> None:
-    with (ROOT / "core/CONTROLS.csv").open(encoding="utf-8") as fh:
+    with (ROOT / "core/CONTROLS.csv").open(encoding="utf-8-sig") as fh:
         controls = {r["control_id"]: r for r in csv.DictReader(fh)}
-    with (ROOT / "core/ERROR_CONTROLS.csv").open(encoding="utf-8") as fh:
+    with (ROOT / "core/ERROR_CONTROLS.csv").open(encoding="utf-8-sig") as fh:
         errors = list(csv.DictReader(fh))
     enf = Counter(e["enforcement"] for e in errors)
     risk = Counter(e["residual_risk"] for e in errors)

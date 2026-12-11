@@ -1100,6 +1100,8 @@ class Studio:
     def __init__(self, ros: ModuleType, root: Optional[Path], jobs: Optional[JobManager] = None,
                  launcher: Callable[[List[str]], None] = launch, which: Callable = shutil.which):
         self.ros = ros
+        self._root_lock = threading.Lock()
+        self._root: Optional[Path] = None
         self.root = root
         self.jobs = jobs or JobManager()
         self.launcher = launcher
@@ -1109,11 +1111,24 @@ class Studio:
         if root:
             remember_project(root)
 
+    # One Studio serves concurrent requests (ThreadingHTTPServer): switching projects is locked, and every handler
+    # reads self.root once into a local so it never mixes two projects within one request.
+    @property
+    def root(self) -> Optional[Path]:
+        return self._root
+
+    @root.setter
+    def root(self, value: Optional[Path]) -> None:
+        with self._root_lock:
+            self._root = value
+            self._stale = None
+
     # ---- helpers
     def need_root(self) -> Path:
-        if not self.root:
+        root = self.root
+        if not root:
             raise ValueError("open or create a project first (Projects page)")
-        return self.root
+        return root
 
     def inside(self, rel: str) -> Path:
         root = self.need_root().resolve()
@@ -1142,9 +1157,9 @@ class Studio:
 
     # ---- views
     def overview(self, q, b):
-        if not self.root:
-            return 200, {"project": None, "platform": platform_name()}
         ros, root = self.ros, self.root
+        if not root:
+            return 200, {"project": None, "platform": platform_name()}
         try:
             raw_st = json.loads((root / ros.STATE_FILE).read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -1362,13 +1377,23 @@ class Studio:
         stage = str(b.get("stage") or self.ros.current_stage(state))
         if stage not in self.ros.STAGES:
             raise ValueError("unknown stage")
-        mpath, manifest = self.ros.roscontext.write_manifest(root, stage, state)
+        # Preview only: browsing stages must not arm the C128 reading gate. It is armed in _dispatch_context(), when
+        # the task is really handed to an AI (Open / Run in background).
+        rc = self.ros.roscontext
+        manifest = rc.build_reading_manifest(root, stage, state)
         extra = str(b.get("extra", ""))[:MAX_FIELD]
         return 200, {
             "prompt": self._prompt(stage, state, extra),
-            "context_manifest": mpath.relative_to(root).as_posix(),
+            "context_manifest": rc.manifest_path(root, stage).relative_to(root).as_posix(),
             "manifest_files": [item["path"] for item in manifest.get("files", [])],
         }
+
+    def _dispatch_context(self, root: Path, stage: str, prompt: str) -> None:
+        """An AI task is being dispatched: write the stage's reading manifest, which arms C128 for that stage. Not for
+        human_review, where only the researcher edits the manuscript and an AI gets no task to run."""
+        if not prompt.strip() or stage not in self.ros.STAGES or stage == "human_review":
+            return
+        self.ros.roscontext.write_manifest(root, stage, self.ros.load_state(root))
 
     def _agent(self, aid: str) -> dict:
         for a in detect_agents(self.root, self.which):
@@ -1381,6 +1406,7 @@ class Studio:
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
         prompt = str(b.get("prompt", ""))[:20000]
+        self._dispatch_context(root, str(b.get("stage", "")), prompt)
         try:
             cmd = agent_window(agent, root, prompt)
         except ValueError as exc:
@@ -1396,6 +1422,7 @@ class Studio:
         prompt = str(b.get("prompt", ""))[:20000]
         if not prompt.strip():
             raise ValueError("the task is empty")
+        self._dispatch_context(root, str(b.get("stage", "")), prompt)
         return 200, self._run_brain(root, agent, prompt, prompt, str(b.get("stage", "")))
 
     def _run_brain(self, root: Path, agent: dict, prompt: str, task: str, stage: str) -> dict:

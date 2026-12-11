@@ -48,7 +48,7 @@ def append_row(path: Path, header: List[str], row: Dict[str, str]) -> None:
 
 def _upgrade_header(path: Path, header: List[str]) -> List[str]:
     """A ledger written by an older version gains the new columns (appended, values kept) before a row is added."""
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         old = list(reader.fieldnames or [])
         rows = list(reader)
@@ -158,7 +158,7 @@ def slug(text: str, n: int = 40) -> str:
 
 # ----------------------------------------------------------------------------- search (E81, E86, E15)
 
-OPENALEX_FIELDS = "id,doi,display_name,publication_year,cited_by_count,type,primary_location"
+OPENALEX_FIELDS = "id,doi,display_name,publication_year,cited_by_count,type,primary_location,authorships"
 
 
 def openalex_search(query: str, fetch: Fetch, year_from: str = "", per_page: int = 25, attempts: int = 3) -> Tuple[int, str]:
@@ -276,7 +276,7 @@ def upsert_ledger(root: Path, row: Dict[str, str]) -> None:
     path = root / rosrefs.LEDGER
     rows: List[Dict[str, str]] = []
     if path.exists():
-        with path.open(encoding="utf-8") as fh:
+        with path.open(encoding="utf-8-sig") as fh:
             rows = [r for r in csv.DictReader(fh) if r.get("citekey") != row["citekey"]]
     rows.append(row)
     rosrefs.write_ledger(root, [{c: r.get(c, "") for c in rosrefs.COLUMNS} for r in rows])
@@ -388,7 +388,7 @@ def locator_candidates(root: Path, value: str, matches: Callable[[str, str], boo
 
 def _csv_candidates(f: Path, rel: str, value: str, matches) -> List[Tuple[str, str]]:
     delim = "\t" if f.suffix.lower() == ".tsv" else ","
-    with f.open(newline="", encoding="utf-8") as fh:
+    with f.open(newline="", encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=delim))
     if not rows:
         return []

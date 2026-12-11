@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import csv
 import getpass
 import hashlib
 import json
+import math
 import os
 import re
+import secrets
+import threading
 import shutil
 import subprocess
 import struct
@@ -51,6 +55,9 @@ CLAUDE_REQUIRED_DENY = [
     "Edit(/ledgers/RETAINED_RUNS.jsonl)", "Write(/ledgers/RETAINED_RUNS.jsonl)",
     "Edit(/ledgers/RUN_LOG.csv)", "Write(/ledgers/RUN_LOG.csv)",
     "Edit(/protocol/OWNER_METHOD.md)", "Write(/protocol/OWNER_METHOD.md)",
+    "Edit(/ledgers/REFERENCE_VERIFICATION.csv)", "Write(/ledgers/REFERENCE_VERIFICATION.csv)",
+    "Edit(/ledgers/DEPENDENCY_VERIFICATION.csv)", "Write(/ledgers/DEPENDENCY_VERIFICATION.csv)",
+    "Edit(/ledgers/CHECKLIST_OVERRIDES.csv)", "Write(/ledgers/CHECKLIST_OVERRIDES.csv)",
     "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
     "Bash(rosctl ack-injection *)", "Bash(rosctl checklist remove *)",
     "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
@@ -66,7 +73,8 @@ CLAUDE_REQUIRED_DENY = [
 ]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
-AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
+AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT",
+                     "OPENCODE"]  # OpenCode is also caught by its process name (AGENT_PROCESS_NAMES)
 AGENT_PROCESS_NAMES = {"claude", "codex", "opencode", "gemini", "agy", "antigravity", "cursor-agent", "aider"}  # gemini kept: approval refusal must still spot it
 STATE_FILE = Path(".ros/state.json")
 # stage order, labels, gates and approvals: core/STAGES.csv (loaded below, after read_csv)
@@ -83,7 +91,8 @@ MIN_CLOSEST_WORK = 10
 MIN_VERDICT_WORDS = 150
 MAX_ABSTRACT_WORDS = 300
 SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
-PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|<(?!https?:)[A-Za-z][^<>\n]{1,200}>")
+PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|"
+                            r"<(?!https?:|/?(?:sub|sup|br|hr|i|b|u|em|strong|small|span|p|td|tr|th)\b)[A-Za-z][^<>\n]{1,200}>")
 NUMBER_RE = re.compile(r"(?<![\w.@/])(?:(?<=[\s(=:,])[-−])?\d[\d,]*(?:\.\d+)?%?(?![\w/]|\.\d)")
 LEADING_DOT_RE = re.compile(r"(?<![\w.])\.\d+%?(?![\w/]|\.\d)")  # APA style: r = .85, p < .001
 INEQ_RE = re.compile(r"^\s*([<>≤≥])\s*(.*)$")
@@ -153,6 +162,25 @@ HYPE_WORDS = ["groundbreaking", "revolutionary", "paradigm shift", "first ever",
 
 # --------------------------------------------------------------------------- utils
 
+_CODES = r"[CEH]\d+[a-z]?(?:\s*,\s*[CEH]\d+[a-z]?)*"
+_LEADING_CODES_RE = re.compile(rf"^\[({_CODES})\]\s*")
+_TRAILING_CODES_RE = re.compile(rf"\s*\[({_CODES})\]\s*$")
+
+
+def canonical_tags(msg: str) -> str:
+    """Control codes belong at the end ('... [C139, E159]'): --json, Studio, NEXT hints and packets read them there."""
+    lead = _LEADING_CODES_RE.match(msg)
+    if not lead:
+        return msg
+    rest = msg[lead.end():]
+    tail = _TRAILING_CODES_RE.search(rest)
+    codes = [c.strip() for c in lead.group(1).split(",")]
+    if tail:
+        codes += [c.strip() for c in tail.group(1).split(",") if c.strip() not in codes]
+        rest = rest[:tail.start()]
+    return f"{rest} [{', '.join(codes)}]"
+
+
 class Report:
     """Collects blockers (fail the gate) and warnings (do not)."""
 
@@ -162,10 +190,10 @@ class Report:
         self.warnings: List[str] = []
 
     def block(self, msg: str) -> None:
-        self.blockers.append(msg)
+        self.blockers.append(canonical_tags(msg))
 
     def warn(self, msg: str) -> None:
-        self.warnings.append(msg)
+        self.warnings.append(canonical_tags(msg))
 
     @property
     def ok(self) -> bool:
@@ -189,13 +217,15 @@ def now_utc() -> str:
 
 
 def read_text(path: Path) -> str:
-    return path.read_text(encoding="utf-8") if path.exists() else ""
+    """Project text as str: '' if missing; a UTF-8 BOM (Notepad/Excel) is dropped and stray bytes become U+FFFD
+    instead of crashing a gate (hashes are taken from the raw bytes elsewhere, so nothing is hidden)."""
+    return path.read_text(encoding="utf-8-sig", errors="replace") if path.is_file() else ""
 
 
 def read_csv(path: Path) -> List[Dict[str, str]]:
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:  # -sig: Excel writes a BOM
         return [{k.strip(): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(fh)]
 
 
@@ -275,9 +305,10 @@ def split_ineq(token: str) -> Tuple[str, str]:
 def to_float(token: str) -> Optional[float]:
     t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")
     try:
-        return float(t)
+        v = float(t)
     except ValueError:
         return None
+    return v if math.isfinite(v) else None  # NaN/Inf would slip past every "<"/">" comparison
 
 
 def decimals(token: str) -> int:
@@ -298,12 +329,62 @@ def load_state(root: Path) -> dict:
     return state
 
 
+@contextlib.contextmanager
+def file_lock(path: Path):
+    """Exclusive lock on <path>.lock across threads and processes (fcntl on POSIX, msvcrt on Windows), so two
+    writers (Studio threads, two terminals) cannot both append to a hash chain built on the same last entry."""
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with _THREAD_LOCK:
+        with open(lock_path, "a+b") as fh:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                while True:
+                    try:
+                        msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                        break
+                    except OSError:  # LK_LOCK gives up after ~10 s; keep waiting, never write unlocked
+                        continue
+                try:
+                    yield
+                finally:
+                    fh.seek(0)
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+                try:
+                    yield
+                finally:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+_THREAD_LOCK = threading.RLock()
+
+
 def save_state(root: Path, state: dict) -> None:
     path = root / STATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    atomic_write_text(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+
+def atomic_write_text(path: Path, text: str) -> None:
+    """Unique temp name per writer, so two processes saving at once never share (and corrupt) one temp file."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        for attempt in range(100):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:  # Windows: WinError 5 while another process has `path` open; wait it out (~2 s)
+                if attempt == 99:
+                    raise
+                time.sleep(0.02)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def protocol_core(root: Path) -> str:

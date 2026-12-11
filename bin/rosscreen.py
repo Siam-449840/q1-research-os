@@ -149,12 +149,25 @@ def import_candidates(root: Path) -> Dict[str, int]:
         m_id = re.fullmatch(r"R(\d+)", (r.get("record_id") or "").strip())
         if m_id:
             max_id = max(max_id, int(m_id.group(1)))
+    # Only rows that share the candidate's DOI or normalised title can be duplicates, so index them once (O(N))
+    # instead of re-normalising every existing row for every candidate (O(N^2)); order of rows is preserved.
+    by_key: Dict[str, List[int]] = {}
+
+    def index(i: int, row: Dict[str, str]) -> None:
+        for k in (f"doi:{rosrefs.norm_doi(row.get('doi') or '')}", f"title:{rosrefs.norm_title(row.get('title') or '')}"):
+            if not k.endswith(":"):
+                by_key.setdefault(k, []).append(i)
+
+    for i, r in enumerate(rows):
+        index(i, r)
     for cand in incoming:
-        fp = (cand["doi"], rosrefs.norm_title(cand["title"]), cand["source"])
+        c_title = rosrefs.norm_title(cand["title"])
+        fp = (cand["doi"], c_title, cand["source"])
         if fp in existing_fps:
             continue
         existing_fps.add(fp)
-        is_dup, match_id, note = _is_duplicate(cand, rows)
+        near = sorted(set(by_key.get(f"doi:{rosrefs.norm_doi(cand['doi'] or '')}", []) + by_key.get(f"title:{c_title}", [])))
+        is_dup, match_id, note = _is_duplicate(cand, [rows[i] for i in near])
         max_id += 1
         rid = f"R{max_id:05d}"
         if is_dup:
@@ -171,6 +184,7 @@ def import_candidates(root: Path) -> Dict[str, int]:
                 "source": cand["source"], "stage_screened": "title_abstract", "decision": "pending",
                 "exclusion_reason": "", "evidence_tier": "", "notes": note,
             })
+        index(len(rows) - 1, rows[-1])
     _write_rows(path, rows)
     return {"added_unique": added_unique, "added_duplicates": added_dup, "total_rows": len(rows)}
 
@@ -310,7 +324,7 @@ def check_screening(root: Path) -> Report:
             rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
         return rep
 
-    with ledger.open(newline="", encoding="utf-8") as fh:
+    with ledger.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         header = [c.strip() for c in (reader.fieldnames or []) if c]
         rows = [{k.strip(): (v or "").strip() for k, v in r.items() if k} for r in reader]

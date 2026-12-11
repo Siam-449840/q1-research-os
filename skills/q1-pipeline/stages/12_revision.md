@@ -13,10 +13,15 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    rosctl context revision --check
    ```
    - **If `rosctl context revision --check` fails:** stop and fix the summary first.
-2. Log the journal revision requirement cleanly so earlier passes/approvals reset only where impacted (`C83`):
-   ```bash
-   rosctl change --reason "journal peer review decision letter requested manuscript revisions"
-   ```
+2. Paste the journal's decision letter verbatim into `review/DECISION_LETTER.md` (the researcher does this; the gate
+   blocks until it is filled). Then edit the manuscript. **Who owns which change (no approval loop):**
+   - After `rosctl approve submission`, edits to `manuscript/*.md` belong to `revision`. They do NOT make the `review`,
+     `human_review` or `submission` approvals stale, and the human-review freeze no longer applies.
+   - A reviewer-requested change to data, analysis, results, figures or ledgers DOES make the earlier approvals stale,
+     as it should: run `rosctl change --reason "journal decision letter: <what changed>"`, redo the reset stages, and
+     the researcher re-approves them.
+   - The submission PDF must be rebuilt from the revised text: `rosctl export-docx` (Word journals) or
+     `rosctl export-latex --compile` (LaTeX journals), then `rosctl render`. The gate blocks on a stale render (`C94`).
    - **If a reviewer comment is ambiguous (`C96`):** DO NOT guess! Add a `**Clarification:**` block inside `review/RESPONSE_TO_REVIEWERS.md` listing >= 2 concrete readings (`- Reading A: ...`, `- Reading B: ...`) and STOP for the researcher to record `- Decision: owner chose Reading <X>` or `- Decision: asked the editor: <question >= 6 words>`.
 3. For every new analysis or figure requested by reviewers:
    - Document any protocol addition under `protocol/PROTOCOL.md` `## Deviations` (NEVER edit the frozen core, `C23`).
@@ -60,4 +65,5 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
 
 - Every `**Comment` has a matching `**Response` and every `**Change` quote matches `manuscript/*.md` verbatim (`C52`).
 - Zero unresolved `**Clarification:**` blocks remain (`C96`).
+- `review/DECISION_LETTER.md` holds the journal's letter and `submission/RENDER_REPORT.md` matches the revised manuscript.
 - `rosctl gate revision` prints `revision PASSED`.
