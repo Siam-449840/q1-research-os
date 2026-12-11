@@ -90,6 +90,7 @@ class TestCheck(unittest.TestCase):
         up = rosupdate.Updater(self.cache, fetch=gh, system="Darwin")
         with mock.patch.object(rosupdate.platform, "machine", return_value="arm64"):
             path = up.check()
+        self.assertEqual(path.name, f"{bump(rosbase.VERSION)}-Q1-Research-Studio-macos-arm64.dmg")
         self.assertEqual(path.read_bytes(), b"installer-bytes")
         self.assertEqual(up.ready, path)
         self.assertEqual(list(path.parent.glob("*.part")), [])
@@ -118,6 +119,14 @@ class TestCheck(unittest.TestCase):
             self.assertEqual(gh.calls, [rosupdate.LATEST_PAGE], landing)
         self.assertIn("not " + rosupdate.TAG_PREFIX, self.log())
 
+    def test_installer_without_a_published_hash_is_refused(self):
+        gh = FakeGitHub(bump(rosbase.VERSION))
+        gh.files[f"{DL}{bump(rosbase.VERSION)}/SHA256SUMS.txt"] = b"0" * 64 + b"  some-other-file.zip\n"
+        up = rosupdate.Updater(self.cache, fetch=gh, system="Darwin")
+        with mock.patch.object(rosupdate.platform, "machine", return_value="arm64"):
+            self.assertIsNone(up.check())
+        self.assertIsNone(up.ready)
+
     def test_offline_never_raises(self):
         def offline(url):
             raise OSError("no network")
@@ -125,7 +134,7 @@ class TestCheck(unittest.TestCase):
         self.assertIn("check failed: OSError: no network", self.log())
 
     def test_sums_lookup_is_exact(self):
-        sums = "a" * 64 + "  other.dmg\n" + "b" * 64 + " *x.dmg\nbad  x.dmg\n"
+        sums = "bad  x.dmg\n" + "a" * 64 + "  prefix-x.dmg\n" + "b" * 64 + " *x.dmg\n"
         self.assertEqual(rosupdate.expected_sha256(sums, "x.dmg"), "b" * 64)
         self.assertEqual(rosupdate.expected_sha256(sums, "missing.dmg"), "")
 

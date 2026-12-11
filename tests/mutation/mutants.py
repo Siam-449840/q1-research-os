@@ -1398,7 +1398,7 @@ PHASES.update({
                      ('.github/workflows/release.yml', '    branches: [main]\n', ''),
                      ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),
                      ('.github/workflows/ci.yml', '        run: python3 packaging/release_guard.py --since', '        run: echo packaging/release_guard.py --since'),
-                     ('CHANGELOG.md', '## 4.1.1 (2026-12-11)', '### 4.1.1 (2026-12-11)'),
+                     ('CHANGELOG.md', '## 4.1.2 (2026-12-11)', '### 4.1.2 (2026-12-11)'),
                     ]},
 })
 
