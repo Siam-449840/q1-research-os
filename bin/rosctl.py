@@ -774,8 +774,37 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
     return rnd
 
 
+def _windows_ancestry(table_csv: str, pid: int, limit: int = 15) -> List[str]:
+    """Walk a Win32_Process CSV table (ProcessId, ParentProcessId, Name) up from `pid`; names lower-case, no .exe."""
+    rows = {}
+    for r in csv.DictReader(io.StringIO(table_csv)):
+        try:
+            rows[int(r.get("ProcessId") or -1)] = (int(r.get("ParentProcessId") or 0), r.get("Name") or "")
+        except ValueError:
+            continue
+    names: List[str] = []
+    for _ in range(limit):
+        if pid not in rows:
+            break
+        ppid, name = rows[pid]
+        names.append(re.sub(r"\.exe$", "", name.strip().lower()))
+        if ppid <= 0 or ppid == pid:
+            break
+        pid = ppid
+    return names
+
+
 def process_ancestry(limit: int = 15) -> List[str]:
-    """Executable basenames of this process's ancestors (best effort; empty if `ps` is unavailable)."""
+    """Executable basenames of this process's ancestors (best effort; empty if no process table is available)."""
+    if os.name == "nt":  # no `ps` on Windows: one CIM query, then walk the table (an agent's claude.exe is caught too)
+        cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+               "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | "
+               "ConvertTo-Csv -NoTypeInformation"]
+        try:
+            out = subprocess.run(cmd, capture_output=True, text=True, timeout=15).stdout
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        return _windows_ancestry(out, os.getppid(), limit)
     names, pid = [], os.getppid()
     for _ in range(limit):
         try:

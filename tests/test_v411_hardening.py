@@ -459,5 +459,60 @@ class TestGateMemoAndRevision(ProjectCase):
         self.assertIn("lesson violated", " ".join(rep.blockers))
 
 
+class TestWindowsAncestry(unittest.TestCase):
+    def test_windows_process_table_is_walked_and_agent_found(self):
+        table = ('"ProcessId","ParentProcessId","Name"\n"1","0","System"\n"40","1","explorer.exe"\n'
+                 '"50","40","Claude.exe"\n"60","50","pwsh.exe"\n"70","60","python.exe"\n')
+        names = rosctl._windows_ancestry(table, 60)
+        self.assertEqual(names[:2], ["pwsh", "claude"])
+        self.assertIn("agent process (claude)", rosctl.approval_refusal({}, names, True))
+
+
+def _tiny_pdf(pages):
+    objs=["<< /Type /Catalog /Pages 2 0 R >>",None,"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids=[]
+    for t in pages:
+        stream=f"BT /F1 24 Tf 72 700 Td ({t}) Tj ET"
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+        cid=len(objs); objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {cid} 0 R >>"); kids.append(len(objs))
+    objs[1]=f"<< /Type /Pages /Kids [{' '.join(f'{k} 0 R' for k in kids)}] /Count {len(kids)} >>"
+    out=b"%PDF-1.4\n"; offs=[]
+    for i,o in enumerate(objs,1):
+        offs.append(len(out)); out+=f"{i} 0 obj\n{o}\nendobj\n".encode()
+    x=len(out); out+=f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode()+b"".join(f"{o:010d} 00000 n \n".encode() for o in offs)
+    out+=f"trailer << /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode(); return out
+
+
+@unittest.skipUnless(__import__("shutil").which("pdftotext") and __import__("shutil").which("pdftoppm"), "poppler missing")
+class TestRenderSinglePdftotext(unittest.TestCase):
+    def test_one_pdftotext_call_keeps_page_attribution(self):
+        import rosrender
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.pdf"
+            f.write_bytes(_tiny_pdf(["Page one", "Page two ??"]))
+            pages, text = rosrender.analyse(f, Path(d) / "prev")
+        self.assertEqual([p["issues"] for p in pages], [[], ["unresolved cross-reference '??'"]])
+        self.assertIn("Page one", text)
+
+
+class TestScreeningIndex(unittest.TestCase):
+    def test_indexed_dedup_still_finds_doi_and_title_duplicates_across_sources(self):
+        import csv
+        import rosscreen
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "ledgers").mkdir()
+            (root / "literature").mkdir()
+            with (root / "ledgers/SNOWBALL_CANDIDATES.csv").open("w", newline="") as fh:
+                w = csv.writer(fh)
+                w.writerow(["title", "doi", "year", "source_api"])
+                w.writerow(["Release drift in crop models", "10.1000/a", "2020", "openalex"])
+                w.writerow(["Release drift in crop models", "10.1000/a", "2020", "crossref"])  # same DOI, other source
+                w.writerow(["Release Drift in Crop Models.", "", "2021", "s2"])  # same title, year within 1
+                w.writerow(["Something else entirely", "10.1000/b", "2020", "openalex"])
+            r = rosscreen.import_candidates(root)
+        self.assertEqual((r["added_unique"], r["added_duplicates"]), (2, 2))
+
+
 if __name__ == "__main__":
     unittest.main()

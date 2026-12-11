@@ -1267,4 +1267,9 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '        return re.sub(r"[\\\\\\r\\n\\"\\\']", " ", str(v))[:160]', '        return str(v)[:160]'),
                           (None, '        return copy.deepcopy(_MEMO[key])', '        return _MEMO[key]'),
                           (None, '    rep.extend(check_hermes_rules(root, stage="revision"))', '    pass'),
-                          ('templates/project/ledgers/REFERENCE_VERIFICATION.csv', ',checked_at,published_doi,venue_status', ',checked_at')]}}
+                          ('templates/project/ledgers/REFERENCE_VERIFICATION.csv', ',checked_at,published_doi,venue_status', ',checked_at')]},
+ 'v411_hardening_4': {'tests': ['tests.test_v411_hardening'],
+                      'mutants': [
+                          (None, '        names.append(re.sub(r"\\.exe$", "", name.strip().lower()))', '        names.append(name)'),
+                          (None, '        index(len(rows) - 1, rows[-1])\n', ''),
+                          (None, '            text = page_texts[i - 1] if i - 1 < len(page_texts) else ""', '            text = page_texts[0]')]}}
