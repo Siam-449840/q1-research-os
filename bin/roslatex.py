@@ -42,6 +42,7 @@ from rosbase import (
 )
 from roschecks import body_without_references, manuscript_files, parse_bib
 import rosjournal
+import rosreq
 
 # --------------------------------------------------------------------------- Official publisher template catalog
 
@@ -665,9 +666,13 @@ def export_latex(
     title_page = read_text(root / "submission/TITLE_PAGE.md")
     tm = re.search(r"^#\s+(.+)$", title_page or clean_md, re.M)
     title = tm.group(1).strip() if tm else "Untitled Manuscript"
-    author_lines = [ln.strip() for ln in title_page.splitlines() if ln.strip() and not ln.startswith("#")]
+    author_lines = [ln.strip() for ln in _HTML_COMMENT_RE.sub("", title_page).splitlines()
+                    if ln.strip() and not ln.startswith("#")]
     author_str = author_lines[0] if author_lines else "Author"
     affil_str = author_lines[1] if len(author_lines) > 1 else ""
+    blind = is_double_blind(root)
+    if blind:  # names and affiliations stay in submission/TITLE_PAGE.md, uploaded separately [C137]
+        author_str, affil_str = "Anonymous (double-blind review)", ""
     highlights = [ln.lstrip("-* ").strip() for ln in read_text(root / "submission/HIGHLIGHTS.md").splitlines()
                   if ln.strip().startswith(("-", "*"))]
 
@@ -943,8 +948,13 @@ def _register_xml_namespaces(xml_bytes: bytes) -> None:
         pass
 
 
-def polish_docx(docx_path: Path, line_numbers: bool = False) -> bool:
-    """Apply namespace-preserving publication polish to Pandoc DOCX (justified body, centred title/figures, line numbers)."""
+_CORE_IDENTITY_RE = re.compile(r"(<(?:dc:creator|cp:lastModifiedBy)\b[^>]*>)[^<]*(</(?:dc:creator|cp:lastModifiedBy)>)")
+
+
+def polish_docx(docx_path: Path, line_numbers: bool = False, blind: bool = False) -> bool:
+    """Apply namespace-preserving publication polish to Pandoc DOCX (justified body, centred title/figures, line numbers).
+    `blind` (double-blind journal): docProps/core.xml creator and last-modified-by become 'Anonymous' [C137].
+    Returns False, leaving the file unchanged, when document.xml cannot be parsed (never a silent half-polish)."""
     if not docx_path.is_file() or not zipfile.is_zipfile(docx_path):
         return False
     w = f"{{{W_NS}}}"
@@ -953,6 +963,8 @@ def polish_docx(docx_path: Path, line_numbers: bool = False) -> bool:
         with zipfile.ZipFile(docx_path, "r") as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
                 data = zin.read(item.filename)
+                if blind and item.filename == "docProps/core.xml":
+                    data = _CORE_IDENTITY_RE.sub(r"\1Anonymous\2", data.decode("utf-8", "replace")).encode("utf-8")
                 if item.filename == "word/document.xml":
                     _register_xml_namespaces(data)
                     try:
@@ -984,7 +996,7 @@ def polish_docx(docx_path: Path, line_numbers: bool = False) -> bool:
                                     ln_el.set(f"{w}restart", "continuous")
                         data = ET.tostring(root_xml, encoding="utf-8", xml_declaration=True)
                     except ET.ParseError:
-                        pass
+                        return False  # corrupt OOXML: keep the original file; the caller reports it
                 zout.writestr(item, data)
         os.replace(tmp, docx_path)
     finally:
@@ -1015,7 +1027,8 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
     if fmt == "latex" and (out / "manuscript.tex").is_file():
         for p in sorted(out.iterdir()):
             if (p.is_file() and not p.name.startswith(".") and p.name not in EM_SKIP_NAMES
-                    and p.suffix.lower() not in PACK_SKIP_EXTS and "_DRAFT" not in p.name):
+                    and p.suffix.lower() not in PACK_SKIP_EXTS and "_DRAFT" not in p.name
+                    and p.suffix.lower() != ".docx" and p.name != "manuscript_from_word.pdf"):  # LaTeX pack: no Word files
                 shutil.copy2(p, pack / p.name)
                 included.append(p.name)
     elif (out / "manuscript.docx").is_file():
@@ -1102,10 +1115,44 @@ BLIND_SECTION_RE = re.compile(
     r"^#{1,3}\s*(?:acknowledgements?|author\s+contributions?|funding|conflicts?\s+of\s+interest|competing\s+interests?)\b",
     re.I | re.M,
 )
+TEX_BLIND_SECTION_RE = re.compile(
+    r"\\(?:sub)*section\*?\{\s*(?:acknowledg(?:e)?ments?|author\s+contributions?|funding|conflicts?\s+of\s+interest|"
+    r"competing\s+interests?)\b[^}]*\}", re.I)
+TEX_NEXT_SECTION_RE = re.compile(r"\\(?:(?:sub)*section\*?\{|end\{document\}|bibliography\{)")
 EMAIL_LEAK_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 PDF_AUTHOR_RE = re.compile(rb"/Author\s*\(([^)]{2,200})\)")
+PDF_AUTHOR_HEX_RE = re.compile(rb"/Author\s*<([0-9A-Fa-f\s]{4,800})>")
+XMP_CREATOR_RE = re.compile(rb"<dc:creator>.*?</dc:creator>", re.S)
+XMP_LI_RE = re.compile(rb"<rdf:li[^>]*>([^<]{2,200})</rdf:li>")
+ANON_NAMES = {"anonymous", "author", "unknown", "anonymous (double-blind review)"}
+
+
+def pdf_author_values(raw: bytes, pdf: Optional[Path] = None) -> List[str]:
+    """Author names in a PDF: Info /Author as literal or UTF-16BE hex string, XMP dc:creator, and `pdfinfo` (which
+    also reads compressed object streams) when Poppler is installed."""
+    vals = [m.group(1).decode("latin-1", "replace") for m in PDF_AUTHOR_RE.finditer(raw)]
+    for m in PDF_AUTHOR_HEX_RE.finditer(raw):
+        hx = re.sub(rb"\s", b"", m.group(1))
+        try:
+            b = bytes.fromhex(hx.decode("ascii"))
+        except ValueError:
+            continue
+        vals.append(b[2:].decode("utf-16-be", "replace") if b[:2] == b"\xfe\xff" else b.decode("latin-1", "replace"))
+    for blk in XMP_CREATOR_RE.findall(raw):
+        vals += [m.decode("utf-8", "replace") for m in XMP_LI_RE.findall(blk)]
+    if pdf is not None and shutil.which("pdfinfo"):
+        try:
+            out = subprocess.run(["pdfinfo", "-enc", "UTF-8", str(pdf)], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL).stdout
+            vals += [ln.split(":", 1)[1] for ln in out.splitlines() if ln.startswith("Author:")]
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # the byte scan above still ran  # ros: allow-except pdfinfo is optional
+    return [v.strip() for v in vals if v.strip() and v.strip().lower() not in ANON_NAMES]
 MAX_DOCX_ENTRIES = 5000
 MAX_DOCX_XML_BYTES = 5_000_000
+
+
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)  # template guidance in TITLE_PAGE.md is not an author line
 
 
 def is_double_blind(root: Path) -> bool:
@@ -1125,12 +1172,12 @@ def _affirmed(rx: "re.Pattern[str]", blob: str) -> bool:
 
 
 def _title_page_authors(root: Path) -> List[str]:
-    tp = read_text(root / "submission/TITLE_PAGE.md")
+    tp = _HTML_COMMENT_RE.sub("", read_text(root / "submission/TITLE_PAGE.md"))
     if not tp.strip():
         return []
     names: List[str] = []
     for raw in tp.splitlines():
-        line = raw.strip()
+        line = re.sub(r"^\**\s*authors?\s*\**\s*:\s*\**", "", raw.strip(), flags=re.I)  # 'Authors: A. Smith, B. Jones'
         if not line or line.startswith("#") or ":" in line[:28]:
             continue
         if "@" in line or "http://" in line or "https://" in line or "university" in line.lower() or "department" in line.lower():
@@ -1204,11 +1251,13 @@ def check_blind_review(root: Path, force: bool = False) -> Report:
         for name in authors:
             if re.search(rf"\b{re.escape(name)}\b", txt, re.I):
                 rep.block(f"{rel}: exposes author name '{name}' in a double-blind submission [C137, E155]")
-        for m_sec in BLIND_SECTION_RE.finditer(txt):
-            next_hdr = re.search(r"^#{1,3}\s+", txt[m_sec.end():], re.M)
-            end_pos = m_sec.end() + next_hdr.start() if next_hdr else len(txt)
-            tail = txt[m_sec.end():min(end_pos, m_sec.end() + 600)].lower()
-            if not any(tok in tail for tok in ("blinded", "redacted", "anonymized", "anonymised", "omitted for peer review", "removed for review")):
+        is_tex = path.suffix.lower() == ".tex"
+        for m_sec in (TEX_BLIND_SECTION_RE if is_tex else BLIND_SECTION_RE).finditer(txt):
+            next_hdr = (TEX_NEXT_SECTION_RE.search(txt, m_sec.end()) if is_tex
+                        else re.search(r"^#{1,3}\s+", txt[m_sec.end():], re.M))
+            end_pos = (next_hdr.start() if is_tex else m_sec.end() + next_hdr.start()) if next_hdr else len(txt)
+            tail = txt[m_sec.end():min(end_pos, m_sec.end() + 600)]
+            if not rosreq.is_redacted(tail):
                 rep.block(
                     f"{rel}: unblinded '{m_sec.group(0).strip()}' section in double-blind manuscript "
                     "(move to Title Page or mark '[Redacted for peer review]') [C137, E155]"
@@ -1222,16 +1271,12 @@ def check_blind_review(root: Path, force: bool = False) -> Report:
         for docx in sorted(out_dir.glob("*.docx")):
             _check_docx_blind_residue(docx, docx.relative_to(root).as_posix(), rep)
         for pdf in sorted(out_dir.glob("*.pdf")):
+            rel_pdf = pdf.relative_to(root).as_posix()
             try:
                 raw = pdf.read_bytes()
-            except OSError:
+            except OSError as exc:  # fail closed: an unreadable upload cannot be shown to be anonymous
+                rep.block(f"{rel_pdf}: cannot be read for the blind-review check ({exc}) [C137, E155]")
                 continue
-            m = PDF_AUTHOR_RE.search(raw)
-            if m:
-                author_val = m.group(1).decode("latin-1", "replace").strip()
-                if author_val and author_val.lower() not in {"anonymous", "author", "unknown"}:
-                    rep.block(
-                        f"{pdf.relative_to(root).as_posix()}: PDF /Author metadata exposes '{author_val}' "
-                        "in double-blind submission [C137, E155]"
-                    )
+            for author_val in dict.fromkeys(pdf_author_values(raw, pdf)):
+                rep.block(f"{rel_pdf}: PDF author metadata exposes '{author_val}' in double-blind submission [C137, E155]")
     return rep

@@ -234,12 +234,18 @@ def ethics_audit(root: Path, state: dict) -> Report:
 
 
 def final_audit(root: Path, state: dict) -> List[Tuple[str, Report]]:
-    """Before the final Word file: methodology, statistics, ethics, originality and reviewer audit. [C99]"""
-    parts = {"methodology": [check_execution(root, state), check_splits(root), check_code(root)],
-             "statistics": [check_stats(root), check_recompute(root)],
-             "ethics": [ethics_audit(root, state)],
-             "originality": [check_citations(root), check_language(root)],  # check_citations includes check_bib
-             "reviewer": [check_review(root), check_reviewer_diversity(root)]}
+    """Before the final Word file: methodology, statistics, ethics, originality and reviewer audit, with the v4.x gates
+    (hygiene, cleaning truth, statistical rigour and arithmetic, blind review, academic language, evaluation integrity).
+    Inside gate_memo() a check the gate already ran is reused, not re-run. [C99]"""
+    with gate_memo():
+        parts = {"methodology": [check_execution(root, state), check_splits(root), check_code(root),
+                                 check_analysis_hygiene(root), check_output_hygiene(root), check_cleaning_truth(root)],
+                 "statistics": [check_stats(root), check_recompute(root), check_stats_rigor(root, strict_ci=True),
+                                check_stats_math(root), check_ledger_integrity(root)],
+                 "ethics": [ethics_audit(root, state), check_blind_review(root)],
+                 "originality": [check_citations(root), check_language(root), check_academic_language(root, state),
+                                 check_quick_leak(root)],  # check_citations includes check_bib
+                 "reviewer": [check_review(root), check_reviewer_diversity(root), check_eval_integrity(root)]}
     out = []
     for name, reports in parts.items():
         rep = Report(name)
@@ -274,8 +280,9 @@ def dedupe_findings(lines: List[str]) -> List[str]:
 def final_report_text(root: Path, state: dict, current: str, stale: List[str]) -> Tuple[str, int]:
     """Passed / failed / unverified / human action, from the gates, the final audit and the evidence chain. [C99]"""
     upto = STAGES[-1] if current == "DONE" else current
-    gate = run_stage_checks(root, state, upto)
-    audit = final_audit(root, state)
+    with gate_memo():  # the gate and the final audit share one run of every memoized check
+        gate = run_stage_checks(root, state, upto)
+        audit = final_audit(root, state)
     render = check_render_report(root)
     entries, chain = read_manifest(root)
     passed, failed, unverified, human = [], [], [], []

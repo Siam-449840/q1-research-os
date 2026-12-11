@@ -225,7 +225,7 @@ def read_triage(inbox: Path) -> Dict[str, Dict[str, str]]:
     p = inbox / TRIAGE
     if not p.is_file():
         return {}
-    with p.open(encoding="utf-8", newline="") as fh:
+    with p.open(encoding="utf-8-sig", newline="") as fh:
         return {r["signature"]: r for r in csv.DictReader(fh)}
 
 

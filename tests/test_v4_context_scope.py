@@ -97,6 +97,9 @@ class TestContextGateC128(ProjectCase):
                 rosctl.roshermes.accept_rule(props[0]["id"], note="ok", env=env)
                 studio = rosctl.rosstudio.Studio(rosctl, self.proj)
                 code, payload = studio.agent_task({}, {"stage": "intake"})
+                # a preview (browsing stages in the Assistants tab) never arms C128 [showstopper 5]
+                self.assertFalse((self.proj / ".ros/context/intake_manifest.json").is_file())
+                studio._dispatch_context(self.proj, "intake", payload["prompt"])  # Open / Run in background
         self.assertEqual(code, 200)
         self.assertEqual(payload["context_manifest"], ".ros/context/intake_manifest.json")
         self.assertTrue((self.proj / ".ros/context/intake_manifest.json").is_file())

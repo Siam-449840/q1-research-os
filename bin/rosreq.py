@@ -148,7 +148,7 @@ def mentions(text: str, terms: Sequence[str]) -> str:
 def load_elements(path: Path = ELEMENTS_CSV) -> Dict[str, Tuple[str, List[str]]]:
     """core/SUBMISSION_ELEMENTS.csv: the seed checklist, {element: (group, terms)}. Malformed rows stop rosctl."""
     out: Dict[str, Tuple[str, List[str]]] = {}
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
             terms = [t.strip().lower() for t in (row.get("terms") or "").split(";") if t.strip()]
             if not row.get("element") or not terms or row["element"] in out:
@@ -159,7 +159,7 @@ def load_elements(path: Path = ELEMENTS_CSV) -> Dict[str, Tuple[str, List[str]]]
 
 def load_guidelines(path: Path = GUIDELINES_CSV) -> List[Dict[str, str]]:
     """core/GUIDELINES.csv: reporting guidelines verified at their primary source. Malformed rows stop rosctl."""
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh))
     for r in rows:
         bad = [k for k in ("guideline", "current", "official_url", "evidence_url", "evidence", "verified_on") if not r.get(k)]
@@ -301,9 +301,20 @@ def _section(text: str, terms: Sequence[str]) -> Optional[str]:
     return None
 
 
+BLIND_TOKENS = ("blinded", "redacted", "anonymized", "anonymised", "omitted for peer review", "removed for review")
+
+
+def is_redacted(body: str) -> bool:
+    low = (body or "").lower()
+    return any(tok in low for tok in BLIND_TOKENS)
+
+
 def check_declarations(rows: Sequence[Dict[str, str]], manuscript: str,
-                       elements: Dict[str, Tuple[str, List[str]]]) -> List[str]:
-    """Statements the journal requires are present as sections, prohibited ones absent, CRediT roles exact. [C108]"""
+                       elements: Dict[str, Tuple[str, List[str]]], title_page: Optional[str] = None) -> List[str]:
+    """Statements the journal requires are present as sections, prohibited ones absent, CRediT roles exact. [C108]
+    `title_page` is given for a double-blind journal: a required statement may then be redacted in the manuscript
+    ('[Redacted for double-blind review]', as C137 demands) when the full statement is in submission/TITLE_PAGE.md,
+    where it is checked instead (CRediT roles too). A redaction with no full statement there still fails."""
     out = []
     for row in rows:
         element, status = row.get("element", "").strip(), row.get("status", "").strip().lower()
@@ -311,6 +322,14 @@ def check_declarations(rows: Sequence[Dict[str, str]], manuscript: str,
         if group != DECLARATION or status not in ("required", "prohibited"):
             continue
         body = _section(manuscript, terms)
+        if title_page is not None and status == "required" and body is not None and is_redacted(body):
+            full = _section(title_page, terms)
+            if full is None or is_redacted(full) or not full.strip():
+                out.append(f"'{element}' is redacted for double-blind review, but submission/TITLE_PAGE.md has no full "
+                           f"'{terms[0].title()}' section to replace it [C108, C137]")
+            elif element == "author-contributions":
+                out.extend(f"submission/TITLE_PAGE.md: {msg}" for msg in credit_problems(full))
+            continue
         if status == "required" and body is None:
             out.append(f"this journal requires a '{element}' statement ({REQUIREMENTS} {row.get('rule_id')}); add a "
                        f"manuscript section headed e.g. '{terms[0].title()}' [C108]")

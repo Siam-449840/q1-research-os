@@ -71,13 +71,6 @@ def find_root(start: Path) -> Path:
                      + (f" Projects found below this folder:{hint}" if nearby else " Use `rosctl init <dir>`."))
 
 
-def current_stage(state: dict) -> str:
-    for st in STAGES:
-        if st not in state.get("passed", {}):
-            return st
-    return "DONE"
-
-
 def init_collisions(target: Path) -> List[str]:
     """Files that `init` would overwrite - init must never destroy existing work."""
     dests = [Path(n) for n in ("AGENTS.md", "CLAUDE.md", "GEMINI.md")]
@@ -276,7 +269,7 @@ def _upgrade_figure_manifest_caption(root: Path) -> bool:
     if not path.is_file():
         return False
     rows = read_csv(path)
-    with path.open(encoding="utf-8", newline="") as fh:
+    with path.open(encoding="utf-8-sig", newline="") as fh:
         header = [c.strip() for c in next(csv.reader(fh), []) if c.strip()]
     if not header or "caption" in header:
         return False
@@ -472,6 +465,8 @@ CODE_TAG = re.compile(r"\s*\[((?:[CEH]\d+[a-z]?)(?:\s*,\s*[CEH]\d+[a-z]?)*)\]\s*
 
 def plain_item(text: str) -> dict:
     """A blocker or warning split into the reader's sentence, its control codes and the command that fixes it."""
+    pre = re.match(r"^(?:\s*\[(?![CEH]\d)[^\]]+\])*\s*", text)  # '[report] [sub-report] ' tags
+    text = text[:pre.end()] + canonical_tags(text[pre.end():])  # a leading '[C139, E159]' tag moves to the end
     m = CODE_TAG.search(text)
     codes = [c.strip() for c in m.group(1).split(",")] if m else []
     body = CODE_TAG.sub("", text)
@@ -545,8 +540,9 @@ def stale_stages(root: Path, state: dict) -> List[str]:
     for st in STAGES:
         passed = state.get("passed", {}).get(st, {})
         entry = approval_entry(entries, st, state.get("approvals", {}).get(st, {}))
-        if ("inputs" in passed and pass_changes(passed["inputs"], fingerprint(root, [st], cache))) or (
-                entry and changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))):
+        if ("inputs" in passed and unowned_changes(state, st, pass_changes(passed["inputs"], fingerprint(root, [st], cache)))) or (
+                entry and unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+                                                                     fingerprint(root, approval_window(st), cache)))):
             out.append(st)
     return out
 
@@ -571,10 +567,12 @@ def cmd_change(args: argparse.Namespace) -> int:
     cache: Dict[str, str] = {}
     changed = {project_path(root, p) for p in args.paths}
     for st, rec in state.get("passed", {}).items():
-        changed.update(pass_changes(rec["inputs"], fingerprint(root, [st], cache)) if "inputs" in rec else [])
+        changed.update(unowned_changes(state, st, pass_changes(rec["inputs"], fingerprint(root, [st], cache)))
+                       if "inputs" in rec else [])
     for st, appr in state.get("approvals", {}).items():
         entry = approval_entry(entries, st, appr)
-        changed.update(changed_inputs(entry.get("inputs", {}), fingerprint(root, approval_window(st), cache))
+        changed.update(unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+                                                                  fingerprint(root, approval_window(st), cache)))
                        if entry else [])
     excluded = rosloop.excluded_inputs(root)
     affected = sorted({st for rel in changed for st in stages_reading(rel, excluded)}, key=STAGES.index)
@@ -1156,7 +1154,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
         print("error: --reason must explain in >= 5 words what changed the hash")
         return 2
     prov = root / "ledgers/DATA_PROVENANCE.csv"
-    with prov.open(newline="", encoding="utf-8") as fh:
+    with prov.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         header, rows = list(reader.fieldnames or []), list(reader)
     row = next((r for r in rows if r.get("dataset_id") == args.dataset_id), None)
@@ -1243,12 +1241,12 @@ NEXT_HINTS = [
     ("rosctl verify-deps", "rosctl verify-deps"),
     ("AI_USAGE_LOG", "rosctl log-ai --tool <tool> --model <model> --purpose <what it did>"),
     ("DATA_PROVENANCE.csv has no rows", "rosctl fetch <URL> --id D1 --license \"<license from source page>\"  (your own "
-                                         "data: rosctl add-data <path> --id D1 --origin owner-collected ...)"),
+                                         "data: rosctl add-data <path> --id D1 --origin owner-collected --license <license> --source <where it came from>)"),
     # one exact recovery command for every v4.x control, so a small brain never falls through to "manual fix"
     ("C94", "rosctl render   (or save the PDF from Word and run: rosctl render --pdf <file.pdf>)"),
     ("C97", "write the requested file yourself first; the review packet is refused until it exists (rosctl packet <stage>)"),
     ("C116", "rosctl flowchart   (writes the PRISMA/data flow figure from manuscript/flowchart.json)"),
-    ("C117", "rewrite the AI statement in your own words, then: rosctl declare-ai --publisher <publisher>"),
+    ("C117", "rewrite the AI statement in your own words, then: rosctl declare-ai --publisher elsevier|springer|ieee|plos|wiley|taylor|mdpi|frontiers|generic"),
     ("C120", "rosctl sync-captions   (captions come only from ledgers/FIGURE_MANIFEST.csv), then rosctl check captions"),
     ("C121", "fix the figure or the text so panels/axes/units agree, then: rosctl check figure-consistency"),
     ("C122", "fix the statistic or its reporting as the blocker says, then: rosctl check stats-rigor"),
@@ -1262,15 +1260,15 @@ NEXT_HINTS = [
     ("C130", "apply the suggested wording fix at the file:line shown, then: rosctl check academic-language"),
     ("C131", "seed the estimator / add the real assertion / declare the import, then: rosctl check analysis-hygiene"),
     ("C132", "remove the placeholder, secret or stop marker at the file:line shown, then: rosctl check output-hygiene"),
-    ("C133", "rosctl screen --id <record> --decision include|exclude --reason \"<reason>\"; then rosctl check screening"),
+    ("C133", "rosctl screen decide --id <record_id> --decision include|exclude|duplicate --reason \"<reason>\"; then rosctl check screening"),
     ("C134", "rosctl verify-refs   (fix the DOI with rosctl add-ref <DOI> if it is wrong)"),
     ("C135", "put the correct legal PDF at literature/pdfs/<citekey>.pdf and run: rosctl deposit <file> --key <citekey>   (help: rosctl access-help <citekey>)"),
     ("C136", "fix the impossible statistic in the manuscript (recompute it with rosctl run), then: rosctl check stats-math"),
     ("C137", "remove author-identifying text/metadata from the blinded files, then: rosctl check blind-review"),
-    ("C138", "rosctl quick promote <file> --to <project>   (or delete the quick-mode note from the project), then: rosctl check quick-leak"),
+    ("C138", "rosctl quick promote <quick_dir> --to <project>   (or delete the quick-mode note from the project), then: rosctl check quick-leak"),
     ("C139", "rosctl extract-figures <citekey>   (regenerates traced figure images), then: rosctl check extracted-figures"),
     ("C140", "rosctl graph; rosctl export-obsidian   (never edit the derived vault), then: rosctl check graph-sync"),
-    ("C141", "rosctl eval --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
+    ("C141", "rosctl eval run --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("waiting for owner", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("predates the current human checklist", "OWNER: re-run rosctl approve <stage>"),
@@ -2017,7 +2015,10 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
         man_path = root / "ledgers/FIGURE_MANIFEST.csv"
         existing = read_csv(man_path)
         if not any(r.get("figure_file", "").strip() == out_rel for r in existing):
-            flow_cap = "Study flowchart: inputs, design and controls, analysis, verification and outputs."
+            lanes = [str(ln.get("label", "")).strip().lower() for ln in spec.get("lanes", []) if str(ln.get("label", "")).strip()]
+            # a schematic has no data units or sample: say so, so the standalone-caption rules (C120) are met at once
+            flow_cap = (f"Study flowchart (schematic, unitless) across {len(lanes)} lanes: "
+                        f"{', '.join(lanes[:-1]) + ' and ' + lanes[-1] if len(lanes) > 1 else ''.join(lanes)}.")
             rosauto.append_row(
                 man_path,
                 ["figure_file", "script", "data_inputs", "message", "colorblind_safe", "dpi", "error_bars", "caption"],
@@ -2026,8 +2027,8 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
                  "dpi": "vector", "error_bars": "none", "caption": flow_cap},
             )
         rel = out_rel[len("manuscript/"):] if out_rel.startswith("manuscript/") else out_rel
-        print(f"wrote {out_rel} (logged). Place it right before the Methods heading:\n"
-              f"![Study flowchart: inputs, design and controls, analysis, verification and outputs.]({rel})")
+        cap = next((r.get("caption", "") for r in read_csv(man_path) if r.get("figure_file", "").strip() == out_rel), "")
+        print(f"wrote {out_rel} (logged). Place it right before the Methods heading:\n![{cap}]({rel})")
     return code
 
 
@@ -2355,6 +2356,13 @@ def cmd_render(args: argparse.Namespace) -> int:
             return 1
         if not pdf.is_relative_to(root.resolve()):  # keep the rendered file inside the project so the gate can re-hash it
             pdf = Path(shutil.copy2(pdf, out_dir / "manuscript_from_word.pdf"))
+    elif roslatex.detect_submission_format(root)[0] == "latex":
+        # LaTeX-first journal: check the PDF that `export-latex --compile` built; never let LibreOffice overwrite it
+        pdf, tex = out_dir / "manuscript.pdf", out_dir / "manuscript.tex"
+        if not tex.is_file() or not pdf.is_file() or pdf.stat().st_mtime < tex.stat().st_mtime:
+            print("LaTeX-first journal: run `rosctl export-latex --compile` first (it builds submission/out/manuscript.pdf "
+                  "from the current manuscript), then `rosctl render`")
+            return 1
     else:
         docx = out_dir / "manuscript.docx"
         if not docx.is_file():
@@ -2417,13 +2425,15 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     supp = set(supplement_files(root))
     main_files = [p for p in files if p not in supp]
     export_files = main_files or files  # keep supplementary/appendix files separate from manuscript.docx [C118]
-    rep = run_stage_checks(root, load_state(root), "manuscript")
+    state = load_state(root)
+    with gate_memo():  # the final audit reuses the gate's checks
+        rep = run_stage_checks(root, state, "manuscript")
+        audit = [(name, r) for name, r in final_audit(root, state) if not r.ok] if rep.ok or args.draft else []
     if not rep.ok and not args.draft:
         rep.print()
         print(f"refusing to export: the manuscript gate has {len(rep.blockers)} blocker(s). Fix them, or use --draft for a "
               "marked review copy.")
         return 1
-    audit = [(name, r) for name, r in final_audit(root, load_state(root)) if not r.ok]
     if audit and not args.draft:  # the final Word file needs the methodology ... reviewer audit too [C99]
         for name, r in audit:
             for b in r.blockers:
@@ -2459,7 +2469,9 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     for line in proc.stderr.strip().splitlines():
         print(f"pandoc: {line}")
     want_ln = roslatex.journal_wants_line_numbers(root)
-    roslatex.polish_docx(out, line_numbers=want_ln)
+    if not roslatex.polish_docx(out, line_numbers=want_ln, blind=roslatex.is_double_blind(root)):
+        print(f"warning: {out.relative_to(root)} could not be polished (unreadable word/document.xml); it is pandoc's "
+              "raw output: open it in Word and check layout and document properties before upload")
     print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'manuscript gate passed'})")
     print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
           f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}; "
@@ -2497,12 +2509,13 @@ def cmd_export_latex(args: argparse.Namespace) -> int:
     """Export checked main Markdown manuscript to official-template, Aries-EM-compliant LaTeX (+ optional compile). [C127]"""
     root = find_root(Path.cwd())
     state = load_state(root)
-    rep = run_stage_checks(root, state, "manuscript")
+    with gate_memo():  # the final audit reuses the gate's checks
+        rep = run_stage_checks(root, state, "manuscript")
+        audit = [(name, r) for name, r in final_audit(root, state) if not r.ok] if rep.ok or args.draft else []
     if (not rep.ok) and (not args.draft):
         rep.print()
         print(f"refusing to export LaTeX: manuscript gate has {len(rep.blockers)} blocker(s). Fix them or pass --draft.")
         return 1
-    audit = [(name, r) for name, r in final_audit(root, state) if not r.ok]
     if audit and (not args.draft):
         for name, r in audit:
             for b in r.blockers:

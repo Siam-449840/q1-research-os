@@ -324,7 +324,7 @@ def check_screening(root: Path) -> Report:
             rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
         return rep
 
-    with ledger.open(newline="", encoding="utf-8") as fh:
+    with ledger.open(newline="", encoding="utf-8-sig") as fh:
         reader = csv.DictReader(fh)
         header = [c.strip() for c in (reader.fieldnames or []) if c]
         rows = [{k.strip(): (v or "").strip() for k, v in r.items() if k} for r in reader]

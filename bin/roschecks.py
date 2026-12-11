@@ -95,7 +95,7 @@ def resolve_locator(path: Path, locator: str) -> Optional[str]:
 
 def _csv_cell(path: Path, loc: str) -> Optional[str]:
     delim = "\t" if path.suffix.lower() == ".tsv" else ","
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         rows = list(csv.DictReader(fh, delimiter=delim))
     key, _, col = loc.rpartition(":")
     if key:

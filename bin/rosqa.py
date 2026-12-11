@@ -501,7 +501,7 @@ def check_schema(root: Path) -> Findings:
     path = root / "data/SCHEMA.csv"
     rows: List[Dict[str, str]] = []
     if path.exists():
-        with path.open(encoding="utf-8") as fh:
+        with path.open(encoding="utf-8-sig") as fh:
             rows = list(csv.DictReader(fh))
     if not rows:
         return [f"data/SCHEMA.csv missing or empty: declare type, unit, range and date format per analysed column [E33,E110,E111]"], []
@@ -564,7 +564,9 @@ def check_pii(root: Path) -> Findings:
                     hits.append(f"{f.relative_to(root).as_posix()} contains e-mail/phone-like values")
                     break
     ethics = root / "data/ETHICS.md"
-    if hits and (not ethics.is_file() or len(re.findall(r"\w+", ethics.read_text(encoding="utf-8"))) < 80):
+    etext = ethics.read_text(encoding="utf-8-sig", errors="replace") if ethics.is_file() else ""
+    # the scaffolded template is long enough but still holds <placeholders>: it governs nothing yet
+    if hits and (len(re.findall(r"\w+", etext)) < 80 or re.search(r"<[A-Za-z][^<>\n]{1,200}>", etext)):
         return [f"personal data detected ({'; '.join(hits[:3])}): write data/ETHICS.md (>= 80 words: consent, approval, "
                 f"anonymisation, licence) [E37,E124]"], []
     return [], [f"personal data present, governed by data/ETHICS.md: {h}" for h in hits]

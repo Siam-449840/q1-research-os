@@ -72,9 +72,9 @@ class TestCausalLanguage(unittest.TestCase):
     def test_negated_design_is_not_causal(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            (root / "PROPOSAL.md").write_text("This observational study is not an RCT and uses no causal inference.\n")
+            (root / "PROPOSAL.md").write_text("This observational study is not an RCT and uses no causal inference.\n", encoding="utf-8")
             self.assertFalse(roslang._is_causal_design(root))
-            (root / "PROPOSAL.md").write_text("We run a randomized controlled trial across 12 farms.\n")
+            (root / "PROPOSAL.md").write_text("We run a randomized controlled trial across 12 farms.\n", encoding="utf-8")
             self.assertTrue(roslang._is_causal_design(root))
 
     def test_more_causal_verb_forms_and_no_noun_false_positives(self):
@@ -129,23 +129,23 @@ class TestHermesFailClosed(unittest.TestCase):
         self.dir.mkdir(parents=True)
 
     def test_corrupt_rules_store_is_never_overwritten(self):
-        (self.dir / "rules.json").write_text("{broken")
+        (self.dir / "rules.json").write_text("{broken", encoding="utf-8")
         with self.assertRaises(ValueError):
             roshermes._save_rules_store({"version": 1, "rules": {}}, self.env)
-        self.assertEqual((self.dir / "rules.json").read_text(), "{broken")
+        self.assertEqual((self.dir / "rules.json").read_text(encoding="utf-8"), "{broken")
 
     def test_corrupt_proposals_store_is_never_overwritten(self):
-        (self.dir / "proposals.json").write_text("[1, 2")
+        (self.dir / "proposals.json").write_text("[1, 2", encoding="utf-8")
         with self.assertRaises(ValueError):
             roshermes._save_proposals({}, self.env)
-        self.assertEqual((self.dir / "proposals.json").read_text(), "[1, 2")
+        self.assertEqual((self.dir / "proposals.json").read_text(encoding="utf-8"), "[1, 2")
 
     def test_tampered_pin_gives_no_lessons_not_unpinned_ones(self):
         root = Path(self.tmp.name) / "proj"
         (root / ".ros").mkdir(parents=True)
-        (root / roshermes.PIN_REL).write_text('{"rules": []}')  # no hermes-pin entry in the manifest: untrusted
+        (root / roshermes.PIN_REL).write_text('{"rules": []}', encoding="utf-8")  # no hermes-pin entry in the manifest: untrusted
         (self.dir / "rules.json").write_text(json.dumps(
-            {"version": 1, "rules": {"R1": {"id": "R1", "guidance": "global rule", "stage": "*"}}}))
+            {"version": 1, "rules": {"R1": {"id": "R1", "guidance": "global rule", "stage": "*"}}}), encoding="utf-8")
         self.assertEqual(roshermes.active_rules(root, env=self.env), [])
 
 
@@ -158,7 +158,7 @@ class TestStateWrites(ProjectCase):
                  for n in ("a", "b")]
         errs = [p.communicate()[1].decode() for p in procs]
         self.assertEqual([p.returncode for p in procs], [0, 0], errs)
-        json.loads((self.proj / ".ros/state.json").read_text())
+        json.loads((self.proj / ".ros/state.json").read_text(encoding="utf-8"))
         self.assertEqual(list((self.proj / ".ros").glob("*.tmp")), [])
 
     def test_approval_keeps_what_another_process_saved_meanwhile(self):
@@ -216,7 +216,7 @@ class TestLedgerChecks(ProjectCase):
 
     def test_cite_number_refuses_files_outside_the_project(self):
         outside = Path(self.tmp.name) / "outside.csv"
-        outside.write_text("v\n1.5\n")
+        outside.write_text("v\n1.5\n", encoding="utf-8")
         code, out = quiet(rosctl.main, ["cite-number", "1.5", "../outside.csv", "v:0",
                                         "--at", "manuscript/manuscript.md:1"])
         self.assertNotEqual(code, 0)
@@ -234,11 +234,11 @@ class TestSelfBlockingAndAppMetadata(ProjectCase):
     def test_obsidian_app_settings_do_not_block_but_stray_notes_do(self):
         vault = self.proj / rosgraph.OBSIDIAN_DIR_REL
         (vault / ".obsidian").mkdir(parents=True)
-        (vault / ".obsidian/workspace.json").write_text("{}")
+        (vault / ".obsidian/workspace.json").write_text("{}", encoding="utf-8")
         rep = rosgraph.check_graph_sync(self.proj)
         self.assertNotIn("workspace.json", text(rep))
         self.assertNotIn("missing .obsidian-manifest", text(rep))
-        (vault / "stray.md").write_text("note")
+        (vault / "stray.md").write_text("note", encoding="utf-8")
         self.assertIn("missing", text(rosgraph.check_graph_sync(self.proj)))
 
 
@@ -408,18 +408,18 @@ class TestMigrateRefresh(ProjectCase):
         state = rosbase.load_state(self.proj)
         state["framework_version"] = "4.0.0"
         rosbase.save_state(self.proj, state)
-        (self.proj / ".ros/core/CONTROLS.csv").write_text("stale\n")
+        (self.proj / ".ros/core/CONTROLS.csv").write_text("stale\n", encoding="utf-8")
         self.write("ledgers/REFERENCE_VERIFICATION.csv", "citekey,doi,status\nk1,10.1/x,verified\n")
         code, out = quiet(rosctl.main, ["migrate"])
         self.assertEqual(code, 0, out)
-        self.assertNotEqual((self.proj / ".ros/core/CONTROLS.csv").read_text(), "stale\n")
+        self.assertNotEqual((self.proj / ".ros/core/CONTROLS.csv").read_text(encoding="utf-8"), "stale\n")
         self.assertEqual(rosbase.load_state(self.proj)["framework_version"], rosbase.VERSION)
-        header = (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text().splitlines()[0]
+        header = (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text(encoding="utf-8").splitlines()[0]
         self.assertTrue(header.endswith("published_doi,venue_status") or "venue_status" in header, header)
-        self.assertIn("k1,10.1/x,verified", (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text())
+        self.assertIn("k1,10.1/x,verified", (self.proj / "ledgers/REFERENCE_VERIFICATION.csv").read_text(encoding="utf-8"))
 
     def test_template_reference_ledger_has_every_column(self):
-        head = (rosctl.FRAMEWORK_ROOT / "templates/project/ledgers/REFERENCE_VERIFICATION.csv").read_text().splitlines()[0]
+        head = (rosctl.FRAMEWORK_ROOT / "templates/project/ledgers/REFERENCE_VERIFICATION.csv").read_text(encoding="utf-8").splitlines()[0]
         self.assertEqual(head.split(","), rosctl.rosrefs.COLUMNS)
 
 
@@ -438,13 +438,13 @@ class TestMaintainerStub(unittest.TestCase):
 class TestGateMemoAndRevision(ProjectCase):
     def test_memoized_check_hands_each_caller_its_own_report(self):
         import rosstages
-        rosstages._MEMO = {}
+        token = rosstages._MEMO.set({})
         try:
             first = rosstages.check_captions(self.proj)
             first.block("caller-added blocker")
             second = rosstages.check_captions(self.proj)
         finally:
-            rosstages._MEMO = None
+            rosstages._MEMO.reset(token)
         self.assertNotIn("caller-added blocker", second.blockers)
 
     def test_revision_gate_enforces_accepted_hermes_rules(self):
@@ -503,7 +503,7 @@ class TestScreeningIndex(unittest.TestCase):
             root = Path(d)
             (root / "ledgers").mkdir()
             (root / "literature").mkdir()
-            with (root / "ledgers/SNOWBALL_CANDIDATES.csv").open("w", newline="") as fh:
+            with (root / "ledgers/SNOWBALL_CANDIDATES.csv").open("w", newline="", encoding="utf-8") as fh:
                 w = csv.writer(fh)
                 w.writerow(["title", "doi", "year", "source_api"])
                 w.writerow(["Release drift in crop models", "10.1000/a", "2020", "openalex"])

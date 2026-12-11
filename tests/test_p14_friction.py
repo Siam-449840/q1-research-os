@@ -192,7 +192,8 @@ class TestRehashData(ProjectCase):
 
     def prov(self):
         import csv
-        return list(csv.DictReader((self.proj / "ledgers/DATA_PROVENANCE.csv").open(encoding="utf-8")))
+        with (self.proj / "ledgers/DATA_PROVENANCE.csv").open(encoding="utf-8-sig") as fh:
+            return list(csv.DictReader(fh))
 
     def test_agent_is_refused(self):
         code, out = quiet(rosctl.main, ["rehash-data", "D3", "--reason", "git status rewrote the index file"])

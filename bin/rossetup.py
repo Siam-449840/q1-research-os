@@ -47,7 +47,7 @@ def data_dir() -> Path:
 
 
 def load_tools(framework_root: Path) -> List[Dict[str, str]]:
-    with (framework_root / SETUP_FILE).open(newline="", encoding="utf-8") as fh:
+    with (framework_root / SETUP_FILE).open(newline="", encoding="utf-8-sig") as fh:
         return list(csv.DictReader(fh))
 
 

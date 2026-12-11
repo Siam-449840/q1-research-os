@@ -34,6 +34,8 @@ class TestAcceptance(TestEndToEnd):
         self.s8_review(); self.approve("review")
         quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
         self.s9_submission(); self.approve("submission")
+        self.write("review/DECISION_LETTER.md", "Dear author, Reviewer 1 asks for the uncertainty of every RMSE and "
+                   "a paired test; please revise and resubmit within sixty days.\n")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
         self.assert_gate("revision")

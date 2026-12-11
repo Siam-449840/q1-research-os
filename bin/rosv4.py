@@ -31,6 +31,7 @@ from rosbase import (
     STATE_FILE,
     STATE_VERSION,
     Report,
+    atomic_write_text,
     protocol_core,
     read_csv,
     read_text,
@@ -604,9 +605,7 @@ def _save_stats_cache(root: Path, path: Optional[Path], entries: Dict[str, dict]
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"schema": 2, "entries": entries}), encoding="utf-8")
-        os.replace(tmp, path)
+        atomic_write_text(path, json.dumps({"schema": 2, "entries": entries}))
     except OSError:
         pass
 

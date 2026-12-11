@@ -13,6 +13,7 @@ import http.client
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import subprocess
@@ -664,7 +665,7 @@ def _deposit_verified_bytes(
 
     had_existing = dest.is_file()
     prev_bytes = dest.read_bytes() if had_existing else None
-    tmp_dest = pdf_dir / f".{key}.pdf.tmp.{os.getpid()}"
+    tmp_dest = pdf_dir / f".{key}.pdf.tmp.{os.getpid()}.{secrets.token_hex(4)}"
     try:
         tmp_dest.write_bytes(raw)
         os.replace(tmp_dest, dest)

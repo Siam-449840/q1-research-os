@@ -117,7 +117,7 @@ class TestPrimaryDataMode(unittest.TestCase):
             row = {"dataset_id": "D1", "origin": "owner-collected", "ethics": "not applicable: survey"}
             text = " | ".join(rosctl.check_participant_ethics(proj, [row]).blockers)
             self.assertIn("needs an ethics approval or exemption reference", text)
-            self.assertIn("data/ETHICS.md missing", text)
+            self.assertIn("data/ETHICS.md: placeholder", text)  # the scaffolded template is not an ethics statement
             (proj / "data/ETHICS.md").write_text("Ethics. " + PROSE * 4, encoding="utf-8")
             row["ethics"] = "approval: University ethics board ref 2025-117"
             self.assertIn("must describe how consent", " ".join(rosctl.check_participant_ethics(proj, [row]).blockers))

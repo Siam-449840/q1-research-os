@@ -58,7 +58,7 @@ def _screening_map(root: Path) -> Dict[str, str]:
     if not path.is_file():
         return {}
     out: Dict[str, str] = {}
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
             doi = rosrefs.norm_doi(row.get("doi") or "")
             if doi:
@@ -213,7 +213,7 @@ def _load_existing(root: Path) -> Dict[str, Dict[str, object]]:
     if not path.is_file():
         return {}
     out: Dict[str, Dict[str, object]] = {}
-    with path.open(newline="", encoding="utf-8") as fh:
+    with path.open(newline="", encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
             rec: Dict[str, object] = {
                 "candidate_id": row.get("candidate_id") or "",

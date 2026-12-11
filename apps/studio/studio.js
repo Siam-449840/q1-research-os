@@ -628,7 +628,7 @@ const VIEWS = {
           " · ", el("span", {class: a.skills_installed ? "" : "muted"}, a.skills_installed ? "✓ " + t("skills_ok") : "✗ " + t("skills_missing"))),
         el("div", {class: "row"},
           a.installed ? el("button", {class: "btn primary small", on: async (e) => { e.stopPropagation(); try {
-            const r = await api("/api/agents/open", {agent: a.id, prompt: taskArea.value}); toast(r.copied ? t("ide_copied") : t("opened"), "ok"); } catch (err) { toast(err.message, "bad"); } }},
+            const r = await api("/api/agents/open", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}); toast(r.copied ? t("ide_copied") : t("opened"), "ok"); } catch (err) { toast(err.message, "bad"); } }},
             icon("open"), t("open_project")) : el("a", {class: "btn small", href: a.url, target: "_blank", rel: "noopener noreferrer"}, t("get_it")),
           a.can_background ? el("button", {class: "btn small", title: t("bg_note"), on: async (e) => { e.stopPropagation(); try {
             const job = await api("/api/agents/run", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}); openDrawer(job); } catch (err) { toast(err.message, "bad"); } }},

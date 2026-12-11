@@ -591,18 +591,21 @@
     "plain": "When the decision letter arrives, every reviewer comment gets a point-by-point response and a traceable change.",
     "you": [
      "Paste the decision letter into review/DECISION_LETTER.md.",
-     "Decide on each response: agree, partly agree, or respectfully disagree."
+     "Decide on each response: agree, partly agree, or respectfully disagree.",
+     "Edit the manuscript yourself or let the AI edit it: after the submission approval, manuscript changes belong to this stage, so the earlier review and human-review approvals stay valid. New data or analysis still re-opens those stages."
     ],
     "ai": [
      "Splits the letter into single comments.",
      "Drafts a response and the exact change for each one.",
-     "Re-runs the checks for every stage the changes touch."
+     "Re-runs the checks for every stage the changes touch.",
+     "Rebuilds the submission PDF (export-docx or export-latex --compile, then render) so the checked PDF matches the revised text."
     ],
     "done": "Every comment has a response and a located change, and the affected checks pass again.",
     "skip": "A missed comment is the most common reason a revision is rejected.",
     "files": [
      "review/DECISION_LETTER.md",
-     "review/RESPONSE_TO_REVIEWERS.md"
+     "review/RESPONSE_TO_REVIEWERS.md",
+     "submission/RENDER_REPORT.md"
     ],
     "judge": [
      "How to answer each reviewer comment; whether to re-run an analysis."
@@ -613,18 +616,21 @@
     "plain": "সিদ্ধান্তের চিঠি এলে রিভিউয়ারের প্রতিটি মন্তব্যের পয়েন্ট ধরে উত্তর আর খুঁজে পাওয়া যায় এমন পরিবর্তন করা হয়।",
     "you": [
      "সিদ্ধান্তের চিঠি review/DECISION_LETTER.md-এ পেস্ট করুন।",
-     "প্রতিটি উত্তরে সিদ্ধান্ত নিন: একমত, আংশিক একমত, নাকি বিনয়ের সাথে দ্বিমত।"
+     "প্রতিটি উত্তরে সিদ্ধান্ত নিন: একমত, আংশিক একমত, নাকি বিনয়ের সাথে দ্বিমত।",
+     "পাণ্ডুলিপি নিজে বা AI দিয়ে সম্পাদনা করুন: submission অনুমোদনের পর পাণ্ডুলিপির পরিবর্তন এই ধাপের, তাই আগের review আর human_review অনুমোদন বাতিল হয় না। নতুন ডেটা বা বিশ্লেষণ অবশ্য সেই ধাপগুলো আবার খোলে।"
     ],
     "ai": [
      "চিঠিটি আলাদা আলাদা মন্তব্যে ভাগ করে।",
      "প্রতিটির উত্তর আর ঠিক কোন পরিবর্তন হবে তার খসড়া লেখে।",
-     "পরিবর্তনে প্রভাবিত প্রতিটি ধাপের check আবার চালায়।"
+     "পরিবর্তনে প্রভাবিত প্রতিটি ধাপের check আবার চালায়।",
+     "সংশোধিত লেখা থেকে submission PDF আবার বানায় (export-docx বা export-latex --compile, তারপর render), যাতে যাচাই করা PDF নতুন লেখার সাথে মেলে।"
     ],
     "done": "প্রতিটি মন্তব্যের উত্তর আর চিহ্নিত পরিবর্তন আছে, প্রভাবিত check আবার পাস করে।",
     "skip": "একটি মন্তব্য বাদ পড়লেই সংশোধিত পেপার সাধারণত প্রত্যাখ্যাত হয়।",
     "files": [
      "review/DECISION_LETTER.md",
-     "review/RESPONSE_TO_REVIEWERS.md"
+     "review/RESPONSE_TO_REVIEWERS.md",
+     "submission/RENDER_REPORT.md"
     ],
     "judge": [
      "প্রতিটি রিভিউয়ার মন্তব্যের উত্তর কীভাবে দেবেন; কোনো বিশ্লেষণ আবার চালাবেন কি না।"

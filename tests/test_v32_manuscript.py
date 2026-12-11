@@ -148,6 +148,7 @@ class TestSeparation(ProjectCase):
     def test_separation_blocks_bulk_tables_missing_pack_and_inline_appendix(self):
         main = self.proj / "manuscript/manuscript.md"
         main.write_text("# T\n## Abstract\nx\n## Appendix\n" + "word " * 1600 + "\n## References\n", encoding="utf-8")
+        (self.proj / "submission/TITLE_PAGE.md").unlink()  # scaffolded since v4.1.1; a deleted one is still caught
         supp = self.proj / "manuscript/supplementary_material.md"
         supp.write_text("| run | value |\n|---|---|\n" + "".join(f"| r{i} | {i} |\n" for i in range(70)), encoding="utf-8")
         rep = rosctl.check_separation(self.proj)

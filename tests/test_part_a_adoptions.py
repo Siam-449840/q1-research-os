@@ -380,7 +380,7 @@ class TestBlindReviewResidue(ProjectCase):
         self.assertIn("DOCX metadata <creator>", joined)
         self.assertIn("residual review comments", joined)
         self.assertIn("tracked changes", joined)
-        self.assertIn("PDF /Author metadata", joined)
+        self.assertIn("PDF author metadata", joined)
 
         # Single-blind journal skips automatically unless force=True
         self.write("submission/JOURNAL_PROFILE.md", "Review model: single-blind peer review\n")

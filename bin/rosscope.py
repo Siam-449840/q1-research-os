@@ -26,7 +26,7 @@ import sysconfig
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-from rosbase import FRAMEWORK_ROOT, Report, read_csv, read_text
+from rosbase import FRAMEWORK_ROOT, Report, atomic_write_text, read_csv, read_text
 
 SCOPE_ALLOWLIST = ".ros/scope_allowlist.json"
 
@@ -597,9 +597,7 @@ def _save_hygiene_cache(root: Path, cache: Dict[str, object]) -> None:
     target = _hygiene_cache_path(root)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_suffix(f".{os.getpid()}.tmp")
-        tmp.write_text(json.dumps({"schema": _HYGIENE_CACHE_VER, "entries": cache["entries"]}), encoding="utf-8")
-        os.replace(tmp, target)
+        atomic_write_text(target, json.dumps({"schema": _HYGIENE_CACHE_VER, "entries": cache["entries"]}))
         cache["dirty"] = False
     except OSError:
         pass
