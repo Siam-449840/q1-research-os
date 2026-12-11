@@ -1427,6 +1427,35 @@ PHASES.update({
                     ]},
 })
 
+PHASES.update({
+ 'v413': {'tests': ['tests.test_v413', 'tests.test_v4_language', 'tests.test_v411_round2'],
+          'mutants': [
+           ('bin/rosbase.py', '    return f"{m.group(1)}e{m.group(2)}" if m else token', '    return token'),
+           ('bin/rosbase.py', '        return max(len(m.group(2) or "") - int(m.group(3)), 0)', '        return len(m.group(2) or "")'),
+           ('bin/rosbase.py', '    t = sci_to_e(split_ineq(token)[1]).replace(",", "").replace("−", "-").rstrip("%")', '    t = split_ineq(token)[1].replace(",", "").replace("−", "-").rstrip("%")'),
+           ('bin/roschecks.py', '            is_int = "." not in tok and not tok.endswith("%") and val == int(val)  # 1e-4 is not an integer', '            is_int = val == int(val)'),
+           ('bin/rosstats.py', '    m = _SCI_P_RE.fullmatch(tok.strip().translate(_SUPERSCRIPT))', '    m = _SCI_P_RE.fullmatch(tok.strip())'),
+           ('bin/rosbase.py', '                os.replace(tmp, path)\n                break', '                break'),
+           ('bin/rosbase.py', '        if tmp.exists():\n            tmp.unlink()', '        pass'),
+           ('bin/rosbase.py', '        with tmp.open("w", newline="", encoding="utf-8") as fh:', '        with tmp.open("w", encoding="utf-8") as fh:'),
+           ('bin/rosrefs.py', '        return min(float(raw), MAX_RETRY_AFTER_S)', '        return float(raw)'),
+           ('bin/rosrefs.py', '    return 2.0 * (2 ** attempt)', '    return 2.0'),
+           ('bin/rosrefs.py', 'HTTP_ATTEMPTS = 3', 'HTTP_ATTEMPTS = 2'),
+           ('bin/rosrefs.py', '            if exc.code in (429, 500, 502, 503, 504) and not last:', '            if exc.code in (500, 502, 503, 504) and not last:'),
+           ('bin/rossearch.py', '        params["maxdate"] = "3000"  # E-utilities ignores mindate unless maxdate is also given', '        pass'),
+           ('bin/rossearch.py', '    params = {"db": "pubmed", "term": query, "retmax": str(limit), "retmode": "json", "tool": PUBMED_TOOL}', '    params = {"db": "pubmed", "term": query, "retmax": str(limit), "retmode": "json"}'),
+           ('bin/rossearch.py', '    return "(" + " AND ".join(f"all:{w}" for w in words) + ")"', '    return "(" + " ".join(f"all:{w}" for w in words) + ")"'),
+           ('bin/rossearch.py', '    if ":" in q or re.search(r"\\b(?:AND|OR|ANDNOT)\\b", q):', '    if False:'),
+           ('bin/rossearch.py', '        q += f" AND submittedDate:[{year_from.strip()}01010000 TO 300001010000]"', '        pass'),
+           ('bin/roschecks.py', '        if sci_to_e(m.group(0)).split("e")[-1].lstrip("+-").lstrip("0") == v.lstrip("0"):', '        if m.group(0).split("e")[-1].lstrip("+-").lstrip("0") == v.lstrip("0"):'),
+           ('bin/roschecks.py', '    if not v.isdigit():', '    if not v:'),
+           ('bin/rosauto.py', '    if len(rows) > 1 and not key_unique:', '    if False:'),
+           ('bin/roslang.py', '    r"(?<!the\\s)(?<!our\\s)(?<!these\\s)(?<!archived\\s)(?<!similar\\s)(?<!same\\s)results\\s+in"', '    r"results\\s+in"'),
+           ('bin/roslang.py', '    r"cause(?!\\s+of\\b)(?=\\s+[\\w(])|"', '    r"cause(?!\\s+of\\b)|"'),
+          ]},
+})
+
+
 # v1.5 is the only phase that runs the whole suite for every mutant, and mutants inside a phase run one after
 # another, so it alone set the wall time of a full run. Split it into parts that run on parallel workers:
 # same mutants, same full suite, nothing weakened. The parts go first because they are the slowest.
