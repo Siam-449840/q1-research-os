@@ -1245,7 +1245,7 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '                rows = located or rows', '                rows = rows'),
                           (None, '    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))', '    return bool(_TRAIN_SOURCE_RE.search(blob))'),
                           ('core/ERROR_CONTROLS.csv', 'C136;C38,', 'C136;C40,'),
-                          ('CITATION.cff', 'version: 4.1.0', 'version: 3.2.0')]},
+                          ('CITATION.cff', 'version: 4.1.1', 'version: 4.1.0')]},
  'v411_hardening_3': {'tests': ['tests.test_v411_hardening'],
                       'mutants': [
                           (None, '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|\\b(?:SE|SD|SEM|s\\.e\\.|z)\\s*[=:]|', '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|'),
@@ -1382,6 +1382,23 @@ PHASES.update({
  'v411_prompts': {'tests': ['tests.test_v4_prompts'],
                     'mutants': [
                      ('bin/rosprompts.py', '            "- Status: UNKNOWN — needs researcher\\n"', '            "- Status: missing\\n"'),
+                    ]},
+})
+
+PHASES.update({
+ 'v411_release': {'tests': ['tests.test_desktop'],
+                    'mutants': [
+                     ('packaging/release_guard.py', '    if released and shipped:', '    if shipped:'),
+                     ('packaging/release_guard.py', '    if released and shipped:', '    if released:'),
+                     ('packaging/release_guard.py', '|templates|domains|knowledge|examples)/|^tools\\.lock$")', '|templates|domains|knowledge|examples)/")'),
+                     ('packaging/release_guard.py', 'SHIPPED = re.compile(r"^(bin|apps|', 'SHIPPED = re.compile(r"^(bin.*|apps|'),
+                     ('packaging/release_guard.py', '    shipped = [p for p in changed if SHIPPED.match(p)]', '    shipped = [p for p in changed if SHIPPED.search(p) or p]'),
+                     ('packaging/release_guard.py', '    print(f"publish={\'false\' if released else \'true\'}")', '    print("publish=true")'),
+                     ('packaging/release_guard.py', '        changed = diff.stdout.split()', '        changed = []'),
+                     ('.github/workflows/release.yml', '    branches: [main]\n', ''),
+                     ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),
+                     ('.github/workflows/ci.yml', '        run: python3 packaging/release_guard.py --since', '        run: echo packaging/release_guard.py --since'),
+                     ('CHANGELOG.md', '## 4.1.1 (2026-12-11)', '### 4.1.1 (2026-12-11)'),
                     ]},
 })
 

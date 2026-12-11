@@ -7,6 +7,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tags, for the release guard
+      - name: App changes ship under a new VERSION (main auto-releases the desktop app)
+        if: github.event_name == 'pull_request'
+        run: python3 packaging/release_guard.py --since "${{ github.event.pull_request.base.sha }}"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

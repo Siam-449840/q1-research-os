@@ -1,11 +1,15 @@
 # Desktop builds: a macOS .dmg, a Windows setup .exe (+ portable .zip) and a Linux .deb (+ .tar.gz).
 # - pull request touching packaging: build and smoke-test on all three systems (artifacts kept 7 days, no release)
+# - push to main whose VERSION has no tag yet: build, then publish GitHub Release vVERSION automatically, so the
+#   download links always serve the code on main (packaging/release_guard.py decides; it fails main if app files
+#   changed after a release without a VERSION bump)
 # - tag vX.Y.Z (must equal VERSION in bin/rosbase.py): build, then publish a GitHub Release with the files
 # - manual run: build only
 name: release
 
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   pull_request:
     paths:
@@ -18,14 +22,38 @@ on:
       - "domains/**"
       - "knowledge/**"
       - "tools.lock"
+      - "examples/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # tags, so the guard knows which versions are already released
+      - id: v
+        shell: bash
+        run: |
+          python3 packaging/release_guard.py > out.txt
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then sed -i 's/^publish=.*/publish=true/' out.txt; fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then sed -i 's/^publish=.*/publish=false/' out.txt; fi
+          cat out.txt | tee -a "$GITHUB_OUTPUT"
+
   test:
+    needs: version
+    if: github.event_name != 'push' || needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -38,7 +66,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
   build:
-    needs: test
+    needs: [version, test]
     strategy:
       fail-fast: false
       matrix:
@@ -99,7 +127,7 @@ jobs:
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
           WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=""; fi
+          if [ "${{ needs.version.outputs.publish }}" = true ]; then V="${{ needs.version.outputs.version }}"; else V=""; fi
           python packaging/build.py --smoke ${V:+--version "$V"}
       - uses: actions/upload-artifact@v4
         with:
@@ -109,8 +137,8 @@ jobs:
           retention-days: 7
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, build]
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -125,8 +153,11 @@ jobs:
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.version.outputs.version }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Q1 Research Studio ${GITHUB_REF_NAME}" \
+          # a tag push publishes that tag; a main push creates the tag on the merged commit
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then WHERE=(--verify-tag); else WHERE=(--target "$GITHUB_SHA"); fi
+          gh release create "$TAG" dist/* \
+            --title "Q1 Research Studio $TAG" \
             --notes-file packaging/RELEASE_NOTES.md \
-            --verify-tag
+            "${WHERE[@]}"

@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.1.1 (2026-12-11) — Hardening, cross-platform fixes and automatic desktop releases
+
+No new research features; this release fixes what two full audits found (PR #29).
+
+- **Five stage showstoppers fixed:** human review no longer revokes its own approval when you edit the manuscript;
+  revision no longer freezes or loops and requires `review/DECISION_LETTER.md` plus a fresh render; double-blind
+  exports drop author names from LaTeX and DOCX metadata and C137 also reads PDF UTF-16/XMP authors; LaTeX-first
+  journals render from the `export-latex` PDF; browsing stages in the Studio no longer arms C128.
+- **Windows:** UTF-8 everywhere (no cp1252 crashes), retry when another process holds `.ros/state.json`, LibreOffice on
+  a private profile.
+- **Safety under concurrency:** per-thread gate memo, locked manifest cache and hash-chain appends.
+- **Literature tools:** Zotero 7 read while running (WAL), OpenAlex author names, saved Semantic Scholar key used,
+  two ReDoS bypasses closed in Hermes rules.
+- **Releases:** every merge to `main` that bumps VERSION now builds and publishes the desktop apps automatically
+  (`packaging/release_guard.py`); a PR that changes app files without a new VERSION fails CI.
+- 683 tests, 756 mutants (all killed in their phases), CI green on macOS, Windows and Ubuntu.
+
 ## 4.1.0 (2026-12-09) — Competitor Parity & Zero-Friction Research Ergonomics
 
 Closes all five remaining honest gaps identified in `docs/competitors/BENCHMARK.md` while keeping a 100% pure-stdlib MIT core, zero AGPL dependencies, zero shadow-library/scraping code, and fail-closed provenance:
