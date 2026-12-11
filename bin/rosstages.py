@@ -865,17 +865,37 @@ def check_execution(root: Path, state: dict) -> Report:
     return rep
 
 
+_TRAIN_SOURCE_RE = re.compile(
+    r"(?<![a-z])(?:train(?:ing)?)(?:[\s_-]?(?:set|data|split|fold|score|loss|fit))?(?![a-z])"
+    r"(?![\s_/-]*(?:test|val|validation|holdout|hold-out|eval))", re.I)
+_NOT_TRAIN_RE = re.compile(r"\b(?:(?:after|before)\s+|post[- ]?|pre[- ]?)training\b|\btrained\s+on\b|\bheld[- ]out\b", re.I)
+
+
+def _from_training(r: Dict[str, str]) -> bool:
+    blob = " ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])
+    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))
+
+
 def check_metric_split(root: Path) -> Report:
-    """A performance number may not be traced only to training-set results. [E47]"""
+    """A performance number may not be traced only to training-set results. [E47]
+
+    Provenance rows are matched by their manuscript_location (file:line) first, so a training value that happens to
+    equal a held-out value elsewhere neither blocks the held-out line nor hides a training-set metric."""
     rep = Report("metric split")
     prov = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
-    for line in manuscript_text(root).splitlines():
-        if not METRIC_RE.search(line):
-            continue
-        for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
-            rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
-            if rows and all(TRAIN_RE.search(" ".join([r.get("locator", ""), r.get("results_file", ""), r.get("notes", "")])) for r in rows):
-                rep.block(f"performance value {tok} comes from training data ('{line.strip()[:60]}'); report held-out results [E47]")
+    for mf in manuscript_files(root):
+        rel = mf.relative_to(root).as_posix()
+        for lineno, line in enumerate(body_without_references(read_text(mf)).splitlines(), 1):
+            if not METRIC_RE.search(line):
+                continue
+            here = f"{rel}:{lineno}"
+            for tok in NUMBER_RE.findall(line) + LEADING_DOT_RE.findall(line):
+                rows = [r for r in prov if number_matches(tok, r.get("value", ""))]
+                located = [r for r in rows if r.get("manuscript_location", "").strip() == here]
+                rows = located or rows
+                if rows and all(_from_training(r) for r in rows):
+                    rep.block(f"{here}: performance value {tok} comes from training data ('{line.strip()[:60]}'); "
+                              "report held-out results [E47]")
     return rep
 
 

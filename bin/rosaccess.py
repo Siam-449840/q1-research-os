@@ -39,7 +39,8 @@ BLOCKED_HOSTS = ("sci-hub", "libgen", "library.lol", "z-lib", "zlibrary", "z-lib
 SECRET_PARAM_RE = re.compile(r"((?:email|api_?key|apikey|insttoken|token)=)[^&#]*", re.I)
 HANDOFF = ("not obtained automatically. Legal next steps: your institution's access (EZproxy, OpenAthens, library "
            "portal) or Research4Life if eligible, in your own logged-in browser; or ask the author. Save the PDF as "
-           "literature/pdfs/{key}.pdf and re-run `rosctl fetch-text {key}`")
+           "literature/pdfs/{key}.pdf and re-run `rosctl fetch-text {key}`, or register a downloaded file with "
+           "`rosctl deposit <file> --key {key}` (step-by-step: `rosctl access-help {key}`)")
 ZOTERO_SQL = """
 SELECT ia.path, att.key FROM items i
 JOIN itemData d ON d.itemID = i.itemID JOIN fields f ON f.fieldID = d.fieldID
@@ -206,8 +207,16 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
 
 
 def pdf_to_text(data: bytes) -> str:
+    """'' when pdftotext is missing, crashes or hangs: callers then treat the PDF as unreadable (never as read)."""
     if not shutil.which("pdftotext"):
         return ""
+    try:
+        return _pdf_to_text(data)
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
+
+
+def _pdf_to_text(data: bytes) -> str:
     r = subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=300)
     text = r.stdout.decode("utf-8", "replace")
     if r.returncode == 0 and text.strip():
@@ -235,7 +244,7 @@ def zotero_pdf(data_dir: Path, doi: str) -> Optional[Path]:
     db = data_dir / "zotero.sqlite"
     if not db.is_file():
         raise RuntimeError(f"{db} not found")
-    uri = "file:" + urllib.parse.quote(str(db)) + "?mode=ro&immutable=1"
+    uri = db.resolve().as_uri() + "?mode=ro&immutable=1"  # as_uri: correct on Windows (file:///C:/...) too
     try:
         with closing(sqlite3.connect(uri, uri=True)) as con:
             rows = con.execute(ZOTERO_SQL, (doi, f"https://doi.org/{doi}", f"doi:{doi}")).fetchall()
@@ -656,8 +665,12 @@ def _deposit_verified_bytes(
     had_existing = dest.is_file()
     prev_bytes = dest.read_bytes() if had_existing else None
     tmp_dest = pdf_dir / f".{key}.pdf.tmp.{os.getpid()}"
-    tmp_dest.write_bytes(raw)
-    os.replace(tmp_dest, dest)
+    try:
+        tmp_dest.write_bytes(raw)
+        os.replace(tmp_dest, dest)
+    finally:
+        if tmp_dest.exists():
+            tmp_dest.unlink()
     digest = hashlib.sha256(raw).hexdigest()
 
     lad = Ladder(

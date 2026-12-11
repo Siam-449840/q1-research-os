@@ -53,6 +53,9 @@ CLAUDE_REQUIRED_DENY = [
     "Edit(/ledgers/RETAINED_RUNS.jsonl)", "Write(/ledgers/RETAINED_RUNS.jsonl)",
     "Edit(/ledgers/RUN_LOG.csv)", "Write(/ledgers/RUN_LOG.csv)",
     "Edit(/protocol/OWNER_METHOD.md)", "Write(/protocol/OWNER_METHOD.md)",
+    "Edit(/ledgers/REFERENCE_VERIFICATION.csv)", "Write(/ledgers/REFERENCE_VERIFICATION.csv)",
+    "Edit(/ledgers/DEPENDENCY_VERIFICATION.csv)", "Write(/ledgers/DEPENDENCY_VERIFICATION.csv)",
+    "Edit(/ledgers/CHECKLIST_OVERRIDES.csv)", "Write(/ledgers/CHECKLIST_OVERRIDES.csv)",
     "Bash(rosctl approve *)", "Bash(rosctl relock-tests *)",
     "Bash(rosctl ack-injection *)", "Bash(rosctl checklist remove *)",
     "Bash(rosctl retain-run *)", "Bash(rosctl rehash-data *)",
@@ -68,7 +71,8 @@ CLAUDE_REQUIRED_DENY = [
 ]
 MIN_REVIEW_WORDS = 150
 SELF_REVIEWERS = {"", "self", "author", "authors", "writer", "drafting agent"}
-AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT"]
+AGENT_ENV_MARKERS = ["CLAUDECODE", "AI_AGENT", "CODEX_SANDBOX", "CODEX_MANAGED_BY_NPM", "GEMINI_CLI", "ANTIGRAVITY_AGENT",
+                     "OPENCODE"]  # OpenCode is also caught by its process name (AGENT_PROCESS_NAMES)
 AGENT_PROCESS_NAMES = {"claude", "codex", "opencode", "gemini", "agy", "antigravity", "cursor-agent", "aider"}  # gemini kept: approval refusal must still spot it
 STATE_FILE = Path(".ros/state.json")
 # stage order, labels, gates and approvals: core/STAGES.csv (loaded below, after read_csv)

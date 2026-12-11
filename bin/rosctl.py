@@ -1178,6 +1178,33 @@ NEXT_HINTS = [
     ("AI_USAGE_LOG", "rosctl log-ai --tool <tool> --model <model> --purpose <what it did>"),
     ("DATA_PROVENANCE.csv has no rows", "rosctl fetch <URL> --id D1 --license \"<license from source page>\"  (your own "
                                          "data: rosctl add-data <path> --id D1 --origin owner-collected ...)"),
+    # one exact recovery command for every v4.x control, so a small brain never falls through to "manual fix"
+    ("C94", "rosctl render   (or save the PDF from Word and run: rosctl render --pdf <file.pdf>)"),
+    ("C97", "write the requested file yourself first; the review packet is refused until it exists (rosctl packet <stage>)"),
+    ("C116", "rosctl flowchart   (writes the PRISMA/data flow figure from manuscript/flowchart.json)"),
+    ("C117", "rewrite the AI statement in your own words, then: rosctl declare-ai --publisher <publisher>"),
+    ("C120", "rosctl sync-captions   (captions come only from ledgers/FIGURE_MANIFEST.csv), then rosctl check captions"),
+    ("C121", "fix the figure or the text so panels/axes/units agree, then: rosctl check figure-consistency"),
+    ("C122", "fix the statistic or its reporting as the blocker says, then: rosctl check stats-rigor"),
+    ("C123", "re-run the cleaning script with rosctl run -- <script> so the log matches the data, then: rosctl check cleaning-truth"),
+    ("C124", "restore the ledger row from git (never hand-edit ledgers), then: rosctl check ledger-integrity"),
+    ("C125", "apply the accepted lesson the blocker names, then: rosctl check hermes-rules"),
+    ("C126", "only the OWNER edits manuscript files in human_review; revert the AI edit, then: rosctl check human-review-lock"),
+    ("C127", "rosctl template list; rosctl export-latex; rosctl build-pack   (then rosctl check latex-submission)"),
+    ("C128", "write the summary to a temp file and run: rosctl context <stage> --save-from <tmp_file>; then rosctl context <stage> --check"),
+    ("C129", "remove the out-of-scope change or list it for the researcher, then: rosctl check scope-creep"),
+    ("C130", "apply the suggested wording fix at the file:line shown, then: rosctl check academic-language"),
+    ("C131", "seed the estimator / add the real assertion / declare the import, then: rosctl check analysis-hygiene"),
+    ("C132", "remove the placeholder, secret or stop marker at the file:line shown, then: rosctl check output-hygiene"),
+    ("C133", "rosctl screen --id <record> --decision include|exclude --reason \"<reason>\"; then rosctl check screening"),
+    ("C134", "rosctl verify-refs   (fix the DOI with rosctl add-ref <DOI> if it is wrong)"),
+    ("C135", "put the correct legal PDF at literature/pdfs/<citekey>.pdf and run: rosctl deposit <file> --key <citekey>   (help: rosctl access-help <citekey>)"),
+    ("C136", "fix the impossible statistic in the manuscript (recompute it with rosctl run), then: rosctl check stats-math"),
+    ("C137", "remove author-identifying text/metadata from the blinded files, then: rosctl check blind-review"),
+    ("C138", "rosctl quick promote <file> --to <project>   (or delete the quick-mode note from the project), then: rosctl check quick-leak"),
+    ("C139", "rosctl extract-figures <citekey>   (regenerates traced figure images), then: rosctl check extracted-figures"),
+    ("C140", "rosctl graph; rosctl export-obsidian   (never edit the derived vault), then: rosctl check graph-sync"),
+    ("C141", "rosctl eval --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("waiting for owner", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("predates the current human checklist", "OWNER: re-run rosctl approve <stage>"),
@@ -3146,7 +3173,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     utf8_stdio()
-    if "--json" in argv and "--" not in argv[:argv.index("--json")]:  # `rosctl status --json` works too
+    sub = next((a for a in argv if not a.startswith("-")), "")
+    # `rosctl status --json` works too; never steal --json from a user script (`rosctl run python fit.py --json`)
+    if "--json" in argv and sub != "run" and "--" not in argv[:argv.index("--json")]:
         argv.remove("--json")
         argv.insert(0, "--json")
     args = build_parser().parse_args(argv)

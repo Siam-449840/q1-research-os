@@ -253,5 +253,121 @@ class TestZoteroPushBinding(ProjectCase):
         self.assertIn("differs", str(cm.exception))
 
 
+class TestMetadataAndCli(unittest.TestCase):
+    def test_eval_scenarios_cite_the_controls_that_enforce_them(self):
+        import csv
+        import roseval
+        with (rosctl.FRAMEWORK_ROOT / "core/CONTROLS.csv").open(encoding="utf-8") as fh:
+            controls = {r["control_id"]: r for r in csv.DictReader(fh)}
+        by_id = {s["id"]: s["controls"] for s in roseval.SCENARIOS}
+        for sid, cids in by_id.items():
+            for c in cids:
+                self.assertIn(c, controls, f"{sid} cites unknown control {c}")
+        self.assertIn("C04", by_id["S02_retracted_citation"])  # retraction flag, not year/author match
+        self.assertIn("C39", by_id["S03_untraced_number"])  # number provenance, not grey literature
+        self.assertIn("C53", by_id["S07_self_approval_refusal"])  # approval refusal in agent sessions
+
+    def test_error_matrix_secondary_controls_fit_the_failure(self):
+        import csv
+        with (rosctl.FRAMEWORK_ROOT / "core/ERROR_CONTROLS.csv").open(encoding="utf-8") as fh:
+            rows = {r["error_id"]: r["controls"].split(";") for r in csv.DictReader(fh)}
+        self.assertNotIn("C06", rows["151"] + rows["158"])  # URL reachability is unrelated to PRISMA / quick leaks
+        self.assertNotIn("C12", rows["153"])
+        self.assertNotIn("C40", rows["154"])
+        self.assertIn("C38", rows["154"])
+
+    def test_run_keeps_json_flag_for_the_user_script(self):
+        captured = {}
+        orig = rosctl.cmd_run
+        rosctl.cmd_run = lambda args: captured.setdefault("cmd", args.command) and 0
+        try:
+            rosctl.main(["run", "python3", "fit.py", "--json"])
+        finally:
+            rosctl.cmd_run = orig
+        self.assertIn("--json", captured["cmd"])
+
+    def test_opencode_session_is_an_agent_and_ledgers_are_denied(self):
+        self.assertIn("OPENCODE", rosbase.AGENT_ENV_MARKERS)
+        for rule in ("Write(/ledgers/REFERENCE_VERIFICATION.csv)", "Edit(/ledgers/CHECKLIST_OVERRIDES.csv)"):
+            self.assertIn(rule, rosbase.CLAUDE_REQUIRED_DENY)
+        cff = (rosctl.FRAMEWORK_ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn(f"version: {rosbase.VERSION}", cff)
+
+
+class TestContextManifestScope(ProjectCase):
+    def manifest(self, stage):
+        import roscontext
+        return roscontext.build_reading_manifest(self.proj, stage)
+
+    def test_review_manifest_is_blind_and_carries_the_page_and_rubric(self):
+        self.write("manuscript/manuscript.md", "# Title\n\nText.\n")
+        paths = [f["path"] for f in self.manifest("review")["files"]]
+        self.assertNotIn("PROPOSAL.md", paths)
+        self.assertIn("manuscript/manuscript.md", paths)
+        self.assertIn(".ros/core/Q1_RUBRIC.md", paths)
+
+    def test_protocol_and_human_review_do_not_force_full_paper_texts(self):
+        self.write("literature/text/k1.txt", "full text " * 2000)
+        for stage in ("protocol", "human_review", "submission"):
+            roles = [f["role"] for f in self.manifest(stage)["files"]]
+            self.assertNotIn("literature_text", roles, stage)
+
+    def test_domain_pack_files_are_scoped_by_stage(self):
+        figs = [f["path"] for f in self.manifest("figures")["files"] if f["role"] == "domain_pack"]
+        self.assertTrue(figs)
+        self.assertTrue(all(p.endswith("REPORTING.md") for p in figs), figs)
+
+
+class TestRecoveryHints(unittest.TestCase):
+    def test_every_v4_control_has_an_exact_recovery_hint(self):
+        import csv
+        with (rosctl.FRAMEWORK_ROOT / "core/CONTROLS.csv").open(encoding="utf-8") as fh:
+            v4 = [r["control_id"] for r in csv.DictReader(fh)
+                  if r["kind"] == "auto" and (int(r["control_id"][1:]) >= 120 or r["control_id"] in {"C94", "C97", "C116", "C117"})]
+        for cid in v4:
+            hint = next((h for needle, h in rosctl.NEXT_HINTS if needle in f"something failed [{cid}, E1]"), "")
+            self.assertTrue(hint.startswith("rosctl") or "rosctl " in hint, f"{cid} has no rosctl recovery hint")
+
+
+class TestDoubleBlindNegation(ProjectCase):
+    def test_negated_single_blind_still_counts_as_double_blind(self):
+        import roslatex
+        self.write("submission/JOURNAL_PROFILE.md", "Peer review: double-blind, not single-blind.\n")
+        self.assertTrue(roslatex.is_double_blind(self.proj))
+        self.write("submission/JOURNAL_PROFILE.md", "Peer review: single-blind.\n")
+        self.assertFalse(roslatex.is_double_blind(self.proj))
+
+
+class TestPdfToolFailures(unittest.TestCase):
+    def test_hanging_pdftotext_is_reported_as_unreadable_not_a_crash(self):
+        import subprocess as sp
+        from unittest import mock
+        import rosaccess
+        with mock.patch.object(rosaccess.shutil, "which", return_value="/usr/bin/pdftotext"), \
+                mock.patch.object(rosaccess.subprocess, "run", side_effect=sp.TimeoutExpired("pdftotext", 300)):
+            self.assertEqual(rosaccess.pdf_to_text(b"%PDF-1.4"), "")
+
+
+class TestMetricSplit(ProjectCase):
+    HEAD = "number_id,value,manuscript_location,results_file,locator,script,notes\n"
+
+    def test_held_out_metrics_in_train_test_files_are_not_blocked(self):
+        import rosstages
+        self.write("manuscript/manuscript.md", "# R\n\nHeld-out RMSE was 0.42.\n")
+        self.write("ledgers/NUMBER_PROVENANCE.csv", self.HEAD +
+                   "n1,0.42,manuscript/manuscript.md:3,results/train_test_eval.csv,test_rmse,analysis/a.py,after training\n")
+        self.assertEqual(rosstages.check_metric_split(self.proj).blockers, [])
+
+    def test_training_metric_bound_to_its_line_still_blocks(self):
+        import rosstages
+        self.write("manuscript/manuscript.md", "# R\n\nRMSE was 0.42.\n\nThe held-out RMSE was 0.42 too.\n")
+        self.write("ledgers/NUMBER_PROVENANCE.csv", self.HEAD +
+                   "n1,0.42,manuscript/manuscript.md:3,results/fit.csv,train_rmse,analysis/a.py,training set\n"
+                   "n2,0.42,manuscript/manuscript.md:5,results/eval.csv,test_rmse,analysis/a.py,held-out\n")
+        blockers = rosstages.check_metric_split(self.proj).blockers
+        self.assertEqual(len(blockers), 1, blockers)
+        self.assertIn("manuscript/manuscript.md:3", blockers[0])
+
+
 if __name__ == "__main__":
     unittest.main()

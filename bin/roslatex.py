@@ -1113,7 +1113,15 @@ def is_double_blind(root: Path) -> bool:
     blob = read_text(root / "submission/JOURNAL_PROFILE.md") + "\n" + read_text(root / "submission/REQUIREMENTS.csv")
     if not blob.strip():
         return False
-    return bool(DOUBLE_BLIND_RE.search(blob)) and not bool(SINGLE_OR_OPEN_RE.search(blob))
+    return _affirmed(DOUBLE_BLIND_RE, blob) and not _affirmed(SINGLE_OR_OPEN_RE, blob)
+
+
+_NEG_BEFORE_RE = re.compile(r"\b(?:not|no|never|neither|nor|rather\s+than|instead\s+of|unlike)\b[^.;\n]{0,25}$", re.I)
+
+
+def _affirmed(rx: "re.Pattern[str]", blob: str) -> bool:
+    """A match that is not negated: "double-blind, not single-blind" must not count as single-blind (fail-open)."""
+    return any(not _NEG_BEFORE_RE.search(blob[max(0, m.start() - 40):m.start()]) for m in rx.finditer(blob))
 
 
 def _title_page_authors(root: Path) -> List[str]:
