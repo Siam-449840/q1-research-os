@@ -167,7 +167,15 @@ def smoke(version: str) -> None:
         _step("frozen context", [exe, rosctl, "context", "intake"], env, cwd=proj)
         _step("frozen writing-profile", [exe, rosctl, "writing-profile", "show"], env, cwd=proj)
         _step("frozen gate", [exe, rosctl, "gate", "intake"], env, cwd=proj, ok=(0, 1))  # 1 = blockers listed
-    print("smoke: frozen bundle parity + --help + init / doctor / status / context / gate OK")
+        # beyond init/gate: code paths the source tests never run frozen (4.1.2 shipped with every HTTPS call broken)
+        example = bundle_root / "examples" / "agriculture-rice-yield-transfer" / "PROPOSAL.md"
+        _step("frozen lint-proposal", [exe, rosctl, "lint-proposal", example], env, cwd=proj, ok=(0, 1))
+        _step("frozen template list", [exe, rosctl, "template", "list"], env, cwd=proj)
+        _step("frozen config show", [exe, rosctl, "config", "show"], env, cwd=proj)
+        _step("frozen https (OpenAlex)", [exe, rosctl, "quick", "search", "rice yield", "--source", "openalex",
+                                          "--limit", "1", "--out", Path(tmp) / "quick"], env, cwd=proj)
+    print("smoke: frozen bundle parity + --help + init / doctor / status / context / gate / lint / template / config "
+          "/ HTTPS OK")
 
 
 def mac_sign_and_notarize(dmg: Path) -> None:
