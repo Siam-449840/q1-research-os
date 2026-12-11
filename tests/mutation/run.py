@@ -7,7 +7,7 @@ restored. Outcomes: KILLED, SURVIVED, TIMEOUT (the tests hung; counted as failur
 target text is not found) and ERROR (ambiguous target, failing baseline, or a worktree left dirty). Any SURVIVED,
 TIMEOUT, SKIPPED or ERROR makes the exit code 1.
 
-Usage: python3 tests/mutation/run.py [phase ...] [--workers 1|2] [--timeout SECONDS] [--log FILE]
+Usage: python3 tests/mutation/run.py [phase ...] [--workers 1-4] [--timeout SECONDS] [--log FILE]
 """
 import argparse
 import json

@@ -1273,3 +1273,10 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '        names.append(re.sub(r"\\.exe$", "", name.strip().lower()))', '        names.append(name)'),
                           (None, '        index(len(rows) - 1, rows[-1])\n', ''),
                           (None, '            text = page_texts[i - 1] if i - 1 < len(page_texts) else ""', '            text = page_texts[0]')]}}
+
+# v1.5 is the only phase that runs the whole suite for every mutant, and mutants inside a phase run one after
+# another, so it alone set the wall time of a full run. Split it into parts that run on parallel workers:
+# same mutants, same full suite, nothing weakened. The parts go first because they are the slowest.
+_V15 = PHASES.pop('v1.5')['mutants']
+PHASES = {**{f'v1.5{s}': {'tests': None, 'mutants': _V15[i:i + 5]} for s, i in zip('abcd', range(0, len(_V15), 5))},
+          **PHASES}
