@@ -18,6 +18,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+import rosbase  # noqa: E402
+
 ROS_ROOT = Path(__file__).resolve().parent.parent
 ELEMENTS_CSV = ROS_ROOT / "core/SUBMISSION_ELEMENTS.csv"
 GUIDELINES_CSV = ROS_ROOT / "core/GUIDELINES.csv"
@@ -406,7 +408,7 @@ def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "articl
     rows = [r for r in (_exemplar_row(w) for w in works.get("results") or [] if isinstance(w, dict)) if r["oa_url"]]
     path = root / EXEMPLARS
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=EXEMPLAR_HEADER, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

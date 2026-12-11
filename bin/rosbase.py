@@ -383,10 +383,18 @@ def save_state(root: Path, state: dict) -> None:
 
 
 def atomic_write_text(path: Path, text: str) -> None:
-    """Unique temp name per writer, so two processes saving at once never share (and corrupt) one temp file."""
+    with atomic_open(path) as fh:
+        fh.write(text)
+
+
+@contextlib.contextmanager
+def atomic_open(path: Path):
+    """Write `path` (text, utf-8, newline="") through a unique temp file, then swap it in: a crash or a full disk
+    mid-write leaves the old file whole, and two processes saving at once never share one temp file."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
-        tmp.write_text(text, encoding="utf-8")
+        with tmp.open("w", newline="", encoding="utf-8") as fh:
+            yield fh
         for attempt in range(100):
             try:
                 os.replace(tmp, path)

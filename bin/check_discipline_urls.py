@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 from rosrefs import http_fetch  # noqa: E402
+import rosbase  # noqa: E402
 
 WORKERS = 8
 STATUS_COLUMNS = {"source_url": ("url_status", "url_checked"), "official_url": ("url_status", "url_checked")}
@@ -40,7 +41,7 @@ def main(argv: list) -> int:
     for r in rows:
         if r[column]:
             r[status_col], r[date_col] = str(status[r[column]]), today
-    with registry.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(registry) as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

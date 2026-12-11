@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosbase
 import rosaccess
 import rosrefs
 
@@ -56,7 +57,7 @@ def _upgrade_header(path: Path, header: List[str]) -> List[str]:
     if not missing:
         return old
     full = old + missing
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=full, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)

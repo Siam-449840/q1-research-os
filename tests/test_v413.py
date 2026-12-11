@@ -1,14 +1,18 @@
 """v4.1.3: each test fails on v4.1.2."""
 from __future__ import annotations
 
+import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
 import rosbase  # noqa: E402
 import roschecks  # noqa: E402
+import rosscreen  # noqa: E402
 import rosstats  # noqa: E402
 
 
@@ -42,6 +46,38 @@ class TestScientificNotation(unittest.TestCase):
         bad, = rosstats.check_text("t(20) = 9.10, p = 3.4×10⁻⁵")
         self.assertFalse(bad.consistent)
         self.assertEqual(bad.problem, "")
+
+
+class TestAtomicWrites(unittest.TestCase):
+    """A crash mid-write used to leave a half-written ledger (screening log, verification, provenance...)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "ledgers" / "SCREENING_LOG.csv"
+        self.path.parent.mkdir()
+        self.path.write_text("record_id,title\nR1,kept\n", encoding="utf-8")
+
+    def test_failure_mid_write_keeps_the_old_file_and_no_temp(self):
+        rows = [{"record_id": "R1", "title": "new"}, {"record_id": "R2", "title": object()}]
+        with mock.patch.object(rosscreen.csv.DictWriter, "writerow", side_effect=[None, OSError("disk full")]):
+            with self.assertRaises(OSError):
+                rosscreen._write_rows(self.path, rows)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "record_id,title\nR1,kept\n")
+        self.assertEqual([p.name for p in self.path.parent.iterdir()], ["SCREENING_LOG.csv"])
+
+    def test_success_replaces_whole_file_with_unix_newlines(self):
+        with rosbase.atomic_open(self.path) as fh:
+            fh.write("a\nb\n")
+        self.assertEqual(self.path.read_bytes(), b"a\nb\n")
+
+    def test_no_ledger_is_rewritten_in_place(self):
+        offenders = []
+        for f in sorted((ROOT / "bin").glob("*.py")):
+            for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
+                if re.search(r'\.open\("w"', line) and not re.search(r"\btmp\.open", line):
+                    offenders.append(f"{f.name}:{n}")
+        self.assertEqual(offenders, [], "use rosbase.atomic_open(path)")
 
 
 if __name__ == "__main__":

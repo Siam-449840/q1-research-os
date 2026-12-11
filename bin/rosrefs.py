@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosbase  # noqa: E402
+
 LEDGER = Path("ledgers/REFERENCE_VERIFICATION.csv")
 COLUMNS = ["citekey", "doi", "url", "status", "title_similarity", "registered_title", "registered_year",
            "bib_year", "first_author_bib", "first_author_registered", "work_type", "is_retracted", "source",
@@ -410,7 +412,7 @@ def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: floa
 def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
     path = root / LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
@@ -476,7 +478,7 @@ def verify_dependencies(root: Path, fetch: Fetch = http_fetch) -> List[Dict[str,
 def write_dep_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
     path = root / DEP_LEDGER
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=DEP_COLUMNS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

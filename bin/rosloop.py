@@ -327,7 +327,7 @@ def acknowledge_minor(root: Path, ids: List[str], rnd: int) -> None:
     for r in rows:
         if r.get("severity") == "MINOR" and r.get("id") in ids:
             r["owner_decision"], r["owner_note"] = BULK_ACK, f"bulk-acknowledged by the owner at approval of round {rnd}"
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)

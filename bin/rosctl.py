@@ -1194,7 +1194,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
     row["sha256"] = new
     append_manifest(root, "rehash-data", "data", dataset=args.dataset_id, old_sha256=old, new_sha256=new,
                     git_head=head_sha, reason=args.reason)
-    with prov.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_open(prov) as fh:
         w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         w.writerows(rows)
@@ -1876,7 +1876,7 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
                 print(f"  RELOCATE {row.get('value'):<10} {key[0]}:{ln} is stale and its new line is ambiguous - "
                       f"fix with `rosctl cite-number`")
     if apply and moved:
-        with path.open("w", newline="", encoding="utf-8") as fh:
+        with atomic_open(path) as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
             w.writeheader()
             w.writerows(rows)

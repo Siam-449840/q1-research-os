@@ -22,7 +22,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-from rosbase import Report, now_utc, read_csv, read_text, sha256_file
+from rosbase import Report, atomic_open, now_utc, read_csv, read_text, sha256_file
 import rosrefs
 
 SCREENING_LEDGER = Path("ledgers/SCREENING_LOG.csv")
@@ -39,7 +39,7 @@ DOI_TITLE_COMPAT_MIN = 0.55
 
 def _write_rows(path: Path, rows: List[Dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="", encoding="utf-8") as fh:
+    with atomic_open(path) as fh:
         w = csv.DictWriter(fh, fieldnames=SCREENING_HEADER, lineterminator="\n")
         w.writeheader()
         for r in rows:

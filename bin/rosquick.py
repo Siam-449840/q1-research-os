@@ -269,7 +269,7 @@ def quick_snowball(
     )
     csv_path = session / "CANDIDATES.csv"
     cols = ["exploratory_status", "seed_hits", "direction", "doi", "year", "citations", "venue", "title"]
-    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(csv_path) as fh:
         w = csv.DictWriter(fh, fieldnames=cols, lineterminator="\n")
         w.writeheader()
         for rec in papers_payload:
@@ -347,7 +347,7 @@ def quick_verify(
     session = _prepare_session_dir("verify", targets[0], out_dir, env)
     csv_path = session / "VERIFICATION.csv"
     vcols = ["exploratory_status", *rosrefs.COLUMNS]
-    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+    with rosbase.atomic_open(csv_path) as fh:
         w = csv.DictWriter(fh, fieldnames=vcols, lineterminator="\n", extrasaction="ignore")
         w.writeheader()
         for r in rows:

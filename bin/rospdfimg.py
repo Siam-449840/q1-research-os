@@ -302,7 +302,7 @@ def extract_pdf_figures(
         for png in sorted(stage_dir.glob("*.png")):
             shutil.move(str(png), str(out_dir / png.name))
         manifest_path = out_dir / MANIFEST_NAME
-        with manifest_path.open("w", newline="", encoding="utf-8") as fh:
+        with rosbase.atomic_open(manifest_path) as fh:
             w = csv.DictWriter(fh, fieldnames=MANIFEST_HEADER, lineterminator="\n")
             w.writeheader()
             w.writerows(rows)
