@@ -374,7 +374,14 @@ def atomic_write_text(path: Path, text: str) -> None:
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        for attempt in range(100):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:  # Windows: WinError 5 while another process has `path` open; wait it out (~2 s)
+                if attempt == 99:
+                    raise
+                time.sleep(0.02)
     finally:
         if tmp.exists():
             tmp.unlink()

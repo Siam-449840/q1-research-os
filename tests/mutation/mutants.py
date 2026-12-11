@@ -1374,6 +1374,11 @@ PHASES.update({
                      ('bin/rossnowball.py', '        if cs == 200 and cdata:', '        if False:'),
                      ('bin/rossnowball.py', '        key=lambda r: (-len(r["seed_sources"]), -int(r["citations"]), str(r["title"]).lower()),', '        key=lambda r: str(r["title"]).lower(),'),
                     ]},
+ 'v411_windows_replace': {'tests': ['tests.test_v411_hardening'],
+                    'mutants': [
+                     ('bin/rosbase.py', '            except PermissionError:  # Windows: WinError 5', '            except FileNotFoundError:  # Windows: WinError 5'),
+                     ('bin/rosbase.py', '                os.replace(tmp, path)\n                break', '                os.replace(tmp, path)\n                pass'),
+                    ]},
  'v411_prompts': {'tests': ['tests.test_v4_prompts'],
                     'mutants': [
                      ('bin/rosprompts.py', '            "- Status: UNKNOWN — needs researcher\\n"', '            "- Status: missing\\n"'),

@@ -161,6 +161,23 @@ class TestStateWrites(ProjectCase):
         json.loads((self.proj / ".ros/state.json").read_text(encoding="utf-8"))
         self.assertEqual(list((self.proj / ".ros").glob("*.tmp")), [])
 
+    def test_windows_busy_target_is_retried_not_fatal(self):
+        from unittest import mock
+        real = os.replace
+        calls = []
+
+        def busy_twice(src, dst):  # what Windows does while another process has state.json open
+            calls.append(src)
+            if len(calls) <= 2:
+                raise PermissionError(13, "Access is denied")
+            real(src, dst)
+
+        with mock.patch.object(rosbase.os, "replace", busy_twice), mock.patch.object(rosbase.time, "sleep"):
+            rosbase.save_state(self.proj, {"k": 1})
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(json.loads((self.proj / ".ros/state.json").read_text(encoding="utf-8")), {"k": 1})
+        self.assertEqual(list((self.proj / ".ros").glob("*.tmp")), [])
+
     def test_approval_keeps_what_another_process_saved_meanwhile(self):
         stale = rosbase.load_state(self.proj)
         fresh = rosbase.load_state(self.proj)
