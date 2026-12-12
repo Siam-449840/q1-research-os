@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import struct
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -2471,12 +2472,14 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     for line in proc.stderr.strip().splitlines():
         print(f"pandoc: {line}")
     want_ln = roslatex.journal_wants_line_numbers(root)
-    if not roslatex.polish_docx(out, line_numbers=want_ln, blind=roslatex.is_double_blind(root)):
+    if not roslatex.polish_docx(out, line_numbers=want_ln, blind=roslatex.is_double_blind(root),
+                                times=not ref_doc.is_file()):
         print(f"warning: {out.relative_to(root)} could not be polished (unreadable word/document.xml); it is pandoc's "
               "raw output: open it in Word and check layout and document properties before upload")
     print(f"wrote {out.relative_to(root)}  sha256 {sha256_file(out)[:16]}  ({'DRAFT' if banner else 'manuscript gate passed'})")
     print(f"citation style: {csl.name if csl else 'pandoc default (no submission/style.csl)'}; "
           f"template: {'submission/reference.docx' if ref_doc.is_file() else 'pandoc default'}; "
+          f"font: {'from the template' if ref_doc.is_file() else 'Times New Roman'}; "
           f"line numbers: {'on' if want_ln else 'off'}")
     return 0
 
@@ -2531,6 +2534,8 @@ def cmd_export_latex(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}")
         return 2
+    if info["template_id"] == "elsarticle":
+        print("text font: Times (tell the researcher; to change it edit \\rmdefault in the exported .tex)")
     print(f"wrote {info['tex']} (template={info['template_id']}, bib_entries={info['bib_entries']}, "
           f"figures={len(info['figures'])}, upload_order={info['upload_order']})")
     em_rep = roslatex.check_em_compliance(root / "submission/out")
@@ -2549,6 +2554,17 @@ def cmd_build_pack(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     info = roslatex.build_submission_pack(root)
     print(f"built {info['pack_dir']}/ ({len(info['files'])} files, format={info['format']}: {info['note']})")
+    pack = root / info["pack_dir"]
+    if (pack / "manuscript.tex").is_file():  # build it from the packed files alone, as the journal does
+        rep = roslatex.check_em_compliance(pack, allow_render_pages=False)
+        with tempfile.TemporaryDirectory() as td:
+            shutil.copytree(pack, Path(td) / "pack")
+            (Path(td) / "pack/manuscript.pdf").unlink(missing_ok=True)
+            code, log_rep, _ = roslatex.compile_latex(Path(td) / "pack/manuscript.tex")
+        rep.extend(log_rep)
+        rep.print()
+        if not rep.ok:
+            return code or 1
     print("Remember: Q1 Research OS never submits. Review submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md and upload yourself.")
     return 0
 

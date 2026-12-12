@@ -19,6 +19,7 @@ Implements C127 (stdlib only):
 from __future__ import annotations
 
 import csv
+import functools
 import io
 import os
 import re
@@ -26,6 +27,8 @@ import secrets
 import shutil
 import subprocess
 import tarfile
+import tempfile
+import unicodedata
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -127,6 +130,7 @@ TEMPLATE_SOURCE_HEADER = ["publisher", "template_id", "source_url", "version", "
 TEX_ASSET_EXTS = {".cls", ".bst", ".sty", ".clo"}
 ALLOWED_FIG_EXTS = {".pdf", ".eps", ".png", ".jpg", ".jpeg", ".svg"}
 MAX_EXTRACT_FILES = 200
+MAX_PACKAGE_BYTES = 200 * 1024 * 1024  # a submission zip with its figures
 MAX_EXTRACT_BYTES = 20 * 1024 * 1024  # 20 MB total cap against zip/tar bombs
 
 # --------------------------------------------------------------------------- Format detection
@@ -160,7 +164,7 @@ def detect_submission_format(root: Path) -> Tuple[str, str]:
             fmt_blobs.append(f"{el}: {req} {quote}")
     profile = read_text(root / "submission/JOURNAL_PROFILE.md")
     m = re.search(r"^\s*-\s*(?:Accepted\s+formats?|File\s+format|Template)\s*:\s*(.+)$", profile, re.I | re.M)
-    if m:
+    if m and "<" not in m.group(1):  # the template's unfilled <placeholder> says nothing about the journal
         fmt_blobs.append(m.group(1).strip())
     blob = "\n".join(fmt_blobs)
     if not blob.strip():
@@ -421,7 +425,9 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_ren
                     f"flat-folder rule (put all .tex, .bib, .cls, .bst, and figure files in one flat folder) [C127]"
                 )
 
-    files = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name not in EM_SKIP_NAMES and not p.name.startswith(".")]
+    # what TeX itself writes beside the .tex is never uploaded (build_submission_pack leaves it out)
+    files = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name not in EM_SKIP_NAMES and not p.name.startswith(".")
+             and p.suffix.lower() not in PACK_SKIP_EXTS]
     stems: Dict[str, List[str]] = {}
     for p in files:
         name = p.name
@@ -433,7 +439,7 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_ren
                 f"'{name}': violates Aries EM filename rule (use letters/digits/_/- and at most one dot; "
                 f"no spaces or multiple dots like fig.1.eps) [C127]"
             )
-        if p.suffix.lower() not in {".aux", ".log", ".out", ".bbl", ".blg", ".fls", ".fdb_latexmk", ".toc", ".synctex"}:
+        if p.suffix.lower() != ".bbl":
             if not strict_no_pdf_dup and p.suffix.lower() == ".pdf" and (folder / f"{p.stem}.tex").is_file():
                 continue
             stems.setdefault(stem, []).append(name)
@@ -524,11 +530,34 @@ _TEX_ESC_RE = re.compile(r"([\\{}&%#_^~$])")
 
 # pdflatex's utf8 inputenc has no glyph for these: "Unicode character not set up for use with LaTeX"
 _TEX_UNICODE = {"≤": r"$\leq$", "≥": r"$\geq$", "−": r"$-$", "±": r"$\pm$", "×": r"$\times$", "α": r"$\alpha$",
-                "β": r"$\beta$", "μ": r"$\mu$", "°": r"\textdegree{}", "²": r"\textsuperscript{2}", "–": "--", "—": "---"}
+                "β": r"$\beta$", "μ": r"$\mu$", "°": r"\textdegree{}", "–": "--", "—": "---"}
+_TEX_UNICODE.update({"γ": r"$\gamma$", "δ": r"$\delta$", "ε": r"$\varepsilon$", "θ": r"$\theta$", "λ": r"$\lambda$",
+                     "π": r"$\pi$", "ρ": r"$\rho$", "σ": r"$\sigma$", "τ": r"$\tau$", "φ": r"$\varphi$",
+                     "χ": r"$\chi$", "ω": r"$\omega$", "η": r"$\eta$", "κ": r"$\kappa$", "ν": r"$\nu$", "ψ": r"$\psi$",
+                     "Δ": r"$\Delta$", "Σ": r"$\Sigma$", "Ω": r"$\Omega$", "→": r"$\rightarrow$", "←": r"$\leftarrow$",
+                     "↔": r"$\leftrightarrow$", "≈": r"$\approx$", "≠": r"$\neq$", "∞": r"$\infty$", "√": r"$\surd$",
+                     "∼": r"$\sim$", "·": r"$\cdot$", "µ": r"$\mu$", "†": r"\dag{}", "‡": r"\ddag{}", "…": r"\ldots{}",
+                     "\u2003": r"\quad{}", "\u2009": r"\,", "\u202f": r"\,", "\u2011": "-"})
+_SUP = "⁻⁺⁰¹²³⁴⁵⁶⁷⁸⁹"
+_SUB = "₀₁₂₃₄₅₆₇₈₉"
+_TEX_SCRIPT_RE = re.compile(f"[{_SUP}]+|[{_SUB}]+")  # a whole run, so 10⁻¹⁵ is one superscript
+
+
+def _tex_script(m: re.Match) -> str:
+    run = m.group(0)
+    if run[0] in _SUB:
+        return r"\textsubscript{" + run.translate(str.maketrans(_SUB, "0123456789")) + "}"
+    return r"\textsuperscript{" + run.translate(str.maketrans(_SUP, "-+0123456789")).replace("-", r"\textminus{}") + "}"
+
+
 _TEX_UNICODE_RE = re.compile("[" + "".join(_TEX_UNICODE) + "]")
 # pandoc's rule: an opening $ has a non-space after it, a closing $ a non-space before it and no digit after it,
 # so "costs $50 and $100" stays text
 _TEX_MATH_RE = re.compile(r"(\$(?=\S)[^$\n]*?\S\$(?!\d)|\$(?=\S)[^$\s]\$(?!\d))")
+
+
+def _tex_symbols(text: str) -> str:
+    return _TEX_UNICODE_RE.sub(lambda m: _TEX_UNICODE[m.group(0)], _TEX_SCRIPT_RE.sub(_tex_script, text))
 
 
 def _tex_escape(text: str) -> str:
@@ -541,8 +570,13 @@ def _tex_escape(text: str) -> str:
             out.append(part)
             continue
         esc = _TEX_ESC_RE.sub(lambda m: _TEX_ESC_MAP[m.group(1)], part)
-        out.append(_TEX_UNICODE_RE.sub(lambda m: _TEX_UNICODE[m.group(0)], esc))
+        out.append(_tex_symbols(esc))
     return "".join(out)
+
+
+def _tex_code(text: str) -> str:
+    """Code may break after / _ - (never inside a version number): a long path in \\texttt otherwise runs off the page."""
+    return re.sub(r"(\\_|[/\-])(?=\w)", r"\1\\allowbreak{}", _tex_escape(text))
 
 
 def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
@@ -551,7 +585,8 @@ def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
         return f"\\{cite_cmd}{{{','.join(keys)}}}" if keys else m.group(0)
 
     s = re.sub(r"\[([^\]]*@[A-Za-z][^\]]*)\]", repl_bracket, text)
-    s = re.sub(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)", rf"\\{cite_cmd}{{\1}}", s)
+    narrative = "citet" if cite_cmd == "citep" else cite_cmd  # "@doe2024 showed" reads "Doe (2024) showed"
+    s = re.sub(r"(?<![\w.])@([A-Za-z][\w:.\-]*\w)", rf"\\{narrative}{{\1}}", s)
     tokens: List[str] = []
 
     def stash(cmd: str) -> str:
@@ -559,9 +594,10 @@ def _convert_inline(text: str, cite_cmd: str = "cite") -> str:
         return f"@@TEX{len(tokens) - 1}@@"
 
     s = re.sub(r"\\(?:cite|citep|citet)\{[^}]+\}", lambda m: stash(m.group(0)), s)
+    s = re.sub(r"<?(https?://[^\s<>{}\\`*\]]+[^\s<>{}\\`*\].,;:)])>?", lambda m: stash(r"\url{" + m.group(1) + "}"), s)
     s = re.sub(r"\*\*([^*\n]+)\*\*", lambda m: stash(r"\textbf{" + _tex_escape(m.group(1)) + "}"), s)
     s = re.sub(r"(?<!\*)\*([^*\n]+)\*(?!\*)", lambda m: stash(r"\textit{" + _tex_escape(m.group(1)) + "}"), s)
-    s = re.sub(r"`([^`\n]+)`", lambda m: stash(r"\texttt{" + _tex_escape(m.group(1)) + "}"), s)
+    s = re.sub(r"`([^`\n]+)`", lambda m: stash(r"\texttt{" + _tex_code(m.group(1)) + "}"), s)
     s = _tex_escape(s)
     for i, val in reversed(list(enumerate(tokens))):  # later tokens may contain earlier ones: **bold [@key]**
         s = s.replace(f"@@TEX{i}@@", val)
@@ -600,6 +636,26 @@ def _resolve_project_figure(root: Path, raw_target: str) -> Path:
     return src
 
 
+_BIB_ACCENTS = {"\u0300": "`", "\u0301": "'", "\u0302": "^", "\u0303": "~", "\u0304": "=", "\u0306": "u", "\u0307": ".",
+                "\u0308": '"', "\u030a": "r", "\u030b": "H", "\u030c": "v", "\u0327": "c", "\u0328": "k"}
+_BIB_LETTERS = {"ß": r"{\ss}", "ø": r"{\o}", "Ø": r"{\O}", "ł": r"{\l}", "Ł": r"{\L}", "æ": r"{\ae}", "Æ": r"{\AE}",
+                "œ": r"{\oe}", "Œ": r"{\OE}", "ı": r"{\i}", "‘": "`", "’": "'", "“": "``", "”": "\'\'", "‐": "-"}
+_BIB_MONTH_RE = re.compile(r"(\bmonth\s*=\s*)[{\"]?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[}\"]?(?=\s*[,}\n])", re.I)
+
+
+def _bib_ascii(text: str) -> str:
+    """BibTeX counts bytes: it cuts the initial of 'Šimon' in half and the .bbl no longer compiles. Accented letters
+    become LaTeX commands, and a Crossref month ('june', 'sept') becomes the three-letter macro BibTeX knows."""
+    out = []
+    for ch in text:
+        base, mark = (unicodedata.normalize("NFD", ch) + " ")[:2]
+        if mark in _BIB_ACCENTS:
+            out.append("{\\" + _BIB_ACCENTS[mark] + "{" + ({"i": "\\i", "j": "\\j"}.get(base, base)) + "}}")
+        else:
+            out.append(_BIB_LETTERS.get(ch) or _tex_symbols(ch))
+    return _BIB_MONTH_RE.sub(lambda m: m.group(1) + m.group(2).lower(), "".join(out))
+
+
 def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
     bib_path = root / "refs/refs.bib"
     raw = read_text(bib_path)
@@ -609,8 +665,17 @@ def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
         block, key = m.group(1).strip(), m.group(2).strip()
         if key in cited_keys and key in entries:
             kept.append(block)
-    dst.write_text("\n\n".join(kept) + ("\n" if kept else ""), encoding="utf-8")
+    dst.write_text(_bib_ascii("\n\n".join(kept)) + ("\n" if kept else ""), encoding="utf-8")
     return len(kept)
+
+
+TABLE_LINE_CHARS = 80  # characters of a 12pt single-column line
+TABLE_SMALL_CHARS = 84  # the same line in \footnotesize
+TABLE_WRAP_CHARS = 10  # columns with a longer cell may wrap in a wide table
+# the journal class numbers tables, figures and sections itself: a number typed in the Markdown would print twice
+TABLE_NUMBER_RE = re.compile(r"^\s*(?:Table\s*:\s*)?\*{0,2}(?:Table(?:\s+S?\d+[a-z]?)?\s*[.:—–-]\s*)?\*{0,2}\s*", re.I)
+FIGURE_NUMBER_RE = re.compile(r"^\s*\*{0,2}Fig(?:ure)?\.?\s+\d+[a-z]?\s*[.:—–-]\s*\*{0,2}\s*", re.I)
+HEADING_NUMBER_RE = re.compile(r"^\d+(?:\.\d+)*\.?\s+")
 
 
 def _render_md_table(block: List[str], raw_caption: str, cite_cmd: str) -> List[str]:
@@ -619,12 +684,29 @@ def _render_md_table(block: List[str], raw_caption: str, cite_cmd: str) -> List[
     if not data_rows:
         return []
     ncols = max(len(r) for r in data_rows)
-    col_spec = "l" + "r" * (ncols - 1) if ncols > 1 else "l"
+    # the longest cell of each column: a table wider than the line wraps its text columns instead of running off the page
+    widths = [max(len(r[c]) if c < len(r) else 0 for r in data_rows) for c in range(ncols)]
+    wide = sum(widths) + 2 * ncols > TABLE_LINE_CHARS
+    if wide:
+        wrap = [c for c, w in enumerate(widths) if w > TABLE_WRAP_CHARS]
+        # every wrapping column fits its longest word, then the rest of the line is shared by how much text each holds
+        need = {c: 3 + max(len(word) for r in data_rows if c < len(r) for word in r[c].split() or [""]) for c in wrap}
+        spare = max(0, TABLE_SMALL_CHARS - 2 * ncols - sum(widths) + sum(widths[c] - need[c] for c in wrap))
+        want = {c: need[c] + spare * widths[c] / (sum(widths[k] for k in wrap) or 1) for c in wrap}
+        size = r"\footnotesize" if spare else r"\scriptsize"  # no room left for the longest words: one size smaller
+        scale = len(wrap) / (sum(want.values()) or 1)
+        col_spec = "".join(rf">{{\hsize={want[c] * scale:.3f}\hsize\raggedright\arraybackslash}}X" if c in want else "l"
+                           for c in range(ncols))
+    else:
+        col_spec = "l" + "r" * (ncols - 1) if ncols > 1 else "l"
+    wide = wide and "X" in col_spec  # tabularx needs at least one X column
     out = [r"\begin{table}[htbp]", r"\centering"]
     if raw_caption:
-        cleaned_cap = re.sub(r"^\s*(?:\*{0,2})?(?:Table\s+\d+[a-z]?|Table)\s*[.:—–-]\s*(?:\*{0,2})?\s*", "", raw_caption, flags=re.I)
+        cleaned_cap = TABLE_NUMBER_RE.sub("", raw_caption)
         out.append(r"\caption{" + _convert_inline(cleaned_cap or raw_caption, cite_cmd) + "}")
-    out.append(rf"\begin{{tabular}}{{{col_spec}}}")
+    if wide:
+        out += [size, r"\setlength{\tabcolsep}{4pt}"]
+    out.append(rf"\begin{{tabularx}}{{\linewidth}}{{{col_spec}}}" if wide else rf"\begin{{tabular}}{{{col_spec}}}")
     out.append(r"\toprule")
     hdr = data_rows[0] + [""] * (ncols - len(data_rows[0]))
     out.append(" & ".join(_convert_inline(c, cite_cmd) for c in hdr) + r" \\")
@@ -632,11 +714,35 @@ def _render_md_table(block: List[str], raw_caption: str, cite_cmd: str) -> List[
     for r in data_rows[1:]:
         padded = r + [""] * (ncols - len(r))
         out.append(" & ".join(_convert_inline(c, cite_cmd) for c in padded) + r" \\")
-    out += [r"\bottomrule", r"\end{tabular}", r"\end{table}", ""]
+    out += [r"\bottomrule", r"\end{tabularx}" if wide else r"\end{tabular}", r"\end{table}", ""]
     return out
 
 
+# LaTeX 2026-06-01 (latex3/latex2e issue 2199, the kernel Overleaf used in 12/2026) loses the font size after every
+# \textsuperscript and warns "size <> not available"; a group of its own avoids it and changes nothing on other versions
+SUPERSCRIPT_FIX = [
+    r"\makeatletter",
+    r"\let\rosSup\@textsuperscript\protected\def\@textsuperscript#1{\leavevmode\begingroup\rosSup{#1}\endgroup}",
+    r"\let\rosSub\@textsubscript\protected\def\@textsubscript#1{\leavevmode\begingroup\rosSub{#1}\endgroup}",
+    r"\makeatother",
+]
+
 TABLE_CAP_RAW_RE = re.compile(r"^\s*(?:\*{0,2})(?:Table\s+\d+[a-z]?|Table)(?:\*{0,2})\s*[.:—–-]", re.I)
+
+
+MARKED_AUTHOR_RE = re.compile(r"\*{0,2}([^*^,;]+?)\*{0,2}\s*\^([^^]+)\^")
+
+
+def _marked_authors(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, bool]], List[Tuple[str, str]]]:
+    """TITLE_PAGE.md authors in pandoc superscript style: '**A. One**^a,\\*^, B. Two^b^' then one '^a^ Department' line
+    each. Returns ([(name, marks, corresponding)], [(mark, affiliation)]); empty when no line is written that way."""
+    authors = []
+    for m in MARKED_AUTHOR_RE.finditer(lines[0] if lines else ""):
+        marks = [k.strip(" \\") for k in m.group(2).split(",")]
+        name = re.sub(r"^\s*(?:and|&)\s+", "", m.group(1)).strip()
+        authors.append((name, ",".join(k for k in marks if k != "*"), "*" in marks))
+    affils = [(m.group(1), m.group(2).strip()) for ln in lines[1:] for m in [re.match(r"^\^(\w+)\^\s*(.+)$", ln)] if m]
+    return authors, affils
 
 
 def export_latex(
@@ -683,6 +789,7 @@ def export_latex(
     author_str = author_lines[0] if author_lines else "Author"
     affil_str = author_lines[1] if len(author_lines) > 1 else ""
     blind = is_double_blind(root)
+    authors, affils = ([], []) if blind else _marked_authors(author_lines)
     if blind:  # names and affiliations stay in submission/TITLE_PAGE.md, uploaded separately [C137]
         author_str, affil_str = "Anonymous (double-blind review)", ""
     highlights = [ln.lstrip("-* ").strip() for ln in read_text(root / "submission/HIGHLIGHTS.md").splitlines()
@@ -691,6 +798,9 @@ def export_latex(
     doc_class = str(meta["doc_class"])
     class_opts = str(meta["class_options"])
     bib_style = str(meta["bib_style"])
+    if tid == "elsarticle" and re.search(r"author[\s-]*(?:year|date)|harvard", rosjournal.parse_profile(
+            read_text(root / "submission/JOURNAL_PROFILE.md")).get("reference style", ""), re.I):
+        bib_style, class_opts = "elsarticle-harv", class_opts + ",authoryear"  # the profile's style, not the numbered default
     cite_cmd = "citep" if tid == "elsarticle" and "harv" in bib_style else "cite"
     use_frontmatter = bool(meta.get("frontmatter"))
 
@@ -698,10 +808,15 @@ def export_latex(
     lines: List[str] = [
         f"\\documentclass{opts_str}{{{doc_class}}}",
         r"\usepackage[utf8]{inputenc}",
+        r"\usepackage[T1]{fontenc}",
+        *([r"\renewcommand{\rmdefault}{ptm}"] if tid == "elsarticle" else []),  # Times; other classes set their own font
+        r"\usepackage{textcomp}",
         r"\usepackage{amsmath,amssymb}",
         r"\usepackage{graphicx}",
-        r"\usepackage{booktabs}",
-        r"\usepackage{hyperref}",
+        r"\usepackage{booktabs,array,tabularx}",
+        *SUPERSCRIPT_FIX,
+        r"\usepackage[hidelinks]{hyperref}",
+        r"\setlength{\emergencystretch}{3em}",  # a line with long words stretches instead of running into the margin
         "",
         r"\begin{document}",
     ]
@@ -711,11 +826,22 @@ def export_latex(
         lines += [
             r"\begin{frontmatter}",
             rf"\title{{{_tex_escape(title)}}}",
-            rf"\author[1]{{{_tex_escape(author_str)}}}",
         ]
-        if affil_str:
+        for name, marks, corr in authors:
+            lines.append(rf"\author[{marks}]{{{_tex_escape(name)}" + (r"\corref{cor1}" if corr else "") + "}")
+        lines += [rf"\affiliation[{mark}]{{organization={{{_tex_escape(text)}}}}}" for mark, text in affils]
+        if any(corr for _, _, corr in authors):
+            mail = next((m.group(0) for ln in author_lines if ln.startswith((r"\*", "*")) and not ln.startswith("**")
+                         for m in [EMAIL_LEAK_RE.search(ln)] if m), "")
+            lines.append(r"\cortext[cor1]{Corresponding author." + (f" E-mail: {_tex_escape(mail)}" if mail else "") + "}")
+        if not authors:
+            lines.append(rf"\author[1]{{{_tex_escape(author_str)}}}")
+        if affil_str and not authors:
             lines.append(rf"\affiliation[1]{{organization={{{_tex_escape(affil_str)}}}}}")
     else:
+        if authors:
+            author_str = ", ".join(f"{name} ({marks})" for name, marks, _ in authors)
+            affil_str = "; ".join(f"({mark}) {text}" for mark, text in affils)
         lines += [
             rf"\title{{{_tex_escape(title)}}}",
             rf"\author{{{_tex_escape(author_str)}" + (rf" \\ {_tex_escape(affil_str)}" if affil_str else "") + "}",
@@ -723,10 +849,12 @@ def export_latex(
         ]
 
     md_lines = clean_md.splitlines()
+    numbered = any(re.match(r"^##\s+\d+\.?\s", ln) for ln in md_lines)
     used_stems = {"manuscript", "manuscript_draft", "references"}
     copied_figs: List[str] = []
     in_abstract = False
     abstract_buf: List[str] = []
+    keywords: List[str] = []
     body_lines: List[str] = []
     pending_tbl_cap: Optional[str] = None
     in_math = False
@@ -767,7 +895,15 @@ def export_latex(
                 continue
             in_abstract = False
             cmd = {2: "section", 3: "subsection", 4: "subsubsection"}[lvl]
-            body_lines.append(rf"\{cmd}{{{_tex_escape(heading)}}}")
+            # numbered headings lose the typed number; a heading left unnumbered among them (Funding) stays unnumbered
+            star = "*" if numbered and not HEADING_NUMBER_RE.match(heading) else ""
+            body_lines.append(rf"\{cmd}{star}{{{_convert_inline(HEADING_NUMBER_RE.sub('', heading), cite_cmd)}}}")
+            i += 1
+            continue
+
+        km = rosjournal.KEYWORDS_RE.match(stripped) if use_frontmatter and not keywords else None
+        if km:
+            keywords = [k.strip(" .*") for k in re.split(r"[;,]", km.group(1)) if k.strip(" .*")]
             i += 1
             continue
 
@@ -800,7 +936,7 @@ def export_latex(
                 r"\begin{figure}[htbp]",
                 r"\centering",
                 rf"\includegraphics[width=\linewidth]{{{flat_name}}}",
-                rf"\caption{{{_convert_inline(cap, cite_cmd)}}}",
+                rf"\caption{{{_convert_inline(FIGURE_NUMBER_RE.sub('', cap), cite_cmd)}}}",
                 rf"\label{{fig:{label}}}",
                 r"\end{figure}",
                 "",
@@ -822,6 +958,10 @@ def export_latex(
             while i < len(md_lines) and md_lines[i].strip().startswith("|"):
                 tbl_block.append(md_lines[i])
                 i += 1
+            if pending_tbl_cap is None:  # the OS's own convention (C93) puts "Table: ..." after the table
+                j = next((k for k in range(i, len(md_lines)) if md_lines[k].strip()), len(md_lines))
+                if j < len(md_lines) and rosjournal.TABLE_CAPTION_RE.match(md_lines[j]):
+                    pending_tbl_cap, i = rosjournal.TABLE_CAPTION_RE.match(md_lines[j]).group(1), j + 1
             body_lines.extend(_render_md_table(tbl_block, pending_tbl_cap or "", cite_cmd))
             pending_tbl_cap = None
             continue
@@ -850,6 +990,8 @@ def export_latex(
         lines += [r"\begin{abstract}", _convert_inline(" ".join(abstract_buf), cite_cmd), r"\end{abstract}"]
     if use_frontmatter and highlights:
         lines += [r"\begin{highlights}", *(rf"\item {_tex_escape(h)}" for h in highlights), r"\end{highlights}"]
+    if keywords:
+        lines += [r"\begin{keyword}", r" \sep ".join(_tex_escape(k) for k in keywords), r"\end{keyword}"]
     if use_frontmatter:
         lines.append(r"\end{frontmatter}")
 
@@ -874,7 +1016,10 @@ def export_latex(
 
 # --------------------------------------------------------------------------- Compiler wrapper & strict log verifier
 
-OVERFULL_RE = re.compile(r"Overfull \\hbox \((\d+(?:\.\d+)?)pt too wide\)")
+OVERFULL_RE = re.compile(r"Overfull \\([hv]box) \((\d+(?:\.\d+)?)pt too (?:wide|high)\)")
+MISSING_CHAR_RE = re.compile(r"^Missing character: .+$", re.M)  # TeX drops the character and still exits 0
+FLOAT_TOO_LARGE_RE = re.compile(r"Float too large for page by (\d+(?:\.\d+)?)pt")
+FONT_WARNING_RE = re.compile(r"^LaTeX Font Warning: (.+)$", re.M)
 UNDEFINED_RE = re.compile(
     r"(?:LaTeX Warning: (?:Reference|Citation) `[^']+' on page .* undefined|There were undefined references|There were undefined citations)",
     re.I,
@@ -890,11 +1035,17 @@ def parse_latex_log(log_text: str, overfull_tol_pt: float = 10.0) -> Report:
     for m in UNDEFINED_RE.finditer(log_text):
         rep.block(f"LaTeX unresolved reference/citation: {m.group(0).strip()[:160]} [C127]")
     for m in OVERFULL_RE.finditer(log_text):
-        pts = float(m.group(1))
+        box, pts = m.group(1), float(m.group(2))
         if pts > overfull_tol_pt:
-            rep.block(f"Overfull \\hbox ({pts:.2f}pt > {overfull_tol_pt:.1f}pt tolerance) — fix line/table width [C127]")
+            rep.block(f"Overfull \\{box} ({pts:.2f}pt > {overfull_tol_pt:.1f}pt tolerance) — fix line/table size [C127]")
         elif pts > 1.0:
-            rep.warn(f"Minor overfull \\hbox ({pts:.2f}pt)")
+            rep.warn(f"Minor overfull \\{box} ({pts:.2f}pt)")
+    for txt in dict.fromkeys(m.group(0)[:160] for m in MISSING_CHAR_RE.finditer(log_text)):
+        rep.block(f"a character is missing from the PDF: {txt} [C127]")
+    for m in FLOAT_TOO_LARGE_RE.finditer(log_text):
+        rep.block(f"a table or figure is {m.group(1)}pt taller than the page: split or shrink it [C127]")
+    for txt in dict.fromkeys(m.group(1)[:160] for m in FONT_WARNING_RE.finditer(log_text)):
+        rep.warn(f"LaTeX font warning (the PDF uses a substitute font or size): {txt}")
     if "Fatal error occurred" in log_text or "no output PDF file produced" in log_text:
         rep.block("LaTeX fatal compilation error: no output PDF produced [C127]")
     return rep
@@ -939,6 +1090,8 @@ def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, R
     log_path = tex_path.with_suffix(".log")
     log_text = read_text(log_path) if log_path.is_file() else (proc.stdout + "\n" + proc.stderr)
     rep = parse_latex_log(log_text, overfull_tol_pt=overfull_tol_pt)
+    for w in dict.fromkeys(re.findall(r"^Warning--(.+)$", read_text(tex_path.with_suffix(".blg")), re.M)):
+        rep.warn(f"BibTeX: {w[:160]}")
     if proc.returncode != 0 and rep.ok:
         rep.block(f"LaTeX compiler exited with code {proc.returncode} [C127]")
     return (0 if proc.returncode == 0 and rep.ok else 1), rep, (proc.stdout + "\n" + proc.stderr)[-2000:]
@@ -963,9 +1116,10 @@ def _register_xml_namespaces(xml_bytes: bytes) -> None:
 _CORE_IDENTITY_RE = re.compile(r"(<(?:dc:creator|cp:lastModifiedBy)\b[^>]*>)[^<]*(</(?:dc:creator|cp:lastModifiedBy)>)")
 
 
-def polish_docx(docx_path: Path, line_numbers: bool = False, blind: bool = False) -> bool:
+def polish_docx(docx_path: Path, line_numbers: bool = False, blind: bool = False, times: bool = False) -> bool:
     """Apply namespace-preserving publication polish to Pandoc DOCX (justified body, centred title/figures, line numbers).
     `blind` (double-blind journal): docProps/core.xml creator and last-modified-by become 'Anonymous' [C137].
+    `times`: the theme's heading and text fonts become Times New Roman, as in the LaTeX export.
     Returns False, leaving the file unchanged, when document.xml cannot be parsed (never a silent half-polish)."""
     if not docx_path.is_file() or not zipfile.is_zipfile(docx_path):
         return False
@@ -977,6 +1131,8 @@ def polish_docx(docx_path: Path, line_numbers: bool = False, blind: bool = False
                 data = zin.read(item.filename)
                 if blind and item.filename == "docProps/core.xml":
                     data = _CORE_IDENTITY_RE.sub(r"\1Anonymous\2", data.decode("utf-8", "replace")).encode("utf-8")
+                if times and item.filename.startswith("word/theme/"):
+                    data = re.sub(rb'<a:latin typeface="[^"]*"[^>]*/>', b'<a:latin typeface="Times New Roman"/>', data)
                 if item.filename == "word/document.xml":
                     _register_xml_namespaces(data)
                     try:
@@ -1023,7 +1179,8 @@ def journal_wants_line_numbers(root: Path) -> bool:
 
 # --------------------------------------------------------------------------- Full submission pack & gate C127
 
-PACK_SKIP_EXTS = {".aux", ".log", ".fls", ".fdb_latexmk", ".out", ".blg", ".toc", ".synctex", ".gz", ".tmp"}
+PACK_SKIP_EXTS = {".aux", ".log", ".fls", ".fdb_latexmk", ".out", ".blg", ".toc", ".synctex", ".gz", ".tmp",
+                  ".spl"}  # .spl: elsarticle writes one at every compile
 
 
 def build_submission_pack(root: Path) -> Dict[str, object]:
@@ -1070,24 +1227,87 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
         f"- Built: {now_utc()}\n\n"
         "1. Review every file in `submission/out/pack/` and verify `UPLOAD_ORDER.txt`.\n"
         "2. Confirm `rosctl gate submission` passed and you ran `rosctl approve submission`.\n"
-        "3. Upload the files yourself in the journal portal (Aries Editorial Manager / ScholarOne / etc.).\n"
-        "4. **Q1 Research OS NEVER submits on your behalf.**\n",
+        "3. If you submit LaTeX, upload the files to Overleaf (or the portal's own build) and read its log: your computer's "
+        "LaTeX version differs from the journal's, so a clean build here does not prove a clean build there.\n"
+        "4. Upload the files yourself in the journal portal (Aries Editorial Manager / ScholarOne / etc.).\n"
+        "5. **Q1 Research OS NEVER submits on your behalf.**\n",
         encoding="utf-8",
     )
     included += ["UPLOAD_ORDER.txt", "HUMAN_SUBMISSION_PLAYBOOK.md"]
     return {"format": fmt, "note": note, "pack_dir": pack.relative_to(root).as_posix(), "files": included}
 
 
+@functools.lru_cache(maxsize=8)
+def _test_package(path: Path, sha: str) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    """(blockers, warnings) of one LaTeX .zip, unpacked and compiled in an empty folder as the journal's server does.
+    `sha` keys the cache: one process never compiles the same bytes twice."""
+    rep = Report(path.name)
+    with zipfile.ZipFile(path) as zf, tempfile.TemporaryDirectory() as td:
+        infos = [i for i in zf.infolist() if not i.is_dir()]
+        if len(infos) > MAX_EXTRACT_FILES or sum(i.file_size for i in infos) > MAX_PACKAGE_BYTES:
+            rep.block(f"more than {MAX_EXTRACT_FILES} files or {MAX_PACKAGE_BYTES // 2**20} MB unpacked [C127]")
+            return tuple(rep.blockers), tuple(rep.warnings)
+        nested = sorted(i.filename for i in infos if re.search(r"[/\\:]", i.filename))
+        if nested:
+            rep.block(f"has subfolders ({', '.join(nested[:3])}): Editorial Manager cannot build it; put every file at the "
+                      "top level of the zip [C127]")
+            return tuple(rep.blockers), tuple(rep.warnings)
+        for i in infos:
+            (Path(td) / i.filename).write_bytes(zf.read(i))
+        rep.extend(check_em_compliance(Path(td), allow_render_pages=False))
+        mains = [t for t in sorted(Path(td).glob("*.tex")) if re.search(r"^\s*\\documentclass", read_text(t), re.M)]
+        if not mains:
+            rep.block("no .tex file with \\documentclass [C127]")
+        if not rep.ok:
+            return tuple(rep.blockers), tuple(rep.warnings)
+        for main in mains:
+            code, log_rep, _ = compile_latex(main)
+            if code == 2:
+                rep.warn("not compiled: no TeX on this machine")
+            else:
+                rep.extend(log_rep)
+    return tuple(rep.blockers), tuple(rep.warnings)
+
+
+def check_latex_packages(root: Path) -> Tuple[Report, int]:
+    """Every .zip under submission/out that holds .tex files, however it was built. [C127]"""
+    rep, found = Report("LaTeX packages"), 0
+    for path in sorted((root / "submission/out").rglob("*.zip")):
+        rel = path.relative_to(root).as_posix()
+        try:
+            with zipfile.ZipFile(path) as zf:
+                has_tex = any(n.lower().endswith(".tex") for n in zf.namelist())
+            if not has_tex:
+                continue
+            found += 1
+            blockers, warnings = _test_package(path, sha256_file(path))
+        except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+            rep.block(f"{rel}: unreadable zip ({exc}) [C127]")
+            continue
+        for b in blockers:
+            rep.block(f"{rel}: {b}")
+        for w in warnings:
+            rep.warn(f"{rel}: {w}")
+    return rep, found
+
+
 def check_latex_submission(root: Path) -> Report:
     """Enforce LaTeX-first submission, official template provenance, EM compliance & clean compile logs. [C127]"""
     rep = Report("LaTeX submission compliance")
     rep.extend(verify_template_source(root))
-    fmt, _ = detect_submission_format(root)
+    fmt, note = detect_submission_format(root)
+    packages, n_packages = check_latex_packages(root)
+    rep.extend(packages)
+    if fmt == "unspecified":  # passing here would report "PASS" for a check that looked at nothing
+        rep.block(f"accepted manuscript format unknown ({note}): copy it from the guide for authors into "
+                  "submission/JOURNAL_PROFILE.md, e.g. '- Accepted formats: LaTeX or Word' or '- Accepted formats: Word only' [C127]")
     if fmt != "latex":
         return rep
 
     out = root / "submission/out"
     tex = out / "manuscript.tex"
+    if not tex.is_file() and n_packages:
+        return rep  # a hand-built package: its own compile above is the evidence
     if not tex.is_file():
         rep.block(
             "journal accepts LaTeX (see submission/REQUIREMENTS.csv) so LaTeX is mandatory, but "

@@ -71,6 +71,8 @@ def run_script(path: str, args: list) -> int:
         runpy.run_path(str(target), run_name="__main__")
     except SystemExit as exc:
         code = exc.code
+        if code is not None and not isinstance(code, int):
+            print(code, file=sys.stderr)  # Python prints SystemExit("message") itself only when nobody catches it
         return code if isinstance(code, int) else (0 if code is None else 1)
     return 0
 
