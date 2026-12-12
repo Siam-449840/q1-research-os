@@ -16,6 +16,8 @@ From a real submission (the P2 pilot) whose LaTeX files were called ready and we
   sections and captions twice, let wide tables run off the page, merged several authors into one, broke on accented
   author names in the bibliography and always used numbered citations. All fixed. Elsevier exports use Times, and the
   font-size bug of LaTeX 2026-06-01 (seen on Overleaf) is worked around.
+- **A successful `export-latex --compile` no longer fails the gate:** the files latexmk and elsarticle write beside the
+  manuscript (`.fdb_latexmk`, `.spl`) were judged as upload files.
 - **Word export** uses Times New Roman when the journal gives no template.
 - **The installed app shows its error messages.** `rosctl gate` in the desktop app exited 1 and printed nothing when the
   project needed `rosctl migrate` (or on any other stop message).

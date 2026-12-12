@@ -222,7 +222,11 @@ class TestLatexSubmission(ProjectCase):
             self.assertIn('restart="continuous"', out_xml)
 
         # 4) Full submission pack builder (flat pack + UPLOAD_ORDER.txt + HUMAN_SUBMISSION_PLAYBOOK.md)
+        for ext in ("spl", "fdb_latexmk", "aux", "bbl"):  # a successful compile must not fail the gate
+            self.write(f"submission/out/manuscript.{ext}", "by-product")
+        self.assertEqual(roslatex.check_em_compliance(self.proj / "submission/out").blockers, [])
         pack = roslatex.build_submission_pack(self.proj)
+        self.assertNotIn("manuscript.spl", pack["files"])
         pack_dir = self.proj / pack["pack_dir"]
         self.assertTrue((pack_dir / "manuscript.tex").is_file())
         self.assertTrue((pack_dir / "UPLOAD_ORDER.txt").is_file())

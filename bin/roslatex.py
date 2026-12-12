@@ -425,7 +425,9 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_ren
                     f"flat-folder rule (put all .tex, .bib, .cls, .bst, and figure files in one flat folder) [C127]"
                 )
 
-    files = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name not in EM_SKIP_NAMES and not p.name.startswith(".")]
+    # what TeX itself writes beside the .tex is never uploaded (build_submission_pack leaves it out)
+    files = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name not in EM_SKIP_NAMES and not p.name.startswith(".")
+             and p.suffix.lower() not in PACK_SKIP_EXTS]
     stems: Dict[str, List[str]] = {}
     for p in files:
         name = p.name
@@ -437,7 +439,7 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_ren
                 f"'{name}': violates Aries EM filename rule (use letters/digits/_/- and at most one dot; "
                 f"no spaces or multiple dots like fig.1.eps) [C127]"
             )
-        if p.suffix.lower() not in {".aux", ".log", ".out", ".bbl", ".blg", ".fls", ".fdb_latexmk", ".toc", ".synctex"}:
+        if p.suffix.lower() != ".bbl":
             if not strict_no_pdf_dup and p.suffix.lower() == ".pdf" and (folder / f"{p.stem}.tex").is_file():
                 continue
             stems.setdefault(stem, []).append(name)
@@ -1177,7 +1179,8 @@ def journal_wants_line_numbers(root: Path) -> bool:
 
 # --------------------------------------------------------------------------- Full submission pack & gate C127
 
-PACK_SKIP_EXTS = {".aux", ".log", ".fls", ".fdb_latexmk", ".out", ".blg", ".toc", ".synctex", ".gz", ".tmp"}
+PACK_SKIP_EXTS = {".aux", ".log", ".fls", ".fdb_latexmk", ".out", ".blg", ".toc", ".synctex", ".gz", ".tmp",
+                  ".spl"}  # .spl: elsarticle writes one at every compile
 
 
 def build_submission_pack(root: Path) -> Dict[str, object]:
