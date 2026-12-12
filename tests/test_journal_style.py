@@ -20,6 +20,7 @@ PROFILE = """# Journal profile
 - Journal: Field Crops Research
 - Guide URL: https://www.sciencedirect.com/journal/field-crops-research/publish/guide-for-authors
 - Guide retrieved: 2026-11-28
+- Accepted formats: Word only
 - Article type: Research paper
 - Main text word limit: 8000
 - Abstract word limit: 250

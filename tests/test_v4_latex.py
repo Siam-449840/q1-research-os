@@ -229,6 +229,99 @@ class TestLatexSubmission(ProjectCase):
         self.assertTrue((pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").is_file())
         self.assertIn("NEVER submits", (pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").read_text(encoding="utf-8"))
 
+    def _zip(self, name, files):
+        path = self.proj / "submission/out" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w") as zf:
+            for n, data in files.items():
+                zf.writestr(n, data)
+        return path
+
+    def test_unknown_format_blocks_instead_of_passing_in_silence(self):
+        (self.proj / "submission/REQUIREMENTS.csv").unlink()
+        profile = "- Journal: X\n- Accepted formats: {}\n"
+        for value, ok in (("<copied from the guide, e.g. LaTeX or Word>", False), ("Word only", True)):
+            self.write("submission/JOURNAL_PROFILE.md", profile.format(value))
+            rep = roslatex.check_latex_submission(self.proj)
+            self.assertEqual(rep.ok, ok, rep.blockers)
+            self.assertEqual("format unknown" in " ".join(rep.blockers), not ok)
+
+    def test_every_latex_zip_is_unpacked_checked_and_compiled(self):
+        tex = "\\documentclass{article}\n\\begin{document}Hi\\end{document}\n"
+        self._zip("overleaf/Main.zip", {"main.tex": tex, "figures/f1.pdf": "%PDF"})
+        rep = roslatex.check_latex_submission(self.proj)
+        self.assertIn("overleaf/Main.zip: has subfolders (figures/f1.pdf)", " ".join(rep.blockers))
+
+        self._zip("overleaf/Main.zip", {"main.tex": tex, "f1.pdf": "%PDF"})
+        self._zip("archive/data.zip", {"data/a.csv": "x"})  # no .tex: not a LaTeX package
+        seen = []
+
+        def fake(path, *a, **k):
+            seen.append(sorted(p.name for p in path.parent.iterdir()))
+            return 1, roslatex.parse_latex_log("Missing character: There is no X in font Y!\n"), ""
+
+        with mock.patch.object(roslatex, "compile_latex", side_effect=fake):
+            rep = roslatex.check_latex_submission(self.proj)
+            roslatex.check_latex_submission(self.proj)  # same bytes: not compiled again
+        self.assertEqual(seen, [["f1.pdf", "main.tex"]])  # nothing but the zip's own files
+        self.assertIn("overleaf/Main.zip: [LaTeX compilation log] a character is missing", " ".join(rep.blockers))
+        self.assertNotIn("data.zip", " ".join(rep.blockers))
+
+    def test_log_audit_sees_lost_characters_tall_floats_and_fonts(self):
+        rep = roslatex.parse_latex_log(
+            "Missing character: There is no ⁻ in font ptmr8t!\n"
+            "LaTeX Warning: Float too large for page by 36.7pt on input line 196.\n"
+            "Overfull \\vbox (30.0pt too high) has occurred while \\output is active\n"
+            "LaTeX Font Warning: Font shape `T1/ptm/m/n' in size <> not available\n")
+        self.assertEqual(len(rep.blockers), 3)
+        self.assertEqual(len(rep.warnings), 1)
+
+    def test_export_handles_what_real_manuscripts_contain(self):
+        self.write("submission/JOURNAL_PROFILE.md", "- Accepted formats: LaTeX\n- Reference style: author-year (CSL: elsevier-harvard)\n")
+        self.write("submission/TITLE_PAGE.md", "# T\n\n**Ana One**^a,\\*^, **Bo Two**^b^\n\n^a^ Dept A, X\n\n^b^ Dept B, Y\n\n"
+                   "\\* Corresponding author. E-mail: ana@example.org.\n")
+        self.write("refs/refs.bib", "@article{doe2024,\n  title={Yield},\n  author={Šimon, Žofie and Muñoz, J.},\n"
+                   "  month=june,\n  year={2024}\n}\n")
+        long = "a long attribution that needs several lines in any journal column " * 2
+        self.write("manuscript/manuscript.md",
+                   "# T\n\n## Abstract\nErrors stay below 10⁻¹⁵ t ha⁻¹.\n\n**Keywords:** crop; model\n\n"
+                   "## 1. Introduction\n@doe2024 ran CO₂ [@doe2024]; see https://example.org/a_b and `x_y/z 1.2.3`.\n\n"
+                   "![Fig. 1. Old](figures/fig1.pdf)\n\n"
+                   f"| Pair | Why |\n|---|---|\n| 1 → 2 | {long} |\n\nTable: Table 1. What changed.\n\n"
+                   "## Funding\nNone.\n\n## References\n")
+        info = roslatex.export_latex(self.proj, template_id="elsarticle")
+        tex = (self.proj / info["tex"]).read_text(encoding="utf-8")
+        for want in (r"10\textsuperscript{\textminus{}15}", r"CO\textsubscript{2}", r"\citet{doe2024} ran", r"\citep{doe2024}",
+                     r"\url{https://example.org/a_b}", r"\texttt{x\_\allowbreak{}y/\allowbreak{}z 1.2.3}",
+                     r"\section{Introduction}", r"\section*{Funding}", r"\caption{What changed.}", r"\begin{tabularx}",
+                     "crop \\sep model", r"\author[a]{Ana One\corref{cor1}}", r"\affiliation[b]{organization={Dept B, Y}}",
+                     "E-mail: ana@example.org", r"\bibliographystyle{elsarticle-harv}", r"\renewcommand{\rmdefault}{ptm}", r"\rosSup"):
+            self.assertIn(want, tex)
+        self.assertNotIn("Table 1", tex)  # the class prints the number
+        bib = (self.proj / "submission/out/references.bib").read_text(encoding="utf-8")
+        self.assertTrue(bib.isascii(), bib)
+        self.assertIn(r"{\v{S}}imon", bib)
+        self.assertIn("month=jun,", bib)
+
+    @unittest.skipUnless(shutil.which("latexmk") and shutil.which("pdftotext"), "needs TeX Live and Poppler")
+    def test_the_exporter_output_really_compiles(self):
+        info = roslatex.export_latex(self.proj, template_id="plos")  # article class: in every TeX installation
+        tex = self.proj / info["tex"]
+        tex.write_text(tex.read_text(encoding="utf-8").replace("plos2025", "plain").replace(
+            r"\includegraphics[width=\linewidth]{fig1.pdf}", ""), encoding="utf-8")
+        code, rep, tail = roslatex.compile_latex(tex)
+        self.assertEqual((code, rep.blockers), (0, []), tail)
+
+    def test_the_packaged_command_shows_the_error_that_stops_it(self):
+        import contextlib
+        import io
+        import rosdesktop
+        err = io.StringIO()
+        with mock.patch("runpy.run_path", side_effect=SystemExit("error: run `rosctl migrate`")), \
+                mock.patch.object(sys, "argv", ["x"]), contextlib.redirect_stderr(err):
+            self.assertEqual(rosdesktop.run_script(str(rosdesktop.BIN / "rosctl.py"), ["gate"]), 1)
+        self.assertIn("rosctl migrate", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

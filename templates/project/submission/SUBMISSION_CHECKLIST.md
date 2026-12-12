@@ -25,4 +25,8 @@ ledgers/DECISION_LOG.csv. -->
 - [ ] Cover letter final (COVER_LETTER.md)
 - [ ] Suggested reviewers (from cited authors only, no conflicts) prepared for the owner
 - [ ] Manuscript exported to the journal format (.docx / LaTeX template)
+- [ ] LaTeX: the exact files to upload were compiled on Overleaf or the journal's own system, and that log shows no error and no warning
+- [ ] Every page of the final PDFs was looked at: font, tables that split or run off the page, near-empty pages, figure order
+- [ ] Every DOI printed in the paper opens in a browser (a reserved Zenodo DOI opens only after you press Publish)
+- [ ] No placeholder is left in the cover letter, title page or declarations (dates, names, model versions)
 - [ ] Supplementary material compiled

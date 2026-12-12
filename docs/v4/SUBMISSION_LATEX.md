@@ -5,6 +5,8 @@
    Reads `submission/REQUIREMENTS.csv` and `submission/JOURNAL_PROFILE.md`:
    - If the journal accepts LaTeX (e.g., `LaTeX`, `.tex`, `elsarticle`, `sn-jnl`, `IEEEtran`, `Overleaf`), **LaTeX is mandatory** at `stage_submission`.
    - If the journal is explicitly Word-only (`Word only`, `DOCX only`, `LaTeX not accepted`), the upgraded Word (DOCX) path runs instead.
+   - If the accepted format is not recorded, `rosctl check latex-submission` **fails** and names the line to add
+     (`- Accepted formats: ...` in `JOURNAL_PROFILE.md`). Until v4.1.3 it passed without checking anything.
 2. **Official Publisher Templates Only (`submission/template/` + `submission/TEMPLATE_SOURCE.csv`)**:
    - Catalog (`rosctl template list`): `elsarticle` (Elsevier / CTAN), `sn-jnl` (Springer Nature), `IEEEtran` (IEEE / CTAN), `mdpi`, `frontiers`, `plos`, `wiley`, `tandf`.
    - Install from an official downloaded archive or local pre-installed template cache:
@@ -27,6 +29,12 @@
    - Runs `latexmk -norc -no-shell-escape -pdf -interaction=nonstopmode -halt-on-error` (or `-xelatex` when declared), blocks `.latexmkrc`/`latexmkrc` files, rejects leading-dash filenames, and scans `.tex`/`.cls`/`.sty` for `\write18`, `\ShellEscape`, `\input|`, and `\openin`/`\openout`.
    - If TeX Live / `latexmk` / `pdflatex` is not installed on the host, returns exit code `2` with an explicit install hint — **never fakes compilation**.
    - Strict `.log` verifier blocks any `! ` LaTeX error, unresolved reference/citation, `Overfull \hbox` exceeding `10.0pt`, stale `manuscript.log` (older than `manuscript.tex`), `manuscript.pdf` without `manuscript.log`, or missing `manuscript.log` when a TeX compiler is installed on the host.
+   - Also blocks a missing character (TeX drops it and still exits 0), an overfull `\vbox`, and a table or figure taller
+     than the page; LaTeX font warnings and BibTeX warnings are shown.
+   - **The files you upload are what is tested:** `rosctl build-pack` compiles the pack alone in an empty folder, and every
+     `.zip` with a `.tex` under `submission/out/` is unpacked, checked (no subfolders) and compiled by the gate.
+   - **Not covered:** the LaTeX version of Overleaf or of the journal. Compile there too and read that log. (The one known
+     case, the `\textsuperscript` font-size bug of LaTeX 2026-06-01, is worked around in every export.) Page layout needs eyes.
 6. **Upgraded Word (DOCX) Path (`rosctl export-docx`)**:
    - Supports journal `submission/reference.docx` and CSL citation style, then runs `roslatex.polish_docx()` on `word/document.xml` to apply justified body paragraphs, centred titles/figures, and continuous line numbers whenever `REQUIREMENTS.csv` / `JOURNAL_PROFILE.md` calls for line numbers.
 7. **Full Submission Pack (`rosctl build-pack`)**:

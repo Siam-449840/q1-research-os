@@ -33,6 +33,14 @@ Assemble a verified, journal-compliant submission package — **LaTeX-first** wh
      rosctl export-latex --compile
      rosctl build-pack
      ```
+     - `rosctl build-pack` compiles the packed files alone in an empty folder. Any other `.zip` with a `.tex` under
+       `submission/out/` (an Overleaf zip you built yourself) is unpacked, checked for subfolders and compiled the same
+       way by `rosctl check latex-submission` (`C127`). Never keep such a zip elsewhere: nothing checks it there.
+     - A clean build here is NOT proof of a clean build on Overleaf or at the journal: their LaTeX version differs. Ask the
+       researcher to upload the exact files to Overleaf and paste its log. If it shows a warning you do not see here,
+       reproduce the warning first, then fix it, then re-test; never send a guess as a fix.
+     - Render every page (`rosctl render`) and look at each one: tables split across pages or with crushed columns, a last
+       page with one reference, figures before their first mention. No log reports these. Tell the researcher which font is used.
      - **If `latexmk`/`pdflatex` is not installed or compile reports errors/undefined refs:** STOP and report exact log errors; never invent a `.cls` file or hide compile errors (`C127`).
    - **For Word-only journals (or supplemental DOCX render audit):**
      - Place any journal Word template at `submission/reference.docx`.
@@ -73,6 +81,9 @@ rosctl packet submission
 - **Subdirectory paths or `\write18` in Aries EM 2025 LaTeX uploads (`C127`):** `rosctl build-pack` enforces flat filenames, single `.bib`, `booktabs`, and zero shell-escape.
 - **Dangling `[Source: ...]` tags or empty rendered `## References` (pilot `RC-11`, `C124`):** Blocked by `check_reference_completeness`.
 - **Scope drift between Abstract, Highlights, and Cover Letter (`C115`):** Keep qualifiers (`irrigated`/`rainfed`, `in-sample`/`out-of-sample`, etc.) identical across all submission texts.
+
+- **Calling a package ready after a check that looked at nothing (`C127`):** on a real project the format was "unspecified",
+  the check passed in silence, and a zip with a `figures/` subfolder was handed over. Read what a PASS covered.
 
 ## Done When
 

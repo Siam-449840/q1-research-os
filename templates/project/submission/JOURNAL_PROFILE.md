@@ -10,6 +10,7 @@ Journal must be the "Primary target journal" in PROPOSAL.md. -->
 - Guide URL: <official https URL of the guide for authors>
 - Guide retrieved: <YYYY-MM-DD>
 - Article type: <e.g. Research paper>
+- Accepted formats: <copied from the guide, e.g. LaTeX or Word | Word only>
 - Main text word limit: <number, or none stated>
 - Abstract word limit: <number, or none stated>
 - Abstract format: <unstructured | structured: Background; Methods; Results; Conclusions>

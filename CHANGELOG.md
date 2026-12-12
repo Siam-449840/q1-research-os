@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.1.4 (2026-12-12) — A LaTeX package that passes is a LaTeX package that was tested
+
+From a real submission (the P2 pilot) whose LaTeX files were called ready and were not.
+
+- **No silent pass.** When the journal's accepted format was not recorded, `check latex-submission` reported PASS without
+  looking at anything. It now fails and names the line to add: `- Accepted formats: ...` in `JOURNAL_PROFILE.md` (new in
+  the template). Projects without that line will see this blocker at the submission gate.
+- **The upload itself is tested.** Every `.zip` with a `.tex` under `submission/out/` is unpacked into an empty folder,
+  refused if it has subfolders (Editorial Manager cannot build them) and compiled. `rosctl build-pack` compiles its pack
+  the same way and fails when that fails.
+- **The log audit also blocks** characters missing from the PDF, floats taller than the page and overfull vertical boxes,
+  and shows font and BibTeX warnings.
+- **`export-latex` works on real manuscripts.** It stopped at `10⁻⁵`, printed `Table:` captions as body text, numbered
+  sections and captions twice, let wide tables run off the page, merged several authors into one, broke on accented
+  author names in the bibliography and always used numbered citations. All fixed. Elsevier exports use Times, and the
+  font-size bug of LaTeX 2026-06-01 (seen on Overleaf) is worked around.
+- **Word export** uses Times New Roman when the journal gives no template.
+- **The installed app shows its error messages.** `rosctl gate` in the desktop app exited 1 and printed nothing when the
+  project needed `rosctl migrate` (or on any other stop message).
+- The submission checklist and stage 11 now ask for the Overleaf log, a look at every page, and DOIs that open.
+- Not covered: the LaTeX version of Overleaf or the journal cannot be tested from here; layout still needs eyes.
+
 ## 4.1.3 (2026-12-11) — Numbers in scientific notation, safer writes, steadier searches; checked on a real project
 
 - **Scientific notation is one number.** `1.2e-5`, `3.4 × 10^-5` and `3.4×10⁻⁵` were split, so the exponent (`5`)
