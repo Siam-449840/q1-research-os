@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "4.1.4"
+VERSION = "4.1.5"
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
@@ -450,7 +450,7 @@ MODES = {
 }
 PLANNED_MODES = {
     "qualitative": "interview, archival or text interpretation: coding-frame and reflexivity gates are not built yet",
-    "review": "systematic review / meta-analysis: PRISMA flow and screening gates are not built yet",
+    "review": "systematic review / meta-analysis: the review-specific stage gates are not built yet (`rosctl screen` already does screening and the PRISMA flow)",
 }
 
 

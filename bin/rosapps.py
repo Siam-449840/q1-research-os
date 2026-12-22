@@ -10,7 +10,8 @@ Safety rules (owner brief 2026-12-05), enforced here and tested in tests/test_ap
 - Hermes is off until the user enables it; a bundle holds only whitelisted fields, every string is scrubbed (paths,
   emails, keys, tokens, high-entropy strings, quoted text), and the user sees the exact bytes before saving.
   Nothing is sent over the network: the outbox is a folder the user may attach to an issue themselves.
-- The OS never updates itself; the Maintainer only proposes, and a release is the owner's decision.
+- These apps never change the OS: the Maintainer only proposes, and a release is the owner's decision. (The packaged
+  desktop app installs published releases when it quits: see rosupdate.py.)
 """
 
 from __future__ import annotations

@@ -21,10 +21,10 @@ KEYS: Dict[str, tuple] = {
                                                   "(default https://dataverse.harvard.edu)"),
     "institution_proxy_prefix": ("ROS_INSTITUTION_PROXY", False, "optional institutional EZproxy/OpenAthens https:// prefix for legal paywalled access"),
     "auto_update": ("ROS_AUTO_UPDATE", False, "desktop app: 'off' stops installing new releases by itself on quit (default on)"),
-    "elsevier_api_key": ("ELSEVIER_API_KEY", True, "Elsevier TDM API key (reserved: route planned for v3.1)"),
-    "elsevier_insttoken": ("ELSEVIER_INSTTOKEN", True, "Elsevier institutional token (reserved: v3.1)"),
-    "springer_tdm_key": ("SPRINGER_TDM_KEY", True, "Springer Nature TDM key (reserved: v3.1)"),
-    "wiley_tdm_token": ("WILEY_TDM_TOKEN", True, "Wiley TDM token (reserved: v3.1)"),
+    "elsevier_api_key": ("ELSEVIER_API_KEY", True, "Elsevier TDM API key (not used yet: no download route exists)"),
+    "elsevier_insttoken": ("ELSEVIER_INSTTOKEN", True, "Elsevier institutional token (not used yet)"),
+    "springer_tdm_key": ("SPRINGER_TDM_KEY", True, "Springer Nature TDM key (not used yet)"),
+    "wiley_tdm_token": ("WILEY_TDM_TOKEN", True, "Wiley TDM token (not used yet)"),
 }
 
 

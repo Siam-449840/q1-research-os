@@ -1,4 +1,4 @@
-"""v1.2 controls for the 136-error matrix (core/ERROR_CONTROLS.csv). One behaviour per test; [E#] = error id."""
+"""v1.2 controls for the error matrix (core/ERROR_CONTROLS.csv). One behaviour per test; [E#] = error id."""
 
 from __future__ import annotations
 

@@ -32,6 +32,7 @@ import rossnowball
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
 
+DOI_EXISTS = "doi_exists"  # quick verify of a bare DOI
 EXPLORATORY_MARKER = "EXPLORATORY_STATUS: UNGATED_EXPLORATORY"
 QUICK_MANIFEST = "QUICK_MANIFEST.json"
 MAX_LEAK_SCAN_BYTES = 5_000_000
@@ -321,6 +322,7 @@ def quick_verify(
 ) -> Dict[str, object]:
     """Verify DOIs or a standalone .bib file via Q1 OS's hardened dual-registry verifier."""
     entries: Dict[str, str] = {}
+    bare = set()
     for idx, t in enumerate(targets, 1):
         p = Path(t).expanduser()
         if p.is_file() and p.suffix.lower() == ".bib":
@@ -338,11 +340,17 @@ def quick_verify(
             if not _STRICT_DOI_RE.fullmatch(doi):
                 raise ValueError(f"target {t!r} is neither an existing .bib file nor a valid DOI (10.xxxx/...)")
             entries[f"doi_{idx}"] = f"doi = {{{doi}}}"
+            bare.add(f"doi_{idx}")
     if not entries:
         raise ValueError("no DOIs or BibTeX entries supplied to verify")
 
     rows = rosrefs.verify_bib(entries, fetch=fetch, pause_s=0)
-    bad = [r for r in rows if r.get("status") not in rosrefs.OK_STATUSES]
+    for r in rows:
+        # A bare DOI brings no title to compare, so it is neither a mismatch nor "verified": the reader compares.
+        if r["citekey"] in bare and r["status"] == "title_mismatch" and r["registered_title"]:
+            r["status"] = "preprint_superseded" if r["published_doi"] else DOI_EXISTS
+            r["title_similarity"] = ""
+    bad = [r for r in rows if r.get("status") not in rosrefs.OK_STATUSES | {DOI_EXISTS}]
 
     session = _prepare_session_dir("verify", targets[0], out_dir, env)
     csv_path = session / "VERIFICATION.csv"
@@ -360,6 +368,8 @@ def quick_verify(
         "# Quick Reference Verification",
         "",
         f"> **{EXPLORATORY_MARKER}** — {len(rows) - len(bad)}/{len(rows)} passed (`{len(bad)}` failed/retracted/superseded).",
+        "",
+        f"`{DOI_EXISTS}`: the DOI is real; no title was given, so compare the registered title yourself.",
         "",
         "| Citekey | Status | Retracted | DOI | Title / Detail |",
         "|---|---|---|---|---|",
