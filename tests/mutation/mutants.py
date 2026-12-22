@@ -1254,7 +1254,7 @@ PHASES = {'v1.5': {'tests': None,
                           (None, '                rows = located or rows', '                rows = rows'),
                           (None, '    return bool(_TRAIN_SOURCE_RE.search(_NOT_TRAIN_RE.sub(" ", blob)))', '    return bool(_TRAIN_SOURCE_RE.search(blob))'),
                           ('core/ERROR_CONTROLS.csv', 'C136;C38,', 'C136;C40,'),
-                          ('CITATION.cff', 'version: 4.1.4', 'version: 4.1.2')]},
+                          ('CITATION.cff', 'version: 4.1.5', 'version: 4.1.2')]},
  'v411_hardening_3': {'tests': ['tests.test_v411_hardening'],
                       'mutants': [
                           (None, '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|\\b(?:SE|SD|SEM|s\\.e\\.|z)\\s*[=:]|', '    r"(?:\\bp\\s*[=<>≤≥]|\\b[Nn]\\s*=|'),
@@ -1407,7 +1407,7 @@ PHASES.update({
                      ('.github/workflows/release.yml', '    branches: [main]\n', ''),
                      ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),
                      ('.github/workflows/ci.yml', '        run: python3 packaging/release_guard.py --since', '        run: echo packaging/release_guard.py --since'),
-                     ('CHANGELOG.md', '## 4.1.4 (2026-12-12)', '### 4.1.4 (2026-12-12)'),
+                     ('CHANGELOG.md', '## 4.1.5 (2026-12-22)', '### 4.1.5 (2026-12-22)'),
                     ]},
 })
 
@@ -1432,7 +1432,7 @@ PHASES.update({
                      ('bin/rosdesktop.py', '            updater.apply_on_exit(rosupdate.app_location())', '            pass'),
                      ('bin/rosdesktop.py', '    if os.name == "nt" or env.get("SSL_CERT_FILE") or (cafile and os.path.isfile(cafile)):', '    if os.name == "nt" or env.get("SSL_CERT_FILE"):'),
                      ('bin/rosdesktop.py', '        env["SSL_CERT_FILE"] = found', '        pass'),
-                     ('CHANGELOG.md', '## 4.1.4 (2026-12-12)', '## 4.1.2b (2026-12-11)'),
+                     ('CHANGELOG.md', '## 4.1.5 (2026-12-22)', '## 4.1.2b (2026-12-11)'),
                     ]},
 })
 
@@ -1463,6 +1463,18 @@ PHASES.update({
            ('bin/roslang.py', '    r"(?<!the\\s)(?<!our\\s)(?<!these\\s)(?<!archived\\s)(?<!similar\\s)(?<!same\\s)results\\s+in"', '    r"results\\s+in"'),
            ('bin/roslang.py', '    r"cause(?!\\s+of\\b)(?=\\s+[\\w(])|"', '    r"cause(?!\\s+of\\b)|"'),
           ]},
+})
+
+
+PHASES.update({
+ 'v415_quick_doi': {'tests': ['tests.test_v415'],
+                    'mutants': [
+                     ('bin/rosquick.py', '        if r["citekey"] in bare and r["status"] == "title_mismatch" and r["registered_title"]:', '        if False:'),
+                     ('bin/rosquick.py', '        if r["citekey"] in bare and r["status"] == "title_mismatch" and r["registered_title"]:', '        if r["status"] == "title_mismatch" and r["registered_title"]:'),
+                     ('bin/rosquick.py', '        if r["citekey"] in bare and r["status"] == "title_mismatch" and r["registered_title"]:', '        if r["citekey"] in bare and r["status"] == "title_mismatch":'),
+                     ('bin/rosquick.py', '            r["status"] = "preprint_superseded" if r["published_doi"] else DOI_EXISTS', '            r["status"] = DOI_EXISTS'),
+                     ('bin/rosctl.py', '                    if r["status"] == rosquick.DOI_EXISTS:', '                    if False:'),
+                    ]},
 })
 
 

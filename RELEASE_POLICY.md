@@ -6,7 +6,7 @@ evidence linked in the release notes. If any item is unknown, the release is blo
 ## Must pass (automated)
 
 1. `python3 -m unittest discover -s tests` passes on the oldest and newest supported Python (CI job green).
-2. `tests/test_controls.py::TestErrorMatrixIntegrity` passes: all 136 errors mapped; every control's
+2. `tests/test_controls.py::TestErrorMatrixIntegrity` passes: every error mapped; every control's
    function and named tests exist.
 3. Mutation testing: `python3 tests/mutation/run.py` on the release commit exits 0 (every mutant killed; none
    skipped, ambiguous or erroring).

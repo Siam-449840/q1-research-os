@@ -1,6 +1,6 @@
 """Deterministic content checks (stdlib only). Each returns (blockers, warnings) lists of strings.
 
-The bracketed numbers [E12] refer to rows of core/ERROR_CONTROLS.csv (the 136-error control matrix).
+The bracketed numbers [E12] refer to rows of core/ERROR_CONTROLS.csv (the error control matrix).
 Fail-closed: anything ambiguous is a blocker unless explicitly annotated and visible to reviewers.
 """
 

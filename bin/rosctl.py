@@ -1602,8 +1602,12 @@ def cmd_quick(args: argparse.Namespace) -> int:
             if getattr(args, "json", False):
                 emit_json({"command": "quick", "action": "verify", **res})
             else:
+                for r in res["rows"]:
+                    if r["status"] == rosquick.DOI_EXISTS:
+                        print(f"  DOI exists: {r['doi']} is \"{r['registered_title']}\" ({r['registered_year']}). "
+                              f"Compare this title with your reference.")
                 print(
-                    f"[EXPLORATORY — UNGATED] verified {res['total'] - res['failed']}/{res['total']} "
+                    f"[EXPLORATORY — UNGATED] passed {res['total'] - res['failed']}/{res['total']} "
                     f"({res['failed']} failed) -> {res['summary_file']}"
                 )
             return 0 if res["ok"] else 1
@@ -3228,11 +3232,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--note", default="", help="optional note for sign-off")
     s.add_argument("--reset-baseline", action="store_true", help="reset diff baseline when regenerating brief")
     s.set_defaults(fn=cmd_human_review)
-    s = sub.add_parser("template", help="official publisher LaTeX templates: list|fetch|verify (SHA-256 provenance) [C127]")
+    s = sub.add_parser("template", help="official publisher LaTeX templates: list|fetch|verify; fetch installs an archive you downloaded (SHA-256 provenance) [C127]")
     s.add_argument("action", choices=["list", "fetch", "verify"])
     s.add_argument("template_id", nargs="?", default="", help="template id (elsarticle, sn-jnl, IEEEtran, mdpi, frontiers, plos, wiley, tandf)")
     s.add_argument("--from", dest="from_path", default="", help="official local archive (.zip/.tar.gz) or folder")
-    s.add_argument("--url", default="", help="official publisher URL (overrides catalog default)")
+    s.add_argument("--url", default="", help="official publisher URL to record as the source (nothing is downloaded)")
     s.add_argument("--version", default="", help="official template version label")
     s.set_defaults(fn=cmd_template)
     s = sub.add_parser("export-latex", help="build submission/out/manuscript.tex in official publisher template (Aries EM 2025 compliant) [C127]")

@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.1.5 (2026-12-22) — `quick verify` accepts real DOIs; stale text corrected
+
+- **`rosctl quick verify <doi>` no longer rejects real papers.** A bare DOI has no title to compare, and the verifier
+  counted that as `title_mismatch`. It now reports `doi_exists`, shows the registered title and asks you to compare it.
+  Unknown, retracted and superseded DOIs still fail, and so does a `.bib` entry without a title. `add-ref` and
+  `verify-refs` were not affected.
+- **Settings say the truth about publisher keys:** the Elsevier, Springer Nature and Wiley keys are saved but not used yet.
+- **`template fetch` help and `docs/DATA_FLOWS.md`:** the command installs an archive you downloaded; it downloads nothing.
+- **`init --mode review`** says what is missing (the review stage gates) and points to `rosctl screen`, which exists.
+  README no longer lists meta-analysis as supported.
+- Corrected old counts (errors, disciplines), the full-text route list in C100 and the notes on app updates. The
+  User-Agent sent to scholarly APIs now carries the real version.
+
 ## 4.1.4 (2026-12-12) — A LaTeX package that passes is a LaTeX package that was tested
 
 From a real submission (the P2 pilot) whose LaTeX files were called ready and were not.

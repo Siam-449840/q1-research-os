@@ -37,4 +37,5 @@ on Windows).
 ## What the app will never do
 
 It never submits to a journal, never approves a gate for you (approvals open a separate terminal for you to type),
-and never updates itself in the middle of a study.
+and never changes itself while it is running. The macOS app and the Windows installer version install a new release
+when you quit; `rosctl config set auto_update off` stops that.
