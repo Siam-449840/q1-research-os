@@ -175,11 +175,11 @@ class TestScreeningAndPrisma(ProjectCase):
 
         # Excluding without reason is refused fail-closed
         with self.assertRaises(ValueError):
-            rosscreen.record_decision(self.proj, "R00004", "exclude", "title_abstract", "")
+            rosscreen.record_decisions(self.proj, "R00004", "exclude", "title_abstract", "")
 
-        rosscreen.record_decision(self.proj, "R00001", "include", "full_text", "", "primary_empirical")
-        rosscreen.record_decision(self.proj, "R00003", "exclude", "title_abstract", "wrong domain erratum")
-        rosscreen.record_decision(self.proj, "R00004", "exclude", "full_text", "hardware only")
+        rosscreen.record_decisions(self.proj, "R00001", "include", "full_text", "", "primary_empirical")
+        rosscreen.record_decisions(self.proj, "R00003", "exclude", "title_abstract", "wrong domain erratum")
+        rosscreen.record_decisions(self.proj, "R00004", "exclude", "full_text", "hardware only")
         out_path, counts = rosscreen.write_prisma_flow(self.proj)
         self.assertEqual((counts["identified"], counts["duplicates"], counts["screened"], counts["included"]), (4, 1, 3, 1))
         self.assertTrue(rosscreen.check_screening(self.proj).ok)
@@ -285,6 +285,10 @@ class TestPdfPreflightAndContentMismatch(ProjectCase):
         # 2. Content quality catches paywall stubs, garbled CID dumps, wrong page-1 DOI, and real-prose mismatch
         self.assertEqual(rosaccess.check_extracted_quality("Please Sign in to access this article. Purchase PDF now.")[0], "PAYWALL_STUB")
         self.assertEqual(rosaccess.check_extracted_quality(" ".join(f"(cid:{i})" for i in range(30)))[0], "GARBLED")
+        plos = "PLoS ONE 11(6): e0156571. doi:10.1371/journal.\npone.0156571\nEditor: A. Person"  # as pdftotext prints it
+        self.assertEqual(rosaccess.check_extracted_quality(plos, expected_doi="10.1371/journal.pone.0156571")[0], "OK")
+        self.assertEqual(rosaccess._match_pdf_to_bib(plos, {"k": {"doi_norm": "10.1371/journal.pone.0156571"}}), ("k", "page1-doi"))
+        self.assertEqual(rosaccess.check_extracted_quality(plos, expected_doi="10.1371/journal.pone.0999999")[0], "MISMATCH")
         self.assertEqual(
             rosaccess.check_extracted_quality("Article header doi: 10.1000/wrong.paper.99\nBody text", expected_doi="10.1000/right.paper.1")[0],
             "MISMATCH",

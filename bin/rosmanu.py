@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+import rosio
+
 Findings = Tuple[List[str], List[str]]
 
 # ----------------------------------------------------------------------------- C114 repetition
@@ -165,7 +167,8 @@ def abstract_of(manuscript: str) -> str:
 
 FLOW_WORDS = re.compile(r"flow ?chart|workflow|study design|study overview|overview of the study|methodology overview", re.I)
 IMAGE = re.compile(r"!\[(?P<alt>[^\]]*)\]\((?P<src>[^)\s]+)")
-METHODS_HEAD = re.compile(r"^#{1,3}\s*(\d+\.?\s*)?(materials and )?methods?\b.*$", re.I | re.M)
+# "Methods", "2. Materials and Methods", "Data and methods", "Methodology", "Methods and data"
+METHODS_HEAD = re.compile(r"^#{1,3}\s*(\d+\.?\s*)?([\w ,]{1,40}(?:and|&)\s+)?(?:methods?|methodology)\b.*$", re.I | re.M)
 MAX_FLOW_WORDS = 90
 
 
@@ -228,7 +231,7 @@ def flowchart_svg(spec: dict) -> str:
         out.append(f'<text x="{width / 2}" y="{pad + 18}" text-anchor="middle" font-size="17" font-weight="700" '
                    f'fill="#111111">{esc(title)}</text>')
     # Okabe-Ito & Tol colour-blind-safe hues rendered as light tints via fill-opacity so rosfig C92 passes
-    fills = ("#56b4e9", "#009e73", "#e69f00", "#cc79a7", "#88ccee", "#44aa99", "#ddcc77")
+    fills = FLOW_FILLS
     for i, lane in enumerate(lanes):
         x = pad + i * (w + gap)
         out.append(f'<rect x="{x}" y="{top}" width="{w}" height="{box_h}" rx="12" fill="{fills[i % len(fills)]}" '
@@ -249,6 +252,9 @@ def flowchart_svg(spec: dict) -> str:
 def default_flow_spec() -> dict:
     return {"title": "Study overview",
             "lanes": [{"label": s, "items": ["<short label>"]} for s in FLOW_STAGES]}
+
+
+FLOW_FILLS = ("#56b4e9", "#009e73", "#e69f00", "#cc79a7", "#88ccee", "#44aa99", "#ddcc77")
 
 
 def load_flow_spec(path: Path) -> dict:
@@ -295,8 +301,8 @@ def check_declaration_wording(name: str, text: str) -> Findings:
     for ln, line in enumerate(text.splitlines(), 1):
         m = SELF_SABOTAGE.search(line)
         if m:
-            blockers.append(f"{name}:{ln} '{m.group(0)}' misstates authorship: say which tasks a tool assisted with "
-                            f"(`rosctl declare-ai` drafts an accurate statement from the AI usage log) [C117]")
+            blockers.append(f"{name}:{ln} '{m.group(0)}' misstates authorship: the researcher says which tasks a tool "
+                            f"assisted with [C117]")
     return blockers, []
 
 
@@ -317,56 +323,9 @@ PLACEMENT = {
     "generic": ("Declaration of generative AI use", "the section the journal's guide for authors names"),
 }
 
-TASKS = (("literature", r"literat|search|screen|snowball|novelty", "searching and screening the literature"),
-         ("code", r"code|script|analysis|pipeline|test", "writing and testing analysis code that the author ran and checked"),
-         ("verification", r"verif|check|audit|recomput|provenance", "automated verification of numbers, citations and provenance"),
-         ("drafting", r"draft|wrote|write|text|section|manuscript", "drafting text that the author then revised and rewrote"),
-         ("language", r"language|edit|proofread|polish|grammar", "language and editorial checking"))
-
-
 def detect_publisher(profile: str) -> str:
     low = profile.lower()
     return next((key for key, pat in PUBLISHERS if re.search(pat, low)), "generic")
-
-
-def ai_declaration(rows: List[Dict[str, str]], publisher: str, author_plural: bool = False) -> str:
-    """An accurate, policy-aware declaration from the AI usage log. It names every logged tool and only the task
-    kinds the log shows. It never says the AI wrote the work."""
-    if not rows:
-        raise ValueError("ledgers/AI_USAGE_LOG.csv has no rows: log AI use with `rosctl log-ai` first")
-    tools = []
-    for r in rows:
-        tool = (r.get("tool") or "").strip()
-        model = (r.get("model") or "").strip()
-        ver = (r.get("model_version") or "").strip()
-        detail = f"{model} {ver}".strip() if ver and ver.lower() not in model.lower() else model
-        label = detail if (detail and tool and detail.lower().startswith(tool.lower())) else (
-            f"{tool} ({detail})" if (tool and detail) else (tool or detail))
-        if label and label not in tools:
-            tools.append(label)
-    purposes = " ".join(r.get("purpose", "") for r in rows).lower()
-    tasks = [text for _, pat, text in TASKS if re.search(pat, purposes)]
-    heading, where = PLACEMENT.get(publisher, PLACEMENT["generic"])
-    who = "the authors" if author_plural else "the author"
-    take = "take" if author_plural else "takes"
-    task_text = ", ".join(tasks[:-1]) + (" and " if len(tasks) > 1 else "") + tasks[-1] if tasks else "the tasks listed in the AI usage log"
-    body = (f"During the preparation of this work {who} used {', '.join(tools)} for {task_text}. "
-            f"{who.capitalize()} conceived and designed the study, directed and verified every AI-assisted step, "
-            f"checked every number against logged results and every citation against its source, and revised the text "
-            f"in their own words. {who.capitalize()} {take} full responsibility for "
-            f"the content of the publication. No AI tool is listed as an author.")
-    extra = ""
-    if publisher == "taylor" and any("drafting text" in t for t in tasks):
-        extra = ("\n\n> WARNING (Taylor & Francis policy): Taylor & Francis prohibits using generative AI to create a "
-                 "first draft of manuscript text. Confirm that your actual workflow complies with the target journal's "
-                 "current policy before submitting.")
-    elif publisher in {"elsevier", "springer"}:
-        extra = ("\n\n> NOTE: Confirm no raw data-bearing figures or graphical abstracts were generated/altered by "
-                 "generative AI; any permitted AI-assisted schematic must also be disclosed in its figure caption.")
-    return (f"# AI declaration (generated from ledgers/AI_USAGE_LOG.csv)\n\n"
-            f"Publisher profile: {publisher}. Place it in {where}. Check the journal's current AI policy (the guide for "
-            f"authors in submission/) before you paste it; keep it true to what you actually did.\n\n"
-            f"## {heading}\n\n{body}{extra}\n")
 
 
 # ----------------------------------------------------------------------------- C118 separated submission files
@@ -446,4 +405,4 @@ if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`,
         sys.exit(f"BLOCKED: {exc}")
     out = Path(sys.argv[3])
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(svg, encoding="utf-8")
+    rosio.atomic_write_text(out, svg)

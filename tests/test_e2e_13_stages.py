@@ -73,6 +73,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(self.no_manifests(), before)
 
         # Showstopper 1: the researcher edits the manuscript in human_review; the review approval stays valid
+        self.s10_declaration()
         self.edit_discussion(HR_EDIT)
         self.assertEqual(quiet(rosctl.main, ["human-review", "analyse"])[0], 0)
         code, out = self.gate("human_review")
@@ -83,6 +84,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
 
         # Showstopper 2: revision edits after submission: no freeze, no stale approvals, only a fresh render needed
         self.edit_discussion(REV_EDIT)
+        self.assertIn("moved", quiet(rosctl.main, ["provenance", "--apply"])[1])  # the evidence follows its sentence
         self.write("review/DECISION_LETTER.md", LETTER)
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add a limitation\n**Response:** Added; see "
                    f"Discussion.\n**Change:** Discussion now states \"{REV_EDIT}\"\n\n" + e2e.PROSE * 3)
@@ -114,8 +116,19 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertIn("review approval is stale", out)
         self.assertIn(script.relative_to(self.proj).as_posix(), out)
 
+    def test_a_failed_earlier_gate_does_not_make_the_review_approval_stale(self):
+        self.through_review()
+        self.s10_declaration()  # the researcher's own edit in human_review
+        ms = self.proj / "manuscript/manuscript.md"
+        good = ms.read_text(encoding="utf-8")
+        ms.write_text(good.replace("Validation design matters.", "Validation design matters [@smith2019]."), encoding="utf-8")
+        self.assertEqual(self.gate("manuscript")[0], 1)
+        ms.write_text(good, encoding="utf-8")
+        self.assertNotIn("stale", self.gate("review")[1])
+
     def test_manuscript_edit_after_sign_off_is_frozen_until_submission(self):
         self.through_review()
+        self.s10_declaration()
         quiet(rosctl.main, ["human-review", "analyse"])
         self.approve("human_review")
         self.s9_submission()
@@ -126,10 +139,12 @@ class TestThirteenStages(e2e.TestEndToEnd):
 
     def test_revision_needs_the_decision_letter_and_a_fresh_render(self):
         self.through_review()
+        self.s10_declaration()
         quiet(rosctl.main, ["human-review", "analyse"])
         self.approve("human_review")
         self.s9_submission(); self.approve("submission")
         self.edit_discussion(REV_EDIT)
+        quiet(rosctl.main, ["provenance", "--apply"])
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add a limitation\n**Response:** Added; see "
                    f"Discussion.\n**Change:** Discussion now states \"{REV_EDIT}\"\n\n" + e2e.PROSE * 3)
         self.rerender()

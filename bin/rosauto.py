@@ -7,15 +7,17 @@ conservative: when a result is ambiguous it reports candidates instead of guessi
 from __future__ import annotations
 
 import csv
+import io
 import json
 import re
 import shutil
 import subprocess
 import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosio
 import rosbase
 import rosaccess
 import rosrefs
@@ -28,11 +30,17 @@ ORIGINS = ("public", "owner-collected", "restricted")
 ETHICS_RE = re.compile(r"^\s*(approval|approved|exempt(ion)?|waiver|not applicable)\b\s*[:\-]?\s*\S.{4,}", re.I)
 IGNORED_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # OS metadata, not data
 NUM_HEADER = ["number_id", "value", "manuscript_location", "results_file", "locator", "script", "notes"]
+CLAIM_HEADER = ["claim_id", "manuscript_location", "claim_text", "citekey", "evidence_location", "evidence_quote",
+                "support_level", "checked_by"]
 AI_HEADER = ["timestamp_utc", "tool", "model", "model_version", "purpose", "prompt_ref", "output_ref", "notes"]
 
 
 def today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return days_ago(0)
+
+
+def days_ago(n: int) -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%d")
 
 
 def append_row(path: Path, header: List[str], row: Dict[str, str]) -> None:
@@ -40,16 +48,17 @@ def append_row(path: Path, header: List[str], row: Dict[str, str]) -> None:
     new = not path.exists() or path.stat().st_size == 0
     if not new:
         header = _upgrade_header(path, header)
-    with path.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
-        if new:
-            w.writeheader()
-        w.writerow({k: row.get(k, "") for k in header})
+    fh = io.StringIO()
+    w = csv.DictWriter(fh, fieldnames=header, lineterminator="\n", extrasaction="ignore")
+    if new:
+        w.writeheader()
+    w.writerow({k: row.get(k, "") for k in header})
+    rosio.append_text(path, fh.getvalue())
 
 
 def _upgrade_header(path: Path, header: List[str]) -> List[str]:
     """A ledger written by an older version gains the new columns (appended, values kept) before a row is added."""
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         reader = csv.DictReader(fh)
         old = list(reader.fieldnames or [])
         rows = list(reader)
@@ -124,6 +133,15 @@ def provenance_problems(row: Dict[str, str], protocol_words: int) -> List[str]:
     return out
 
 
+def _record_raw(root: Path, target: Path, row: Dict[str, str]) -> None:
+    """The provenance row of a new raw file; without the row the new copy goes too, so the same command works again."""
+    try:
+        append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
+    except OSError:
+        shutil.rmtree(target) if target.is_dir() else target.unlink()
+        raise
+
+
 def add_local_dataset(root: Path, src: Path, dataset_id: str, origin: str, license_: str, ethics: str, source: str,
                       name: str, sha256: Callable[[Path], str]) -> Dict[str, str]:
     """Copy the researcher's own or restricted data into data/raw/<id>/, hash it, record provenance, make files
@@ -142,12 +160,9 @@ def add_local_dataset(root: Path, src: Path, dataset_id: str, origin: str, licen
     if problems:
         raise RuntimeError("; ".join(problems))
     target.parent.mkdir(parents=True, exist_ok=True)
-    if src.is_dir():
-        shutil.copytree(src, target, symlinks=False)
-    else:
-        shutil.copy2(src, target)
+    rosio.atomic_copy(src, target)
     row.update(sha256=dataset_hash(target, sha256), size_bytes=str(dataset_size(target)))
-    append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
+    _record_raw(root, target, row)
     for f in dataset_files(target):
         f.chmod(0o444)
     return row
@@ -207,11 +222,11 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         total = int(data.get("meta", {}).get("count", 0))
         data["total"] = total
         data["papers"] = rossearch.normalize_openalex(data)
-        raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     elif src in rossearch.PROVIDERS:
         data = rossearch.PROVIDERS[src](query, fetch, year_from, 25)
         total = int(data.get("total", len(data.get("papers", []))))
-        raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     else:
         exe = shutil.which("paper-search")
         if not exe:
@@ -228,7 +243,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         if data.get("errors") and not data.get("papers"):
             raise RuntimeError(f"paper-search reported error(s): {data['errors']}; nothing logged")
         total = int(data.get("total", len(data.get("papers", []))))
-        raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     row = {"date": today(), "source": src, "query": query, "filters": f"from {year_from}" if year_from else "",
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
            "raw_output": raw.relative_to(root.resolve()).as_posix(), "notes": "logged by rosctl search"}
@@ -250,9 +265,20 @@ def make_citekey(bibtex: str, existing: List[str]) -> str:
     return key
 
 
+def clean_bibtex(raw: str) -> str:
+    """Registry BibTeX carries web markup: "Business &amp; Economic" breaks LaTeX, and "CO<sub>2</sub>" arrives as
+    "CO", a line break, "2". Only markup is repaired; the registered words stay as they are."""
+    text = re.sub(r"</?(?:i|b|em|strong|sub|sup|scp|mml:\w+)\b[^>]*>", "", raw.strip())
+    text = re.sub(r"(?<=[A-Za-z])[ \t]*\n\s+(?=\d)", "", text)
+    text = text.replace("&amp;", r"\&").replace("&lt;", "<").replace("&gt;", ">")
+    return re.sub(r"\s*\n\s*", " ", text)
+
+
 def add_reference(root: Path, doi: str, fetch: Fetch, key: str = "") -> Tuple[str, Dict[str, str]]:
     """Fetch registry BibTeX for a DOI, append it with a stable citekey, and verify it immediately."""
     doi = rosrefs.norm_doi(doi)
+    if not re.fullmatch(r"10\.\d{4,9}/\S+", doi):
+        raise RuntimeError(f"'{doi}' is not a DOI (it looks like 10.1111/ecog.02881): not added")
     bib_path = root / "refs/refs.bib"
     text = bib_path.read_text(encoding="utf-8") if bib_path.exists() else ""
     entries = {m.group(2): m.group(3) for m in re.finditer(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@\w+\s*\{|\Z)", text, re.S)}
@@ -262,11 +288,18 @@ def add_reference(root: Path, doi: str, fetch: Fetch, key: str = "") -> Tuple[st
     status, bibtex = fetch(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}", {"Accept": "application/x-bibtex"})
     if status != 200 or "@" not in bibtex:
         raise RuntimeError(f"doi.org returned HTTP {status} for {doi}: not added (never type BibTeX by hand)")
+    fields = rosrefs.bib_fields(bibtex.split(",", 1)[-1])
+    missing = [f for f in ("title", "author") if not fields.get(f) and not (f == "author" and fields.get("editor"))]
+    if missing:
+        raise RuntimeError(f"the registry record of {doi} has no {' and no '.join(missing)}, so it cannot be cited from the "
+                           "registry: not added. Open https://doi.org/" + doi + ", check the paper, and use another source "
+                           "or ask the researcher to add it through Zotero")
     key = key or make_citekey(bibtex, list(entries))
-    bibtex = re.sub(r"@(\w+)\s*\{\s*[^,\s]+\s*,", lambda m: f"@{m.group(1)}{{{key},", bibtex.strip(), count=1)
+    # some registries send a whole title with spaces as the key; anything up to the first comma is the key
+    bibtex = re.sub(r"@(\w+)\s*\{[^,={}]*,", lambda m: f"@{m.group(1)}{{{key},", clean_bibtex(bibtex), count=1)
     bib_path.parent.mkdir(parents=True, exist_ok=True)
-    with bib_path.open("a", encoding="utf-8") as fh:
-        fh.write(("\n" if text and not text.endswith("\n") else "") + bibtex + "\n")
+    bib_path.touch()
+    rosio.append_text(bib_path, ("\n" if text and not text.endswith("\n") else "") + bibtex + "\n")
     body = bibtex.split(",", 1)[1]
     row = rosrefs.verify_bib({key: body}, fetch=fetch, pause_s=0)[0]
     upsert_ledger(root, row)
@@ -277,7 +310,7 @@ def upsert_ledger(root: Path, row: Dict[str, str]) -> None:
     path = root / rosrefs.LEDGER
     rows: List[Dict[str, str]] = []
     if path.exists():
-        with path.open(encoding="utf-8-sig") as fh:
+        with rosio.open_csv(path) as fh:
             rows = [r for r in csv.DictReader(fh) if r.get("citekey") != row["citekey"]]
     rows.append(row)
     rosrefs.write_ledger(root, [{c: r.get(c, "") for c in rosrefs.COLUMNS} for r in rows])
@@ -315,7 +348,7 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
         raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}")
     out = root / "literature/text" / f"{key}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n", encoding="utf-8")
+    rosio.atomic_write_text(out, f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n")
     return "abstract-only"
 
 
@@ -357,12 +390,12 @@ def download_dataset(root: Path, url: str, dataset_id: str, license_: str, name:
     if target.exists():
         raise RuntimeError(f"{target.relative_to(root_res)} exists; raw data is never overwritten")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(fetch_bytes(url))
+    rosio.atomic_write_bytes(target, fetch_bytes(url))
     row = {"dataset_id": dataset_id, "name": name or filename, "source_url": url, "origin": "public",
            "version_or_access_date": f"accessed {today()}", "license": license_,
            "path": target.relative_to(root_res).as_posix(), "sha256": sha256(target), "size_bytes": str(target.stat().st_size),
            "notes": "downloaded by rosctl fetch"}
-    append_row(root / "ledgers/DATA_PROVENANCE.csv", PROV_HEADER, row)
+    _record_raw(root, target, row)
     target.chmod(0o444)
     return row
 
@@ -374,6 +407,18 @@ def locator_candidates(root: Path, value: str, matches: Callable[[str, str], boo
     """All (results_file, locator) cells whose content correctly rounds to `value`. Pass `cells` from
     locator_cells() when looking up many values, so each results file is read and parsed once, not once per value."""
     return [(rel, loc) for rel, loc, cell in (locator_cells(root, files) if cells is None else cells) if matches(value, cell)]
+
+
+def same_words(value: str, line: str, protocol_line: str) -> bool:
+    """The value stands next to the same word in both lines: '24 months', '95% interval', 'below 90%'."""
+    def beside(text: str) -> set:
+        out = set()
+        for m in re.finditer(r"(?<![\w.])" + re.escape(value) + r"(?![\w%]|\.\d)", text):
+            before, after = re.search(r"([A-Za-z]{3,})\W{1,3}$", text[:m.start()]), re.match(r"[\W_]{1,3}([A-Za-z]{3,})", text[m.end():])
+            out |= {("before", before.group(1).lower())} if before else set()
+            out |= {("after", after.group(1).lower().rstrip("s"))} if after else set()
+        return out - {("before", w) for w in ("the", "and", "with", "was", "were", "for")}
+    return bool(beside(line) & beside(protocol_line))
 
 
 def locator_cells(root: Path, files: List[Path]) -> List[Tuple[str, str, str]]:
@@ -397,19 +442,24 @@ def locator_cells(root: Path, files: List[Path]) -> List[Tuple[str, str, str]]:
 
 def _csv_cells(f: Path, rel: str) -> List[Tuple[str, str, str]]:
     delim = "\t" if f.suffix.lower() == ".tsv" else ","
-    with f.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(f) as fh:
         rows = list(csv.DictReader(fh, delimiter=delim))
     if not rows:
         return []
-    key_col = next(iter(rows[0]))
-    key_unique = len({r[key_col] for r in rows}) == len(rows)
-    if len(rows) > 1 and not key_unique:
+    # the row key is the first column, or the first two or three together in a long table (station, horizon, value)
+    names = list(rows[0])
+    for width in (1, 2, 3):
+        keys = names[:width]
+        if len({tuple(r[k] for k in keys) for r in rows}) == len(rows):
+            break
+    else:
         return []  # no unique locator can address a cell here
     out = []
     for r in rows:
+        where = "" if len(rows) == 1 else "&".join(f"{k}={r[k]}" for k in keys) + ":"
         for col, cell in r.items():
-            if col != key_col and cell is not None:
-                out.append((rel, col if len(rows) == 1 else f"{key_col}={r[key_col]}:{col}", cell))
+            if cell is not None and (len(rows) == 1 and col != names[0] or len(rows) > 1 and col not in keys):
+                out.append((rel, where + str(col), cell))
     return out
 
 

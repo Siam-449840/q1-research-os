@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
+import rosio
 from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- know <- stages <- rosctl)
 from rosproposal import *  # noqa: F401,F403
 from roschecks import *  # noqa: F401,F403
@@ -86,7 +87,7 @@ def write_weak_pack(row: Dict[str, str], dest: Path) -> None:
     """A tier B discipline gets a skeleton built only from its registry row; every gap is marked, nothing invented."""
     dest.mkdir(parents=True, exist_ok=True)
     status = row.get("url_status") or "not checked"
-    (dest / "DOMAIN.md").write_text(
+    rosio.atomic_write_text(dest / "DOMAIN.md",
         f"# Domain pack: {row['name']}\n\n"
         f"**Coverage: weak.** This pack was generated from one row of core/DISCIPLINES.csv. The names below are\n"
         f"pointers written by the maintainers (INFERRED); only the source URL was machine-checked\n"
@@ -98,7 +99,7 @@ def write_weak_pack(row: Dict[str, str], dest: Path) -> None:
         f"- Source: {row['source_url']}\n\n"
         f"Fill METHODS.md, PITFALLS.md and REPORTING.md from verified references (each must cite at least one\n"
         f"`@citekey` or DOI that is in refs/refs.bib) and delete every `{WEAK_MARKER}` line. The literature gate\n"
-        f"checks this.\n", encoding="utf-8")
+        f"checks this.\n")
     prompts = {
         "DATASETS.md": "open datasets used in this discipline, each with its URL, licence and access conditions",
         "METHODS.md": "standard methods and the baselines reviewers expect, each with a verified reference",
@@ -107,8 +108,7 @@ def write_weak_pack(row: Dict[str, str], dest: Path) -> None:
         "JOURNALS.md": "venues; quartiles must be re-verified at submission",
     }
     for name, what in prompts.items():
-        (dest / name).write_text(f"# {name[:-3].title()}: {row['name']}\n\n{WEAK_MARKER}: list {what}.\n",
-                                 encoding="utf-8")
+        rosio.atomic_write_text(dest / name, f"# {name[:-3].title()}: {row['name']}\n\n{WEAK_MARKER}: list {what}.\n")
 
 
 def pack_is_blank(fw: Path, pack: Path) -> bool:
@@ -204,7 +204,7 @@ def load_proposal(fw: Path, kid: str) -> dict:
 def save_proposal(fw: Path, prop: dict) -> None:
     path = knowledge_dir(fw) / "proposals" / f"{prop['id']}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(prop, indent=2) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(path, json.dumps(prop, indent=2) + "\n")
 
 
 def propose_knowledge(fw: Path, target: str, text: str, source: str,
@@ -218,7 +218,8 @@ def propose_knowledge(fw: Path, target: str, text: str, source: str,
     url = source_url(source)
     if not url:
         raise SystemExit("error: --source must be a DOI (10.xxxx/...) or an https URL")
-    status = (fetch or rosrefs.http_fetch)(url, {})[0]
+    # the registry answers for every DOI; the publisher's page behind it refuses programs (Wiley: HTTP 403, 2026-12-23)
+    status = (fetch or rosrefs.http_fetch)(url.replace("https://doi.org/", "https://doi.org/api/handles/", 1), {})[0]
     if not 200 <= status < 400:
         raise SystemExit(f"error: source {url} did not resolve (HTTP {status or 'no answer'}); nothing recorded")
     nums = [int(p.stem[1:]) for p in _proposals(fw) if p.stem[1:].isdigit()]
@@ -233,9 +234,8 @@ def propose_knowledge(fw: Path, target: str, text: str, source: str,
 def _bump(fw: Path, action: str, prop: dict) -> int:
     kdir = knowledge_dir(fw)
     version = int((read_text(kdir / "VERSION").strip() or "0")) + 1
-    (kdir / "VERSION").write_text(f"{version}\n", encoding="utf-8")
-    with (kdir / "CHANGELOG.md").open("a", encoding="utf-8") as fh:
-        fh.write(f"- v{version} {now_utc()} {action} {prop['id']}: {prop['target']} (source {prop['source']})\n")
+    rosio.atomic_write_text(kdir / "VERSION", f"{version}\n")
+    rosio.append_text(kdir / "CHANGELOG.md", f"- v{version} {now_utc()} {action} {prop['id']}: {prop['target']} (source {prop['source']})\n")
     return version
 
 
@@ -250,8 +250,8 @@ def accept_knowledge(fw: Path, kid: str) -> int:
     new = updated_content(fw, prop["target"], prop["text"], prop["source"], kid)
     history = knowledge_dir(fw) / "history"
     history.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(target, history / f"{kid}.orig")
-    target.write_text(new, encoding="utf-8")
+    rosio.atomic_copy(target, history / f"{kid}.orig")
+    rosio.atomic_write_text(target, new)
     prop.update(status="accepted", accepted_at=now_utc(), after_sha256=sha256_file(target))
     save_proposal(fw, prop)
     return _bump(fw, "accept", prop)
@@ -265,7 +265,7 @@ def rollback_knowledge(fw: Path, kid: str) -> int:
     target = fw / prop["target"]
     if sha256_file(target) != prop["after_sha256"]:
         raise SystemExit(f"error: {prop['target']} changed after {kid} was accepted; roll back the later change first")
-    shutil.copyfile(knowledge_dir(fw) / "history" / f"{kid}.orig", target)
+    rosio.atomic_copy(knowledge_dir(fw) / "history" / f"{kid}.orig", target)
     prop.update(status="rolled_back", rolled_back_at=now_utc())
     save_proposal(fw, prop)
     return _bump(fw, "rollback", prop)

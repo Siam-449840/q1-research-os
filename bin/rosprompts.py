@@ -36,8 +36,15 @@ ROLE_INSTRUCTIONS: Dict[str, str] = {
     ),
     "reproducibility": (
         "Act as a reproducibility auditor. Check environment lockfile pins, deterministic seeds, run logs, "
-        "independent recomputation audit, data/code availability statements vs licences, and verify `rosctl check numbers` "
+        "independent recomputation audit, data/code availability statements vs licences, retracted or unlabelled preprint "
+        "sources, claims stronger than their evidence, and any trace of the authors' identity. Verify `rosctl check numbers` "
         "and `rosctl check citations`."
+    ),
+    "stats": (
+        "Act as a statistical auditor. Recompute what the paper itself allows: means against sample sizes (GRIM), p-values "
+        "against test statistics, intervals against estimates, degrees of freedom against N, percentages against counts. "
+        "Check effect sizes, uncertainty intervals, multiplicity, the unit of analysis, and that text, tables and figures "
+        "give the same number; name each number that no table or result supports."
     ),
 }
 
@@ -165,6 +172,7 @@ def render_human_review_suggest(
     round_id: str,
     suggestions_file: str,
     *,
+    extra: str = "",
     writing_profile: Optional[Dict[str, str]] = None,
     learned_lessons: Optional[List[str]] = None,
 ) -> str:
@@ -179,6 +187,7 @@ def render_human_review_suggest(
             "project_root": str(root),
             "round_id": round_id,
             "suggestions_file": suggestions_file,
+            "extra_section": f"\n## Additional Note From the Researcher\n{extra.strip()}\n" if extra.strip() else "",
             "writing_profile": format_writing_profile(writing_profile),
             "hermes_lessons": hermes_block,
         },
@@ -203,23 +212,5 @@ def render_review_panel(
             "output_file": output_file,
             "reviewer_id": reviewer_id,
             "role_instructions": ROLE_INSTRUCTIONS[role],
-        },
-    )
-
-
-def render_blinded_review_5seat(
-    root: Path,
-    journal: str,
-    output_file: str,
-    reviewer_id: str = "<independent-model-or-human>",
-) -> str:
-    """Render the versioned 5-seat blinded peer-review Sprint Contract prompt."""
-    return render_template(
-        "blinded_review_5seat",
-        {
-            "project_root": str(root),
-            "journal": journal or "UNKNOWN — needs researcher",
-            "output_file": output_file,
-            "reviewer_id": reviewer_id,
         },
     )

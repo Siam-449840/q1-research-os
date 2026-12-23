@@ -221,7 +221,7 @@ class TestLatexSubmission(ProjectCase):
             self.assertIn("lnNumType", out_xml)
             self.assertIn('restart="continuous"', out_xml)
 
-        # 4) Full submission pack builder (flat pack + UPLOAD_ORDER.txt + HUMAN_SUBMISSION_PLAYBOOK.md)
+        # 4) Full submission pack builder (flat pack + UPLOAD_ORDER.txt, the playbook beside it)
         for ext in ("spl", "fdb_latexmk", "aux", "bbl"):  # a successful compile must not fail the gate
             self.write(f"submission/out/manuscript.{ext}", "by-product")
         self.assertEqual(roslatex.check_em_compliance(self.proj / "submission/out").blockers, [])
@@ -230,8 +230,8 @@ class TestLatexSubmission(ProjectCase):
         pack_dir = self.proj / pack["pack_dir"]
         self.assertTrue((pack_dir / "manuscript.tex").is_file())
         self.assertTrue((pack_dir / "UPLOAD_ORDER.txt").is_file())
-        self.assertTrue((pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").is_file())
-        self.assertIn("NEVER submits", (pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").read_text(encoding="utf-8"))
+        self.assertFalse((pack_dir / "HUMAN_SUBMISSION_PLAYBOOK.md").exists())  # only files for the journal in the pack
+        self.assertIn("NEVER submits", (pack_dir.parent / "HUMAN_SUBMISSION_PLAYBOOK.md").read_text(encoding="utf-8"))
 
     def _zip(self, name, files):
         path = self.proj / "submission/out" / name

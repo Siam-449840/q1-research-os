@@ -25,7 +25,7 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    - **If a reviewer comment is ambiguous (`C96`):** DO NOT guess! Add a `**Clarification:**` block inside `review/RESPONSE_TO_REVIEWERS.md` listing >= 2 concrete readings (`- Reading A: ...`, `- Reading B: ...`) and STOP for the researcher to record `- Decision: owner chose Reading <X>` or `- Decision: asked the editor: <question >= 6 words>`.
 3. For every new analysis or figure requested by reviewers:
    - Document any protocol addition under `protocol/PROTOCOL.md` `## Deviations` (NEVER edit the frozen core, `C23`).
-   - Run new scripts ONLY via `rosctl run -- <command>` and update `NUMBER_PROVENANCE.csv`, `CLAIM_SUPPORT.csv`, and `FIGURE_MANIFEST.csv` (`rosctl sync-captions`, `rosctl provenance --apply`).
+   - Run new scripts ONLY via `rosctl run -- <command>` and update `NUMBER_PROVENANCE.csv`, `CLAIM_SUPPORT.csv`, and `FIGURE_MANIFEST.csv` (`rosctl sync-captions`, `rosctl provenance --apply`, which also moves each claim row with its sentence).
 4. Write `review/RESPONSE_TO_REVIEWERS.md` (>= 50 words) using exact structured headings for EVERY reviewer comment (`C52`):
    - `**Comment <R#.#>:** <verbatim reviewer comment>`
    - `**Response <R#.#>:** <polite, evidence-backed response>`

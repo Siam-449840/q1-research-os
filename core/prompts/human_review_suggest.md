@@ -24,7 +24,7 @@
 
 ## Accepted Hermes Rules to Respect [C125]
 {{hermes_lessons}}
-
+{{extra_section}}
 ## Output Contract
 - Update `## 3. AI Suggestions` inside `{{suggestions_file}}` ONLY.
 - Confirm manuscript lock integrity via `rosctl check human-review-lock`.

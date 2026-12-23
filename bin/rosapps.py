@@ -35,6 +35,8 @@ from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+import rosio
+
 APPS_DIR = Path(__file__).resolve().parent.parent / "apps"
 STATIC_RE = re.compile(r"/[a-z0-9_-]{1,40}\.(js|css|json|svg)")
 STATIC_TYPES = {"js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8",
@@ -119,7 +121,7 @@ def set_hermes(enabled: bool, env: Optional[Mapping[str, str]] = None) -> Path:
     d = hermes_dir(env)
     d.mkdir(parents=True, exist_ok=True)
     p = d / "settings.json"
-    p.write_text(json.dumps({"enabled": enabled, "changed_utc": now_utc()}, indent=1), encoding="utf-8")
+    rosio.atomic_write_text(p, json.dumps({"enabled": enabled, "changed_utc": now_utc()}, indent=1))
     return p
 
 
@@ -175,13 +177,7 @@ def save_bundle(bundle: Dict[str, object], env: Optional[Mapping[str, str]] = No
     out = hermes_dir(env) / "outbox"
     out.mkdir(parents=True, exist_ok=True)
     p = out / f"{str(bundle['created_utc']).replace(':', '')}_{bundle['id']}.json"
-    tmp = p.with_suffix(f".{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, p)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    rosio.atomic_write_text(p, text)
     return p
 
 
@@ -226,7 +222,7 @@ def read_triage(inbox: Path) -> Dict[str, Dict[str, str]]:
     p = inbox / TRIAGE
     if not p.is_file():
         return {}
-    with p.open(encoding="utf-8-sig", newline="") as fh:
+    with rosio.open_csv(p) as fh:
         return {r["signature"]: r for r in csv.DictReader(fh)}
 
 
@@ -238,16 +234,10 @@ def write_triage(inbox: Path, sig: str, status: str, note: str) -> None:
     rows = read_triage(inbox)
     rows[sig] = {"signature": sig, "status": status, "note": scrub(note)[:300], "changed_utc": now_utc()}
     target = inbox / TRIAGE
-    tmp = target.with_suffix(f".{secrets.token_hex(4)}.tmp")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
-            w.writeheader()
-            w.writerows(rows.values())
-        os.replace(tmp, target)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    with rosio.atomic_open(target) as fh:
+        w = csv.DictWriter(fh, fieldnames=TRIAGE_FIELDS, lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows.values())
 
 
 def clusters(bundles: List[Dict[str, object]], triage: Optional[Dict[str, Dict[str, str]]] = None) -> List[dict]:

@@ -428,7 +428,7 @@ def search_core(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) 
     api_key = rosconfig.get("core_api_key")
     if not api_key:
         raise RuntimeError(
-            "CORE search requires a free API key; set it via `rosctl config set core_api_key <KEY>` "
+            "CORE search requires a free API key; set it via `rosctl config set core_api_key` "
             "or CORE_API_KEY env var; nothing logged"
         )
     lim = _clamp_limit(limit, 50)

@@ -21,10 +21,6 @@ KEYS: Dict[str, tuple] = {
                                                   "(default https://dataverse.harvard.edu)"),
     "institution_proxy_prefix": ("ROS_INSTITUTION_PROXY", False, "optional institutional EZproxy/OpenAthens https:// prefix for legal paywalled access"),
     "auto_update": ("ROS_AUTO_UPDATE", False, "desktop app: 'off' stops installing new releases by itself on quit (default on)"),
-    "elsevier_api_key": ("ELSEVIER_API_KEY", True, "Elsevier TDM API key (not used yet: no download route exists)"),
-    "elsevier_insttoken": ("ELSEVIER_INSTTOKEN", True, "Elsevier institutional token (not used yet)"),
-    "springer_tdm_key": ("SPRINGER_TDM_KEY", True, "Springer Nature TDM key (not used yet)"),
-    "wiley_tdm_token": ("WILEY_TDM_TOKEN", True, "Wiley TDM token (not used yet)"),
 }
 
 
@@ -60,6 +56,10 @@ def validate(key: str, value: str) -> str:
         value = str(Path(value).expanduser())
         if not (Path(value) / "zotero.sqlite").is_file():
             raise ValueError(f"{value} has no zotero.sqlite (Zotero: Settings > Advanced > Files and Folders > Data Directory)")
+    if key == "auto_update":
+        value = value.lower()
+        if value not in {"on", "off"}:
+            raise ValueError("auto_update is either on or off")
     if key == "dataverse_url" and not value.startswith("https://"):
         raise ValueError("dataverse_url must be an https:// address, e.g. https://dataverse.harvard.edu")
     if key == "institution_proxy_prefix":
@@ -87,9 +87,12 @@ def save(values: Dict[str, str], env: Optional[Mapping[str, str]] = None) -> Pat
     os.chmod(path.parent, 0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")  # unique per writer
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(values, fh, indent=2, sort_keys=True)
-    os.replace(tmp, path)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(values, fh, indent=2, sort_keys=True)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)  # a full disk must not leave a copy of the keys behind
     return path
 
 

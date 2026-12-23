@@ -52,7 +52,8 @@ untraceable or overclaimed.
     there and signs off with `rosctl approve human_review`; an agent may only suggest. Human-only commands (denied to
     agents in `.claude/settings.json`): `approve`, `human-review sign-off`, `hermes accept-rule|reject-rule|rollback-rule|
     pin-rules`, `writing-profile set`, `relock-tests`, `ack-injection`, `checklist remove`, `retain-run`, `rehash-data`,
-    `track set`, `knowledge accept|rollback`.
+    `track set`, `knowledge accept|rollback`, `owner-key setup|adopt`. Each is signed with the researcher's passphrase:
+    never ask for it, never look for the key, never write a decision into a ledger or `.ros/` yourself.
     After `rosctl approve submission`, manuscript edits belong to `revision` (stage 12, playbook `12_revision.md`).
 11. **Never act externally.** Never submit, email, post issues, contact authors, or upload anything.
     Draft it; the owner sends it.

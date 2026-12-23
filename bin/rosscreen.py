@@ -22,6 +22,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+import rosio
 from rosbase import Report, atomic_open, now_utc, read_csv, read_text, sha256_file
 import rosrefs
 
@@ -83,6 +84,11 @@ def _extract_raw_papers(data: object, fallback_source: str) -> List[Dict[str, st
                     "source": fallback_source,
                 })
     return out
+
+
+def raw_papers(path: Path, source: str) -> List[Dict[str, str]]:
+    """The title, DOI and year of every record in one saved search answer."""
+    return _extract_raw_papers(json.loads(read_text(path)), source)
 
 
 def _is_duplicate(cand: Dict[str, str], existing: List[Dict[str, str]]) -> Tuple[bool, str, str]:
@@ -189,16 +195,32 @@ def import_candidates(root: Path) -> Dict[str, int]:
     return {"added_unique": added_unique, "added_duplicates": added_dup, "total_rows": len(rows)}
 
 
-def record_decision(
+def expand_ids(spec: str, known: List[str]) -> List[str]:
+    """'R00001,R00004-R00006' -> the listed records, in ledger order. A range covers only records that exist."""
+    wanted = set()
+    for part in filter(None, (p.strip() for p in spec.split(","))):
+        first, dash, last = (x.strip() for x in part.partition("-"))
+        for rid in (first, last) if dash else (first,):
+            if rid not in known:
+                raise ValueError(f"record_id '{rid}' not found in {SCREENING_LEDGER}")
+        lo = known.index(first)
+        hi = known.index(last) if dash else lo
+        if hi < lo:
+            raise ValueError(f"range '{part}' runs backwards")
+        wanted.update(known[lo:hi + 1])
+    return [k for k in known if k in wanted]
+
+
+def record_decisions(
     root: Path,
-    record_id: str,
+    record_ids: str,
     decision: str,
     stage_screened: str = "title_abstract",
     exclusion_reason: str = "",
     evidence_tier: str = "",
     notes: str = "",
-) -> Dict[str, str]:
-    """Update one screening record's decision fail-closed."""
+) -> List[Dict[str, str]]:
+    """Give one or more screening records the same decision; nothing is written if any part is wrong."""
     dec = decision.strip().lower()
     st = stage_screened.strip().lower()
     tier = evidence_tier.strip().lower()
@@ -217,18 +239,20 @@ def record_decision(
         reason = "duplicate record"
     path = root / SCREENING_LEDGER
     rows = read_csv(path)
-    target = next((r for r in rows if r.get("record_id") == record_id), None)
-    if target is None:
-        raise ValueError(f"record_id '{record_id}' not found in {SCREENING_LEDGER}")
-    target["decision"] = dec
-    target["stage_screened"] = st
-    target["exclusion_reason"] = reason if dec in {"exclude", "duplicate"} else ""
-    if tier:
-        target["evidence_tier"] = tier
-    if notes.strip():
-        target["notes"] = notes.strip()
+    chosen = expand_ids(record_ids, [r.get("record_id") or "" for r in rows])
+    if not chosen:
+        raise ValueError("no record given")
+    targets = [r for r in rows if r.get("record_id") in chosen]
+    for target in targets:
+        target["decision"] = dec
+        target["stage_screened"] = st
+        target["exclusion_reason"] = reason if dec in {"exclude", "duplicate"} else ""
+        if tier:
+            target["evidence_tier"] = tier
+        if notes.strip():
+            target["notes"] = notes.strip()
     _write_rows(path, rows)
-    return target
+    return targets
 
 
 def prisma_counts(root: Path) -> Dict[str, object]:
@@ -310,7 +334,7 @@ def write_prisma_flow(root: Path) -> Tuple[Path, Dict[str, object]]:
     ]
     out = root / PRISMA_DOC
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines), encoding="utf-8")
+    rosio.atomic_write_text(out, "\n".join(lines))
     return out, counts
 
 
@@ -324,7 +348,7 @@ def check_screening(root: Path) -> Report:
             rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
         return rep
 
-    with ledger.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(ledger) as fh:
         reader = csv.DictReader(fh)
         header = [c.strip() for c in (reader.fieldnames or []) if c]
         rows = [{k.strip(): (v or "").strip() for k, v in r.items() if k} for r in reader]
@@ -335,6 +359,7 @@ def check_screening(root: Path) -> Report:
         return rep
 
     seen_ids: set = set()
+    pending: List[str] = []
     for idx, r in enumerate(rows, 2):
         rid = r.get("record_id", "")
         if not rid:
@@ -355,7 +380,12 @@ def check_screening(root: Path) -> Report:
         if dec == "exclude" and len(r.get("exclusion_reason", "")) < 3:
             rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) excluded without an exclusion_reason [C133, E151]")
         if dec == "pending":
-            rep.block(f"{SCREENING_LEDGER}:{idx} ({rid}) is still pending; decide include/exclude/duplicate before closing screening [C133, E151]")
+            pending.append(rid)
+
+    if pending:
+        shown = ", ".join(pending[:5]) + (f" and {len(pending) - 5} more" if len(pending) > 5 else "")
+        rep.block(f"{SCREENING_LEDGER}: {len(pending)} record(s) still pending ({shown}); decide include/exclude/duplicate "
+                  "before closing screening: rosctl screen decide --id R00001,R00010-R00025 --decision exclude --reason \"...\" [C133, E151]")
 
     counts = prisma_counts(root)
     if counts["screened"] != counts["included"] + counts["excluded_total"] + counts["pending"]:

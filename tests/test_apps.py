@@ -152,12 +152,12 @@ class TestStudioServer(ServerCase):
         self.assertTrue(base.startswith("http://127.0.0.1:"))
         self.assertEqual(self.get(base + "/")[0], 403)
         self.assertEqual(self.get(base + "/?token=t0ken-for-tests")[0], 200)
-        self.assertEqual(self.get(base + "/api/status")[0], 403)
-        self.assertEqual(self.get(base + "/api/status?token=t0ken-for-tests")[0], 403)  # API: header only
-        code, body = self.get(base + "/api/status", {"X-Ros-Token": "t0ken-for-tests"})
+        self.assertEqual(self.get(base + "/api/overview")[0], 403)
+        self.assertEqual(self.get(base + "/api/overview?token=t0ken-for-tests")[0], 403)  # API: header only
+        code, body = self.get(base + "/api/overview", {"X-Ros-Token": "t0ken-for-tests"})
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["current"], "intake")
-        self.assertEqual(self.get(base + "/api/status", {"X-Ros-Token": "t0ken-for-tests", "Host": "evil.example"})[0], 403)
+        self.assertEqual(self.get(base + "/api/overview", {"X-Ros-Token": "t0ken-for-tests", "Host": "evil.example"})[0], 403)
 
     def test_next_and_reader_views_return_plain_reports(self):
         base = self.start("studio", rosctl.studio_routes(self.proj))

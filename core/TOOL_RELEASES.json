@@ -1,0 +1,39 @@
+{
+ "uv": {
+  "version": "0.14.0",
+  "url": "https://github.com/astral-sh/uv/releases/download/0.14.0/",
+  "programs": ["uv", "uvx"],
+  "files": {
+   "darwin-arm64": ["uv-aarch64-apple-darwin.tar.gz", "9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1"],
+   "darwin-x86_64": ["uv-x86_64-apple-darwin.tar.gz", "07fdb9ee2c47f75a690aa112499a47795d16f4d4c6003e1fb039d129a7f75f45"],
+   "linux-arm64": ["uv-aarch64-unknown-linux-gnu.tar.gz", "8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef"],
+   "linux-x86_64": ["uv-x86_64-unknown-linux-gnu.tar.gz", "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"],
+   "windows-arm64": ["uv-aarch64-pc-windows-msvc.zip", "8499027486706f43a068b484e8ff22cc2eafe84d9207da46de848832544ff404"],
+   "windows-x86_64": ["uv-x86_64-pc-windows-msvc.zip", "4599e5fcab7f4eb1c1524c2ead0a95f825971b5d32015cdc22477193b4b7e27f"]
+  }
+ },
+ "pandoc": {
+  "version": "3.15",
+  "url": "https://github.com/jgm/pandoc/releases/download/3.15/",
+  "programs": ["pandoc"],
+  "files": {
+   "darwin-arm64": ["pandoc-3.15-arm64-macOS.zip", "71b87dae3a842e217588afcc2a263562eed7e97c262b15793721d7a687f17903"],
+   "darwin-x86_64": ["pandoc-3.15-x86_64-macOS.zip", "90e0c66d00fb4dd2333c11d26498f57093548a68e58a1d0f5ffe874dd8624ca8"],
+   "linux-arm64": ["pandoc-3.15-linux-arm64.tar.gz", "715e5137b7594c243c4f5462ebae6d62d9d3f5bfa826f4ae833ade5e40a07052"],
+   "linux-x86_64": ["pandoc-3.15-linux-amd64.tar.gz", "b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac"],
+   "windows-x86_64": ["pandoc-3.15-windows-x86_64.zip", "e2a4ef90759932b574f4e4afcf624b7f8b9b14cbba8744e86266a9096d351247"]
+  }
+ },
+ "latex": {
+  "version": "2026.12.04",
+  "url": "https://github.com/rstudio/tinytex-releases/releases/download/v2026.12.04/",
+  "tree": "TinyTeX",
+  "programs": ["latexmk", "pdflatex", "bibtex"],
+  "files": {
+   "darwin-arm64": ["TinyTeX-1-darwin-v2026.12.04.tar.xz", "e2e921e6f5af4a49ff326c7082f82657228dda3fe6294187ee0177b88824b268"],
+   "darwin-x86_64": ["TinyTeX-1-darwin-v2026.12.04.tar.xz", "e2e921e6f5af4a49ff326c7082f82657228dda3fe6294187ee0177b88824b268"],
+   "linux-arm64": ["TinyTeX-1-linux-arm64-v2026.12.04.tar.xz", "ab5174fd70b58286c20861129026f9de0943fdc04705b6db9d18018e4e7e313a"],
+   "linux-x86_64": ["TinyTeX-1-linux-x86_64-v2026.12.04.tar.xz", "13d4d59352f1a16c93bc982ac5c6d23f4b6b8f3c9b3f6399d7a75f28c0ead03f"]
+  }
+ }
+}

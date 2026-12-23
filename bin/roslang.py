@@ -501,6 +501,9 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
             if not line.strip():
                 continue
             loc = f"{rel}:{lineno}"
+            # the rows of this very line; a row for another claim from the same paper says nothing about this one
+            claims_here = {k: [r for r in claims_by_key.get(k, []) if (r.get("manuscript_location") or "").strip() == loc]
+                           or claims_by_key.get(k, []) for k in citekeys}
 
             # 1. Second-person "you/your" [E145]
             m = SECOND_PERSON_RE.search(line)
@@ -561,7 +564,7 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
             if m_b:
                 weak_claim = any(
                     (row.get("support_level") or "").strip().lower() in {"partially_supports", "contrasts", "weak"}
-                    for k in citekeys for row in claims_by_key.get(k, [])
+                    for k in citekeys for row in claims_here[k]
                 )
                 if weak_claim or WEAK_EVIDENCE_LINE_RE.search(line):
                     rep.block(
@@ -583,7 +586,7 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
                         continue
                     verb = next((g for g in m_sr.groups() if g), m_sr.group(0))
                     for k in sent_keys:
-                        for row in claims_by_key.get(k, []):
+                        for row in claims_here[k]:
                             lvl = (row.get("support_level") or "").strip().lower()
                             q = row.get("evidence_quote") or ""
                             if (lvl and lvl != "supports") or TENTATIVE_QUOTE_RE.search(q):

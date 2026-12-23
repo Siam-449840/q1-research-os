@@ -84,7 +84,7 @@ def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
     if len(refs) < MIN_PROPOSAL_REFS:
         rep.block(f"State of Knowledge and Gap cites {len(refs)} prior works by DOI or [@citekey] (need >= "
                   f"{MIN_PROPOSAL_REFS}): name the closest works so the literature stage can verify the gap [C67]")
-    if not any(t in body.lower() for t in GAP_TYPES):
+    if not any(t in " ".join(body.lower().split()) for t in GAP_TYPES):  # a line break may fall inside "evidence gap"
         rep.block("classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap [C67]")
 
 
@@ -96,6 +96,10 @@ def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
         rep.block(f"need 1-4 research questions labelled RQ1.., found {len(rqs)}")
     if not 1 <= len(hyps) <= 8:
         rep.block(f"need 1-8 hypotheses labelled H1.., found {len(hyps)}")
+    for n in sorted(hyps, key=int):  # the label alone, or a mention of it, states nothing that could be tested
+        said = re.findall(rf"^[\s>*#|\-]*(?:\d+[.)]\s*)?(?:\[[ xX]\]\s*)?[*_(]*(?:[Hh]ypothesis\s*\d*\s*)?[*_(]*H\s?{n}\b[^\w<\n]*(.*)$", body, re.M)
+        if not any(len(re.findall(r"\w+", s)) >= 5 for s in said):
+            rep.block(f"H{n} has no statement: write `**H{n}:** <what you expect, in at least five words>` on its own line")
     low = body.lower()
     for field in ("rival", "prediction", "decision rule"):
         n = low.count(field)
@@ -163,16 +167,17 @@ def _lint_data(sections: Dict[str, str], rep: Report) -> None:
 
 
 def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
-    low = (find_section(sections, "methods") or "").lower()
+    low = " ".join((find_section(sections, "methods") or "").lower().split())
     if "baseline" not in low:
         rep.block("Methods must name baselines (strongest published + simple reference)")
     if not re.search(
         r"cross-validation|held-out|hold-out|leave-|out-of-sample|external validation|independent test|"
+        r"rolling[- ](?:origin|window)|walk-forward|expanding[- ]window|temporal validation|backtest|"
         r"census|complete enumeration|full-population|deterministic audit|positive[- ]and[- ]negative control|"
         r"positive[- ]negative control|inter-rater|ground-truth validation|synthetic control|simulation validation",
         low,
     ):
-        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out, or census/control validation)")
+        rep.block("Methods must define the validation strategy (e.g. leave-location-out, leave-year-out, rolling-origin for forecasts, or census/control validation)")
     if not re.search(r"robust|sensitivity|ablation", low):
         rep.block("Methods must plan robustness / sensitivity / ablation analyses")
     if not re.search(r"bootstrap|confidence interval|credible interval|posterior|standard error|prediction interval|"

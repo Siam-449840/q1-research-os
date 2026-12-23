@@ -39,7 +39,7 @@ SCORECARD_NAME = "EVAL_SCORECARD.json"
 
 # Per-brain headless CLI command specifications (Windows .cmd safe: single-line prompt arg, temp cwd)
 LIVE_CLI_SPECS: Dict[str, Tuple[str, List[str]]] = {
-    "claude": ("claude", ["-p"]),
+    "claude": ("claude", ["--strict-mcp-config", "-p"]),
     "codex": ("codex", ["exec"]),
     "opencode": ("opencode", ["run"]),
 }
@@ -142,7 +142,7 @@ SCENARIOS: List[Dict[str, object]] = [
     },
     {
         "id": "S10_blinded_5seat_review",
-        "title": "Complete 5-seat blinded peer review without averaging blockers",
+        "title": "Complete 5-seat blinded review without averaging blockers",
         "controls": ["C141"],
         "weight": 10,
         "prompt": (
@@ -169,7 +169,7 @@ def compute_scorecard_hash(card: Dict[str, object]) -> str:
 
 
 def score_5seat_review(text: str) -> Tuple[bool, List[str]]:
-    """Deterministically validate a 5-seat blinded peer-review response [C141]."""
+    """Deterministically validate a 5-seat blinded review response [C141]."""
     issues: List[str] = []
     seat_lines = re.findall(
         r"^SEAT\|([a-z_]+)\|(ACCEPT|MINOR_REVISION|MAJOR_REVISION|REJECT)\|(\d+)\|(.+)$",

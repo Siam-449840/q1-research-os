@@ -28,9 +28,9 @@ Follow `AGENTS.md` and `skills/q1-pipeline/stages/08_manuscript.md`. Never fabri
    ```
 6. Bind numbers and claims immediately after drafting each section:
    ```bash
-   rosctl provenance --apply
+   rosctl provenance --apply                       # then run the ready `rosctl cite-number` lines it prints, after checking each
+   rosctl cite-claim <citekey> "<exact words of the source>"   # one per cited claim; refuses words that are not in the source
    rosctl log-ai --tool "<tool>" --model "<model>" --purpose "drafting <section>" --output-ref manuscript/manuscript.md
-   rosctl declare-ai
    ```
 7. Run the full writing verifier suite after EVERY section:
    ```bash
@@ -69,7 +69,7 @@ rosctl gate manuscript
 - **Duplicate or thin figure captions (pilot `RC-01`, `RC-02`, `C120`):** Always edit `caption` in `ledgers/FIGURE_MANIFEST.csv` (include metric, units, `n`, panel letters `(a),(b)`, and symbol/error-bar key) and run `rosctl sync-captions`.
 - **Single-author `"we"`, `"you"`, contractions, or US/UK mixing (`E145`–`E147`, `C130`):** Blocked with `file:line`; review warnings in `human_review` instead of letting an agent silently rewrite.
 - **Wrong Holm bound (`p < 1/B` for `m >= 2`, pilot `RC-05`, `C122`):** Holm minimum for `m` hypotheses is `m / (B + 1)`.
-- **Self-sabotaging AI text (`"written entirely by AI"`, `C117`) or workflow leaks (`"Stage 7"`, `"rosctl"`, `C111`):** Use `rosctl declare-ai` and scrub internal workflow IDs (`C109`, `C119`).
+- **Self-sabotaging AI text (`"written entirely by AI"`, `C117`) or workflow leaks (`"Stage 7"`, `"rosctl"`, `C111`):** Remove every line about AI help (only the researcher declares it, in `human_review`) and scrub internal workflow IDs (`C109`, `C119`).
 - **Inventing a fake LaTeX `.cls` file (`C127`):** Always install the official publisher template archive via `rosctl template fetch`.
 
 ## Done When

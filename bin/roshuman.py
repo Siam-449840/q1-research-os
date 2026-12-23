@@ -19,12 +19,12 @@ import csv
 import difflib
 import hashlib
 import json
-import os
 import re
-import secrets
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+import rosauto
+import rosio
 import roshermes
 from rosbase import (
     OUTPUT_MANIFEST,
@@ -56,7 +56,7 @@ DIRECT_AI_EDIT_RE = re.compile(
     re.I,
 )
 SUGGESTION_ONLY_RE = re.compile(r"\bsuggestions?\s*[- ]?only\b|\breview\s+suggestions\b|\bfeedback\s+only\b", re.I)
-ALLOWED_MANUSCRIPT_CMDS = re.compile(r"^(?:python3?\s+\S*rosctl\.py|rosctl)\s+(?:sync-captions|declare-ai)\b")
+ALLOWED_MANUSCRIPT_CMDS = re.compile(r"^(?:python3?\s+\S*rosctl\.py|rosctl)\s+(?:sync-captions)\b")
 PII_EXCLUDED_LEARN = {"submission/TITLE_PAGE.md", "submission/COVER_LETTER.md"}
 
 FOLDER_PURPOSE: List[Tuple[str, str, str]] = [
@@ -74,13 +74,7 @@ FOLDER_PURPOSE: List[Tuple[str, str, str]] = [
 
 def _atomic_write_json(path: Path, data: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    rosio.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
 
 def tracked_editable_files(root: Path) -> List[Path]:
@@ -234,7 +228,7 @@ def write_brief(root: Path, state: dict, reset_baseline: bool = False) -> Path:
     ]
     target = root / BRIEF_REL
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("\n".join(lines), encoding="utf-8")
+    rosio.atomic_write_text(target, "\n".join(lines))
     return target
 
 
@@ -488,26 +482,20 @@ def analyse_round(
     ]
     sug_path = root / sug_rel
     sug_path.parent.mkdir(parents=True, exist_ok=True)
-    sug_path.write_text("\n".join(sug_lines), encoding="utf-8")
+    rosio.atomic_write_text(sug_path, "\n".join(sug_lines))
 
-    new_file = not rounds_path.exists() or rounds_path.stat().st_size == 0
-    rounds_path.parent.mkdir(parents=True, exist_ok=True)
-    with rounds_path.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.DictWriter(fh, fieldnames=ROUNDS_HEADER, lineterminator="\n")
-        if new_file:
-            w.writeheader()
-        w.writerow({
-            "round": f"r{round_num}",
-            "timestamp_utc": now_utc(),
-            "files_changed": ";".join(changed_files),
-            "lines_added": str(total_added),
-            "lines_removed": str(total_removed),
-            "gate_blockers": str(len(gate_rep.blockers)),
-            "gate_warnings": str(len(gate_rep.warnings)),
-            "lessons_recorded": str(lessons_recorded),
-            "suggestions_file": sug_rel,
-            "status": "clean" if gate_rep.ok else "needs_fixes",
-        })
+    rosauto.append_row(rounds_path, ROUNDS_HEADER, {
+        "round": f"r{round_num}",
+        "timestamp_utc": now_utc(),
+        "files_changed": ";".join(changed_files),
+        "lines_added": str(total_added),
+        "lines_removed": str(total_removed),
+        "gate_blockers": str(len(gate_rep.blockers)),
+        "gate_warnings": str(len(gate_rep.warnings)),
+        "lessons_recorded": str(lessons_recorded),
+        "suggestions_file": sug_rel,
+        "status": "clean" if gate_rep.ok else "needs_fixes",
+    })
 
     base["files"] = new_snaps
     _atomic_write_json(root / BASELINE_REL, base)
@@ -530,14 +518,3 @@ def analyse_round(
         "suggestions_file": sug_rel,
         "rounds_sha": rounds_sha,
     }
-
-
-def suggestions_prompt(root: Path, state: dict, round_id: str, sug_rel: str) -> str:
-    """Render the versioned human_review_suggest prompt template for advisory AI feedback. [C126]"""
-    import roslang
-    import rosprompts
-    learned = roshermes.applicable_lessons_prompt(root, stage="human_review")
-    wp = roslang.effective_writing_profile(root, state)
-    return rosprompts.render_human_review_suggest(
-        root, round_id, sug_rel, writing_profile=wp, learned_lessons=learned
-    )

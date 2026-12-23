@@ -152,6 +152,7 @@ class TestPilotFindings(ProjectCase):
     def test_cite_number_validates_before_writing(self):
         self.write("analysis/m.py", "import json\njson.dump({'a': 1.5781, 'b': 1.5781}, open('results/m.json', 'w'))\n")
         quiet(rosctl.main, ["run", "--", sys.executable, "analysis/m.py"])
+        self.write("manuscript/manuscript.md", "# T\n\nThe error was 1.578.\n")
         code, out = quiet(rosctl.main, ["cite-number", "1.578", "results/m.json", "$.b", "--at", "manuscript/manuscript.md:3"])
         self.assertEqual(code, 0, out)
         code, out = quiet(rosctl.main, ["cite-number", "1.700", "results/m.json", "$.b", "--at", "x"])
@@ -170,7 +171,6 @@ class TestGuidanceHelpers(ProjectCase):
 
     def test_log_ai_produces_a_row_the_ai_gate_accepts(self):
         quiet(rosctl.main, ["log-ai", "--tool", "Claude Code", "--model", "claude-opus-5-5", "--purpose", "drafting methods"])
-        self.write("manuscript/manuscript.md", "## Declaration of Generative AI Use\nClaude Code drafted text; authors verified.\n")
         self.assertEqual(rosctl.check_ai_log(self.proj).blockers, [])
 
 

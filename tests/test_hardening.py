@@ -206,6 +206,8 @@ class TestApprovalHardening(unittest.TestCase):
         self.assertIn("AI agent process", rosctl.approval_refusal({}, ["zsh", "claude", "Claude"], True))
         self.assertIn("AI agent process", rosctl.approval_refusal({}, ["bash", "language_server_macos_arm"], True))
         self.assertIn("interactive", rosctl.approval_refusal({}, ["zsh"], False))
+        # Antigravity's sandbox forbids `ps` (seen live 2026-12-23): an unreadable list is no proof of a person
+        self.assertIn("cannot be read", rosctl.approval_refusal({}, [], True))
 
     def test_plain_human_terminal_is_allowed(self):
         self.assertEqual(rosctl.approval_refusal({}, ["zsh", "login", "Terminal"], True), "")

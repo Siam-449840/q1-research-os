@@ -29,6 +29,9 @@ Decision rule, smallest effect size of interest. Label confirmatory vs explorato
 
 <model specification, estimator, software + version, random seed(s), hyperparameter search space and budget>
 
+<!-- Only when an AI model is a subject or a method of the study: add the heading "### AI Models Under Study" here, with one
+line per model: "- Model name | exact version | developer". The checks then let the paper name it. -->
+
 ## 6. Validation Strategy
 
 <split design matched to dependence structure (spatial/temporal/grouped), leakage controls, metrics>

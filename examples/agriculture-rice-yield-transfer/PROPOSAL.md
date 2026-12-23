@@ -53,7 +53,7 @@ but most evaluate with random splits of district-years. Neighbouring districts a
 other years share climate, soils and management, so random splits let the model see near-copies of the
 test data. If these models are then used in zones or years unlike their training data, users may trust
 estimates that are much worse than reported. Agencies and insurers need to know (a) how large this
-optimism is and (b) whether they can detect, before deployment, where a model will fail. literature will
+optimism is and (b) whether they can detect, before deployment, where a model will fail. The literature stage will
 quantify how common random-split evaluation is in the published literature and the policy uses of
 district yield estimates, with verified citations.
 

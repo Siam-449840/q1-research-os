@@ -1,10 +1,15 @@
 """v4.1.3: each test fails on v4.1.2."""
 from __future__ import annotations
 
+import contextlib
+import csv
 import email.message
+import errno
 import io
 import json
+import os
 import re
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -15,13 +20,56 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "bin"))
+import rosauto  # noqa: E402
 import rosbase  # noqa: E402
 import roschecks  # noqa: E402
+import rosctl  # noqa: E402
+import rosgraph  # noqa: E402
+import rosio  # noqa: E402
 import roslang  # noqa: E402
 import rosrefs  # noqa: E402
 import rosscreen  # noqa: E402
 import rossearch  # noqa: E402
+import rosstages  # noqa: E402
 import rosstats  # noqa: E402
+
+
+class TestFilesOnDisk(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def test_a_name_as_long_as_the_disk_allows_is_written(self):
+        path = self.dir / ("n" * 250 + ".md")
+        rosio.atomic_write_text(path, "x")
+        self.assertEqual(path.read_text(encoding="utf-8"), "x")
+
+    def test_a_row_another_program_added_meanwhile_is_kept(self):
+        path = self.dir / "log.csv"
+        path.write_bytes(b"a\n")
+        real = Path.open
+
+        def full(p, mode="r", *a, **k):
+            fh = real(p, mode, *a, **k)
+            if mode != "ab":
+                return fh
+
+            class Full:
+                def __enter__(self): return self
+                def __exit__(self, *x): fh.close()
+                def fileno(self): return fh.fileno()
+                def truncate(self, n): return fh.truncate(n)
+
+                def write(self, data):
+                    fh.write(added)
+                    raise OSError(errno.ENOSPC, "full")
+            return Full()
+        for added, left in ((b"other\n", b"a\nother\n"), (b"mi", b"a\n")):  # someone else's row; the first part of ours
+            path.write_bytes(b"a\n")
+            with mock.patch.object(Path, "open", full), self.assertRaises(OSError):
+                rosio.append_text(path, "mine\n")
+            self.assertEqual(path.read_bytes(), left)
 
 
 class TestScientificNotation(unittest.TestCase):
@@ -79,13 +127,110 @@ class TestAtomicWrites(unittest.TestCase):
             fh.write("a\nb\n")
         self.assertEqual(self.path.read_bytes(), b"a\nb\n")
 
-    def test_no_ledger_is_rewritten_in_place(self):
+    def test_every_file_is_written_whole_or_not_at_all(self):
+        """A plain write is cut off by a full disk or a killed process: only throwaway files may use one."""
+        plain = re.compile(r"""\.write_(text|bytes)\(|\.open\(["'][wa]|shutil\.copy(file|2)?\(""")
+        throwaway = re.compile(r"\b(tmp|doc|sig|allowed)\.|Path\(td\)|Path\(tmp\)|copyfile\(src, dst\)|encoding=encoding|\bpack / |\bout / |out_dir / |stage_dir / ")
         offenders = []
         for f in sorted((ROOT / "bin").glob("*.py")):
+            if f.name in {"rosio.py", "roseval.py", "gen_matrix_doc.py"}:
+                continue
             for n, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
-                if re.search(r'\.open\("w"', line) and not re.search(r"\btmp\.open", line):
-                    offenders.append(f"{f.name}:{n}")
-        self.assertEqual(offenders, [], "use rosbase.atomic_open(path)")
+                if plain.search(line) and "atomic_" not in line and not throwaway.search(line) and "path.write_bytes(data)" not in line:
+                    offenders.append(f"{f.name}:{n}: {line.strip()[:90]}")
+        self.assertEqual(offenders, [], "use rosio")
+
+    def test_a_read_only_file_is_not_replaced(self):
+        self.path.chmod(0o444)
+        self.addCleanup(self.path.chmod, 0o644)
+        if os.access(self.path, os.W_OK):
+            self.skipTest("this user may write read-only files")
+        with self.assertRaises(PermissionError):
+            rosio.atomic_write_text(self.path, "new")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "record_id,title\nR1,kept\n")
+
+    @unittest.skipIf(os.name == "nt", "file modes")
+    def test_a_rewritten_file_keeps_its_mode_and_a_link_stays_a_link(self):
+        self.path.chmod(0o600)
+        link = self.path.with_name("link.csv")
+        link.symlink_to(self.path)
+        rosio.atomic_write_text(link, "new\n")
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((self.path.read_text(encoding="utf-8"), self.path.stat().st_mode & 0o777), ("new\n", 0o600))
+
+    def test_a_row_that_does_not_fit_is_taken_off_again(self):
+        before = self.path.read_bytes()
+        real = os.fstat
+
+        class Full(io.FileIO):  # takes ten bytes, then the disk is full
+            def write(self, data):
+                if real(self.fileno()).st_size >= len(before) + 10:
+                    raise OSError(errno.ENOSPC, "No space left on device")
+                return super().write(data[:10])
+        with mock.patch.object(Path, "open", lambda p, mode, buffering: Full(str(p), mode)):
+            with self.assertRaises(OSError):
+                rosio.append_text(self.path, "R2,a title that is longer than ten bytes\n")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_a_full_disk_is_said_in_plain_words_with_the_command_to_repeat(self):
+        for error in (OSError(errno.ENOSPC, "No space left on device", "ledgers/RUN_LOG.csv"),
+                      shutil.Error([("a", "b", "[Errno 28] No space left on device: 'b'")])):
+            err = io.StringIO()
+            with mock.patch.object(rosctl, "cmd_status", side_effect=error), contextlib.redirect_stderr(err):
+                self.assertEqual(rosctl.main(["status"]), 1)
+            self.assertIn("the disk is full", err.getvalue())
+            self.assertIn("rosctl status", err.getvalue())
+        with mock.patch.object(rosctl, "cmd_status", side_effect=PermissionError(errno.EACCES, "no")):
+            self.assertRaises(PermissionError, rosctl.main, ["status"])
+
+    def test_raw_data_without_its_provenance_row_is_not_kept(self):
+        """The file stayed, so the same command was refused for ever: "raw data is never overwritten"."""
+        root, src = Path(self.tmp.name), Path(self.tmp.name) / "plots.csv"
+        src.write_text("a\n1\n", encoding="utf-8")
+        args = (root, src, "D1", "restricted", "agreement", "not applicable: no people", "letter", "", rosbase.sha256_file)
+        with mock.patch.object(rosauto, "append_row", side_effect=OSError(errno.ENOSPC, "full")):
+            self.assertRaises(OSError, rosauto.add_local_dataset, *args)
+        self.assertFalse((root / "data/raw/D1/plots.csv").exists())
+        self.assertEqual(rosauto.add_local_dataset(*args)["dataset_id"], "D1")
+        self.assertTrue((root / "data/raw/D1/plots.csv").is_file())
+
+    def test_an_init_that_was_cut_short_can_be_run_again(self):
+        target = Path(self.tmp.name) / "new"
+        (target / "ledgers").mkdir(parents=True)
+        (target / "AGENTS.md").write_bytes((ROOT / "core/CONSTITUTION.md").read_bytes()[:500])
+        self.assertEqual(rosctl.init_collisions(target), [])
+        (target / "AGENTS.md").write_text("my own rules\n", encoding="utf-8")
+        self.assertEqual(rosctl.init_collisions(target), ["AGENTS.md"])
+
+    def test_a_damaged_project_file_is_named_with_the_way_back(self):
+        """Excel's plain CSV is not UTF-8: every command ended in a page of Python with no file name in it."""
+        root = Path(self.tmp.name)
+        (root / ".ros").mkdir()
+        state = root / rosbase.STATE_FILE
+        state.write_text('{"version": 3', encoding="utf-8")
+        with self.assertRaisesRegex(rosio.Unreadable, r"state\.json cannot be read.*git checkout"):
+            rosbase.load_state(root)
+        self.path.write_bytes("record_id,title\nR1,Müller\n".encode("cp1252"))
+        err = io.StringIO()
+        with mock.patch.object(rosctl, "cmd_status", side_effect=lambda a: rosbase.read_csv(self.path)), contextlib.redirect_stderr(err):
+            self.assertEqual(rosctl.main(["status"]), 1)
+        self.assertRegex(err.getvalue(), r"SCREENING_LOG\.csv cannot be read: it is not UTF-8 text.*CSV UTF-8.*git checkout -- SCREENING_LOG\.csv")
+        with mock.patch.object(csv, "DictReader", side_effect=csv.Error("line contains NUL")), self.assertRaises(rosio.Unreadable):
+            rosbase.read_csv(self.path)
+        (root / rosstages.MANIFEST).write_bytes(b"\xff\xfe\n")
+        self.assertIn("not valid JSON", rosstages.read_manifest(root)[1][0])
+
+    def test_every_project_table_is_opened_through_the_reader_that_names_it(self):
+        self.assertEqual([f.name for f in sorted((ROOT / "bin").glob("ros*.py")) if f.name != "rosio.py"
+                          and re.search(r"open\([^)]*utf-8-sig", f.read_text(encoding="utf-8"))], [])
+
+    def test_an_obsidian_export_that_was_cut_short_can_be_run_again(self):
+        root = Path(self.tmp.name)
+        with mock.patch.object(rosgraph, "build_citation_graph", side_effect=OSError(errno.ENOSPC, "full")):
+            self.assertRaises(OSError, rosgraph.export_obsidian_vault, root)
+        (root / "literature/obsidian_vault/papers/x.md").write_text("half", encoding="utf-8")
+        rosgraph.export_obsidian_vault(root)
+        self.assertEqual(list((root / "literature/obsidian_vault").rglob("x.md")), [])
 
 
 def _http_error(code, retry_after=None):

@@ -284,13 +284,21 @@ class TestDiscovery(ProjectCase):
         page = b"<!DOCTYPE html><html><h1>Guide for authors</h1>" + b"<p>Rule.</p>" * 50 + b"</html>"
         written = rosreq.save_page(self.proj, "https://journal.example/guide", "guide", "author-guidelines",
                                    lambda u, h: (200, page))
-        self.assertEqual([p.name for p in written], ["author-guidelines.html"])
+        self.assertEqual([p.name for p in written], ["author-guidelines.html", "author-guidelines.txt"])
+        self.assertIn("# Guide for authors", written[1].read_text(encoding="utf-8"))
+        self.assertEqual(list(rosreq.readable_texts(self.proj, rosreq.guide_files(self.proj))),
+                         ["submission/guide/author-guidelines.txt"])  # one page, not two
         src = list(csv.DictReader(((self.proj / "submission/guide/SOURCES.csv").read_text(encoding="utf-8")).splitlines()))
         self.assertEqual(src[0]["url"], "https://journal.example/guide")
         self.assertEqual(len(src[0]["sha256"]), 64)
         self.assertRegex(src[0]["retrieved_utc"], r"^\d{4}-\d{2}-\d{2}T")
         with self.assertRaisesRegex(ValueError, "never overwritten"):
             rosreq.save_page(self.proj, "https://journal.example/guide", "guide", "author-guidelines", lambda u, h: (200, page))
+        mine = self.proj / "submission/guide/mine.html"  # saved by hand, without the plain-text copy
+        mine.write_text("my page", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "never overwritten"):
+            rosreq.save_page(self.proj, "https://journal.example/guide", "guide", "mine", lambda u, h: (200, page))
+        self.assertEqual(mine.read_text(encoding="utf-8"), "my page")
         with self.assertRaisesRegex(RuntimeError, "HTTP 403.*open it yourself"):
             rosreq.save_page(self.proj, "https://journal.example/g2", "guide", "g2", lambda u, h: (403, b""))
         txt = rosreq.save_page(self.proj, "https://repo.example/a", "exemplar", "paper-a", lambda u, h: (200, b"plain " * 80))

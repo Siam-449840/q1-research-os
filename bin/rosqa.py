@@ -12,6 +12,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
+import rosio
+
 Findings = Tuple[List[str], List[str]]
 ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings|factor)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
 
@@ -177,7 +179,8 @@ PREREG = re.compile(r"\bpre-?regist(er|ered|ration|ering)\b", re.I)
 REGISTRY_ID = re.compile(r"osf\.io/|10\.17605/OSF|aspredicted|clinicaltrials\.gov|NCT\d{8}|PROSPERO|CRD\d{6,}|"
                          r"ISRCTN\d+|registered report|egap\.org|ridie|aearctr", re.I)
 PROCESS_LEAK_BLOCK = re.compile(r"\b(by (the )?owner|the owner|rosctl|the (AI )?agent|Stage \d{1,2}\b|gate (pass|fail)(ed)?|"
-                                r"PILOT_FRICTION)|\[OWNER\b:?", re.I)
+                                r"PILOT_FRICTION|(AI|LLM|agent|simulated|internal)[- ](peer[- ])?review(er)?s? (panel|round|scorecard|agent)s?|"
+                                r"(AI|LLM|simulated|internal) peer[- ]review(er|ed|s)?|review scorecards?|HERMES (rule|lesson|memory|agent)s?)|\[OWNER\b:?", re.I)
 PROCESS_LEAK_WARN = re.compile(r"\b(after|in|during) the (first|second|third|fourth|fifth|\d+(st|nd|rd|th)) (internal )?review\b", re.I)
 PARA_WARN, PARA_BLOCK = 220, 350
 CAPTION_WARN = 80
@@ -501,7 +504,7 @@ def check_schema(root: Path) -> Findings:
     path = root / "data/SCHEMA.csv"
     rows: List[Dict[str, str]] = []
     if path.exists():
-        with path.open(encoding="utf-8-sig") as fh:
+        with rosio.open_csv(path) as fh:
             rows = list(csv.DictReader(fh))
     if not rows:
         return [f"data/SCHEMA.csv missing or empty: declare type, unit, range and date format per analysed column [E33,E110,E111]"], []
@@ -645,10 +648,10 @@ PROTOCOL_RULES = [
     (r"rcbd|randomi[sz]ed complete block|split[- ]plot|factorial|replicat|latin square", r"experimental unit", "define the experimental unit (pseudoreplication) [E24,E25]"),
     (r"factorial|two-way|interaction|×", r"interaction", "factorial designs need an interaction-analysis plan [E45]"),
     (r"sample size|power analysis|statistical power", r"effect size", "power/sample size needs the assumed effect size [E26]"),
-    (r"sample size|power analysis|statistical power", r"source|based on|derived from|pilot|literature", "power/sample size assumptions need a source [E26]"),
+    (r"sample size|power analysis|statistical power", r"\bsource|based on|derived from|pilot|literature", "power/sample size assumptions need a source [E26]"),
     (r"likert", r"ordinal|interval assumption", "Likert data: state ordinal treatment or justify interval assumption [E121]"),
     (r"survey|questionnaire|interview|respondent|farmer|household", r"ethic|consent|irb|review board|approval", "human-participant data need an ethics/consent plan [E124,E37]"),
-    (r"causal|effect of|impact of|treatment effect|attributable", r"identification|confound|randomi[sz]|instrument|difference-in-differences|control group|counterfactual|matching",
+    (r"causal|effect of(?! interest)|impact of|treatment effect|attributable", r"identification|confound|randomi[sz]|instrument|difference-in-differences|control group|counterfactual|matching",
      "causal questions need an identification strategy and confounder control [E23,E27]"),
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"seed",
      "ML needs fixed random seeds [E54,E57]"),
@@ -657,15 +660,16 @@ PROTOCOL_RULES = [
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"nested|validation set|held-out|hold-out|inner fold",
      "hyperparameters must be tuned without touching the test set [E56]"),
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"baseline", "ML needs named, equally tuned baselines [E53]"),
-    (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
+    (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision(?! (?:agricultur|farm|irrigat))|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
     (r"benchmark|public dataset|kaggle|imagenet|plantvillage|well-known dataset", r"contamination|leak|memori", "public benchmarks need a contamination/leakage statement [E109]"),
     (r"genom|\bsequenc|rna-seq|gwas|snp|(?:gene|genome|transcript|variant)\s+annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
-    (r"github|repositor(y|ies)|mining software", r"bot|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
+    (r"github|repositor(y|ies)|mining software", r"\bbots?\b|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
 ]
 
 
 def check_protocol_requirements(protocol: str) -> Findings:
-    low = protocol.lower()
+    """Method-dependent demands on the protocol's own text: the template's headings and comments answer nothing. [C24]"""
+    low = re.sub(r"(?m)<!--[\s\S]*?-->|^#.*$", "", protocol).lower()
     blockers = [f"PROTOCOL: {msg}" for trigger, need, msg in PROTOCOL_RULES if re.search(trigger, low) and not re.search(need, low)]
     return blockers, []
 

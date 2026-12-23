@@ -415,4 +415,11 @@ def csl_name(profile_text: str) -> str:
 
 def valid_csl(data: bytes) -> bool:
     head = data[:4000].decode("utf-8", "replace")
-    return "<style" in head and "citationstyles.org" in head
+    return "<style" in head and "http://purl.org/net/xbiblio/csl" in head  # the namespace every CSL style declares
+
+
+def csl_parent(data: bytes) -> str:
+    """The style a dependent one ('nature-climate-change') takes its rules from ('nature'), or ''."""
+    m = re.search(rb"<link\b[^>]*rel=\"independent-parent\"[^>]*>", data)
+    href = re.search(rb"styles/([a-z0-9-]+)\"", m.group(0)) if m else None
+    return href.group(1).decode() if href else ""

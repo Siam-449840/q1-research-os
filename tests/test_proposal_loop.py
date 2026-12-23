@@ -381,6 +381,16 @@ class TestSearchData(ProjectCase):
         code, out, _ = self.run_search({})
         self.assertEqual(code, 1, out)
 
+    def test_omics_data_is_searched_only_when_asked_for(self):
+        answer = json.dumps({"count": 1909, "datasets": [{"id": "E-GEOD-6533", "source": "biostudies-arrayexpress",
+                                                          "title": "Drought genes in rice", "publicationDate": "20100605"}]})
+        code, out, _ = self.run_search({**SEARCH_ROUTES, "omicsdi.org/ws/dataset/search": (200, answer)}, "--source", "omicsdi")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(r["source"], r["hits"]) for r in read_rows(self.proj / rosdata.SEARCH_LOG)], [("omicsdi", "1909")])
+        row = read_rows(self.proj / rosdata.CANDIDATES)[0]
+        self.assertEqual((row["identifier"], row["year"], row["url"]), ("biostudies-arrayexpress:E-GEOD-6533", "2010",
+                         "https://www.omicsdi.org/dataset/biostudies-arrayexpress/E-GEOD-6533"))
+
     def test_no_hits_anywhere_prints_the_collection_fallback(self):
         empty = {"api.datacite.org": (200, '{"meta": {"total": 0}, "data": []}'),
                  "zenodo.org/api/records": (200, '{"hits": {"total": 0, "hits": []}}'),

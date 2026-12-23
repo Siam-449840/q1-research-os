@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+import rosio
 from rosstages import *  # noqa: F401,F403  (layered: ... <- stages <- packet <- rosctl)
 
 PACKET_FP_RE = re.compile(r"<!-- packet-fingerprint: ([0-9a-f]{64}) -->")
@@ -192,6 +193,12 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
     lines += [f"- BLOCKER: {b}" for b in rep.blockers]
     lines += ["", f"Files this approval judges ({len(fp)}; stages {', '.join(approval_window(stage))}):", ""]
     lines += _summarize_packet_inputs(fp)
+    if stage in {"review", "human_review", "submission"}:
+        lines += ["", "Who wrote the reviews (H20) / কে review লিখেছে:", ""]
+        lines += [f"- {x}" for x in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0]))]
+    if stage in {"human_review", "submission"}:
+        lines += ["", "The AI declaration: only you write it / AI declaration: শুধু আপনি লিখবেন", ""]
+        lines += [f"- {x}" for x in ai_declaration_brief(root)]
     risks = risk_lines(root, stage, rep)
     lines += ["", "## 3. Risks still open / যে ঝুঁকি এখনো খোলা", ""]
     lines += [f"- {r}" for r in risks] or ["- None recorded. Ask yourself what a hostile reviewer would attack first."]
@@ -211,7 +218,7 @@ def write_packet(root: Path, state: dict, stage: str) -> Report:
     text, rep = packet_text(root, state, stage)
     path = root / packet_rel(stage)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    rosio.atomic_write_text(path, text)
     return rep
 
 
@@ -230,6 +237,7 @@ def ethics_audit(root: Path, state: dict) -> Report:
     if "primary-data" in project_modes(state):
         rep.extend(check_participant_ethics(root, rows))
     rep.extend(check_ai_log(root))
+    rep.extend(check_ai_declaration(root))
     return rep
 
 

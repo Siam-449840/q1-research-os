@@ -44,10 +44,6 @@ ledgers/CLAIM_SUPPORT.csv. Put software name+version, seeds and IDs in `code spa
 
 <repository + archive DOI; environment lock file; one-command reproduction>
 
-## Declaration of Generative AI Use
-
-<run `rosctl declare-ai` and paste its statement here (using the heading required by the target publisher if different) after checking it is true; name the tasks the tools assisted with, never 'written by AI'>
-
 ## Author Contributions (CRediT)
 
 <roles>

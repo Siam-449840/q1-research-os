@@ -27,7 +27,7 @@ Acquire all datasets into read-only `data/raw/<dataset_id>/`, record cryptograph
    - Exact `ledgers/DATA_PROVENANCE.csv` header: `dataset_id,name,source_url,version_or_access_date,license,path,sha256,size_bytes,notes,origin,ethics`.
 3. Write `data/DATA_CARD.md` (>= 120 words: source, units, spatial/temporal coverage, missingness, known caveats) and `data/SCHEMA.csv` with exact header:
    `file,column,type,unit,min,max,date_format,coded_numeric,notes`
-   Run `rosctl check schema` (`C27`).
+   `type` is one of `categorical`, `continuous`, `count`, `date`, `id`, `text`. Run `rosctl check schema` (`C27`).
 4. Run a logged audit/cleaning script ONLY via `rosctl run` writing audit summaries to `results/data_audit/` and cleaned outputs to `data/processed/` (NEVER edit `data/raw/`):
    ```bash
    rosctl run -- python3 analysis/01_clean.py

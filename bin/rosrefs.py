@@ -16,11 +16,13 @@ import ipaddress
 import json
 import os
 import re
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -80,6 +82,8 @@ def url_refusal(url: str) -> str:
     return ""
 
 
+REGISTRY_WORKERS = 3
+CROSSREF_TURN = threading.Lock()  # Crossref (behind doi.org) answers one request at a time: x-concurrency-limit: 1
 HTTP_ATTEMPTS = 3
 MAX_RETRY_AFTER_S = 30.0
 
@@ -97,6 +101,28 @@ def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
     failure or a refused URL."""
     if url_refusal(url):
         return 0, ""
+    if re.match(r"https?://(?:dx\.)?(?:doi|api\.crossref)\.org/", url):
+        with CROSSREF_TURN:
+            return _get(url, headers)
+    return _get(url, headers)
+
+
+def what_to_do(problem: str) -> str:
+    """A failed request's status in plain words, with the next step; '' when the message holds no status."""
+    m = re.search(r"HTTP (\d+|no answer)|network error", problem)
+    code = (m.group(1) or "0") if m else ""
+    if code in {"0", "no answer"}:
+        return "No answer: check the internet connection, then run it again."
+    if code == "429":
+        return ("Too many requests at this moment, not a mistake of yours: wait a few minutes, or use another source. "
+                "A free key raises Semantic Scholar's limit: `rosctl config set s2_api_key`.")
+    if code in {"202", "401", "403"}:
+        return ("The service turns programs away (a browser check) or is closed for maintenance; rosctl does not get around "
+                "that. Use another source, or search on its website yourself.")
+    return "The service itself has a problem: run it again later." if code.startswith("5") else ""
+
+
+def _get(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
     for attempt in range(HTTP_ATTEMPTS):
         last = attempt == HTTP_ATTEMPTS - 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
@@ -321,10 +347,6 @@ def _openreview_acceptance(url: str, fields: Dict[str, str], fetch: Fetch) -> st
     return "unverified"
 
 
-def _retracted(doi: str, fetch: Fetch) -> str:
-    return _openalex_info(doi, fetch)[0]
-
-
 def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
     doi = norm_doi(fields["doi"])
     row = {"citekey": key, "doi": doi, "url": fields.get("url", ""), "bib_year": fields.get("year", ""),
@@ -409,9 +431,10 @@ def verify_url(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
 
 
 def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: float = 0.2) -> List[Dict[str, str]]:
-    rows = []
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    for key, body in entries.items():
+
+    def one(item: Tuple[str, str]) -> Dict[str, str]:
+        key, body = item
         f = bib_fields(body)
         if f.get("doi"):
             row = verify_doi(key, f, fetch)
@@ -419,9 +442,19 @@ def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: floa
             row = verify_url(key, f, fetch)
         else:
             row = {"citekey": key, "status": "no_identifier"}
-        rows.append({c: row.get(c, "") for c in COLUMNS} | {"checked_at": stamp})
         time.sleep(pause_s)
-    return rows
+        return {**{c: row.get(c, "") for c in COLUMNS}, "checked_at": stamp}
+    with ThreadPoolExecutor(REGISTRY_WORKERS) as pool:  # the answers stay in the order of refs.bib
+        return list(pool.map(one, entries.items()))
+
+
+NO_ANSWER_RE = re.compile(r"(?:error_http|url_unreachable)_(?:0|429|5\d\d)$")
+
+
+def keep_known(old: List[Dict[str, str]], new: List[Dict[str, str]], ids: Tuple[str, ...]) -> List[Dict[str, str]]:
+    """A registry that did not answer says nothing about a reference: its last good row stays, with its own date."""
+    good = {tuple(r.get(c, "") for c in ids): r for r in old if r.get("status") in OK_STATUSES | WEAK_OK_STATUSES}
+    return [good.get(tuple(r.get(c, "") for c in ids), r) if NO_ANSWER_RE.match(r["status"]) else r for r in new]
 
 
 def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:

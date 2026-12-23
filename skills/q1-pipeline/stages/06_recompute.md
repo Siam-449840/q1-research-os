@@ -20,6 +20,7 @@ Verify every headline statistic and hypothesis test in `protocol/PROTOCOL.md` by
    - Exact `ledgers/RECOMPUTATION_AUDIT.csv` header:
      `stat_id,hypothesis_id,description,primary_value,primary_method,independent_value,independent_method,abs_tolerance,rel_tolerance,status`
    - Pass fixed `random_state=` if resampling (`C131`), and declare any extra library in `requirements.txt` (`C33`, `C131`).
+   - A bootstrap or permutation limit is random: re-compute it from the SAME planned resamples (same seed and block draws) with your own code for the statistic, or from new draws with `rel_tolerance` below 5 % and the reason in `independent_method`.
 4. Execute the re-computation script ONLY via `rosctl run` (`C65`):
    ```bash
    rosctl run -- python3 analysis/recompute/recompute_all.py

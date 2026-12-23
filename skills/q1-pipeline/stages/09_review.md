@@ -18,6 +18,7 @@ Subject the manuscript to four independent adversarial reviewers (`editor`, `met
    - `review/REVIEW_methods_vN.md`
    - `review/REVIEW_domain_vN.md`
    - `review/REVIEW_reproducibility_vN.md`
+   - `review/REVIEW_stats_vN.md` as a fifth when the paper reports statistics (the gate warns when it is missing)
    - Every file MUST begin with `Reviewer: <model id or human: name>` (never `self`/`author`/`drafting agent`), and >= 1 reviewer MUST be a human or a model family absent from `ledgers/AI_USAGE_LOG.csv` (`C47`).
    - **If no independent reviewer model or human is available:** stop and ask the researcher; never fake a different reviewer name.
 3. Build `review/ISSUES.csv` with exact header:

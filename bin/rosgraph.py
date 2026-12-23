@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional
 
+import rosio
 import rosbase
 import rosrefs
 
@@ -462,8 +463,8 @@ def write_citation_graph(root: Path, out_html: Optional[Path] = None) -> Dict[st
     html_path.parent.mkdir(parents=True, exist_ok=True)
     graph = build_citation_graph(root)
     html_text = render_graph_html(graph)
-    raw_json.write_text(json.dumps(graph, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    html_path.write_text(html_text, encoding="utf-8")
+    rosio.atomic_write_text(raw_json, json.dumps(graph, indent=2, ensure_ascii=False) + "\n")
+    rosio.atomic_write_text(html_path, html_text)
     return {
         "html": html_path.relative_to(resolved_root).as_posix(),
         "json": raw_json.relative_to(resolved_root).as_posix(),
@@ -509,6 +510,8 @@ def export_obsidian_vault(root: Path, out_dir: Optional[Path] = None) -> Dict[st
             raise ValueError(f"refused symlink subdirectory inside Obsidian vault: {sub.name}")
     papers_dir.mkdir(parents=True, exist_ok=True)
     concepts_dir.mkdir(parents=True, exist_ok=True)
+    if not (vault / OBSIDIAN_MANIFEST_NAME).is_file():  # first: an export cut short must not look like somebody's own notes
+        rosio.atomic_write_text(vault / OBSIDIAN_MANIFEST_NAME, "{}\n")
 
     # Reject any pre-existing symlink inside managed subdirectories; remove old managed .md notes safely.
     for sub in (papers_dir, concepts_dir):
@@ -613,7 +616,7 @@ def export_obsidian_vault(root: Path, out_dir: Optional[Path] = None) -> Dict[st
         pfile = papers_dir / f"{stem}.md"
         if pfile.is_symlink():
             raise ValueError(f"refused symlink note path: papers/{stem}.md")
-        pfile.write_text("\n".join(lines), encoding="utf-8")
+        rosio.atomic_write_text(pfile, "\n".join(lines))
         written_files.append(pfile)
 
     for cname, stems in sorted(concepts.items()):
@@ -631,7 +634,7 @@ def export_obsidian_vault(root: Path, out_dir: Optional[Path] = None) -> Dict[st
         cfile = concepts_dir / f"{cname}.md"
         if cfile.is_symlink():
             raise ValueError(f"refused symlink concept path: concepts/{cname}.md")
-        cfile.write_text("\n".join(clines) + "\n", encoding="utf-8")
+        rosio.atomic_write_text(cfile, "\n".join(clines) + "\n")
         written_files.append(cfile)
 
     idx_lines = [
@@ -657,7 +660,7 @@ def export_obsidian_vault(root: Path, out_dir: Optional[Path] = None) -> Dict[st
     idx_file = vault / "00_INDEX.md"
     if idx_file.is_symlink():
         raise ValueError("refused symlink 00_INDEX.md")
-    idx_file.write_text("\n".join(idx_lines) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(idx_file, "\n".join(idx_lines) + "\n")
     written_files.append(idx_file)
 
     file_hashes = {f.relative_to(vault).as_posix(): _sha256_file(f) for f in sorted(written_files)}
@@ -671,7 +674,7 @@ def export_obsidian_vault(root: Path, out_dir: Optional[Path] = None) -> Dict[st
     mpath = vault / OBSIDIAN_MANIFEST_NAME
     if mpath.is_symlink():
         raise ValueError(f"refused symlink {OBSIDIAN_MANIFEST_NAME}")
-    mpath.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(mpath, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return {
         "vault_dir": str(vault),
         "papers": len(nodes),

@@ -8,7 +8,9 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -25,6 +27,13 @@ EXAMPLE = ROOT / "examples/agriculture-rice-yield-transfer/PROPOSAL.md"
 # file-hash caches written during tests stay in a throwaway folder, never in the developer's ~/.cache
 os.environ["XDG_CACHE_HOME"] = tempfile.mkdtemp(prefix="ros-test-cache-")
 atexit.register(shutil.rmtree, os.environ["XDG_CACHE_HOME"], True)  # never leave it behind in /tmp
+# nor may a test ever read, or make an owner key in, the developer's own config folder
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp(prefix="ros-test-config-")
+atexit.register(shutil.rmtree, os.environ["XDG_CONFIG_HOME"], True)
+# nor write a toy lesson, template or setup lock among the developer's own (~/.local/share)
+os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp(prefix="ros-test-data-")
+atexit.register(shutil.rmtree, os.environ["XDG_DATA_HOME"], True)
+os.environ["ROS_DATA_DIR"] = os.environ["XDG_DATA_HOME"]
 LEDGER_HEADER = "citekey,doi,url,status,title_similarity,registered_title,registered_year,bib_year,is_retracted,source,checked_at\n"  # v1.1 subset; extra v1.2 columns are optional for gates
 
 
@@ -32,6 +41,26 @@ def quiet(fn, *args):
     with contextlib.redirect_stdout(io.StringIO()) as buf:
         code = fn(*args)
     return code, buf.getvalue()
+
+
+OWNER_PASSPHRASE = "test owner passphrase"  # of a key that exists only inside a test's temporary folder
+
+
+def test_owner(case, config_home):
+    """A researcher for one test: a throwaway key in the test's own config folder, and someone who types its
+    passphrase. Signing and checking stay the real thing; with any other key this passphrase is useless."""
+    key = Path(config_home) / "q1-research-os/owner_key"
+    key.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-a", "1", "-N", OWNER_PASSPHRASE, "-C", "t", "-f", str(key)],
+                   check=True)
+    real = rosctl.rosowner._ssh_keygen
+    typed = mock.patch.object(rosctl.rosowner, "_ssh_keygen", lambda *a, **k: real(
+        *(("-P", OWNER_PASSPHRASE) if "sign" in a else ()), *a, **{**k, **({"capture_output": True} if "sign" in a else {})}))
+    typed.start()
+    case.addCleanup(typed.stop)
+
+
+test_owner.__test__ = False
 
 
 class ProjectCase(unittest.TestCase):
@@ -44,9 +73,11 @@ class ProjectCase(unittest.TestCase):
         # never read the developer's own ~/.config/q1-research-os or credential env vars
         clean = {k: v for k, v in os.environ.items() if k not in {e for e, _, _ in rosctl.rosconfig.KEYS.values()}}
         self.env = mock.patch.dict(os.environ, {**clean, "XDG_CONFIG_HOME": str(Path(self.tmp.name) / "config"),
-                                                 "XDG_CACHE_HOME": str(Path(self.tmp.name) / "cache")}, clear=True)
+                                                 "XDG_CACHE_HOME": str(Path(self.tmp.name) / "cache"),
+                                                 "XDG_DATA_HOME": str(Path(self.tmp.name) / "data")}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
+        test_owner(self, Path(self.tmp.name) / "config")
         self.old_cwd = os.getcwd()
         self.proj = Path(self.tmp.name) / "paper"
         code, out = quiet(rosctl.main, ["init", str(self.proj), "--domain", "agriculture", "--track", self.TRACK])
@@ -61,6 +92,8 @@ class ProjectCase(unittest.TestCase):
         p = self.proj / rel
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
+        if rel in rosctl.SEALED_LEDGERS and (self.proj / rosctl.STATE_FILE).is_file():
+            rosctl.seal(self.proj, [rel])  # the test stands in for the rosctl command that writes this ledger
         return p
 
     def state(self):
@@ -84,6 +117,24 @@ class TestProposalLint(unittest.TestCase):
             p.write_text(text, encoding="utf-8")
             rep = rosctl.lint_proposal(p)
         self.assertTrue(any("decision rule" in b for b in rep.blockers))
+
+    def test_the_usual_ways_to_label_a_hypothesis_pass(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        said = re.search(r"- \*\*H1:\*\* (.*)", text)
+        with tempfile.TemporaryDirectory() as d:
+            for label in ("1. **H1:**", "**Hypothesis 1 (H1):**", "**Hypothesis H1:**", "(H1)", "- [ ] **H1:**", "2) H1."):
+                p = Path(d) / "P.md"
+                p.write_text(text.replace(said[0], f"{label} {said[1]}"), encoding="utf-8")
+                self.assertEqual([b for b in rosctl.lint_proposal(p).blockers if "statement" in b], [], label)
+
+    def test_a_hypothesis_that_is_only_a_label_is_blocked(self):
+        text = EXAMPLE.read_text(encoding="utf-8")
+        said = re.search(r"- \*\*H1:\*\* .*", text)[0]
+        with tempfile.TemporaryDirectory() as d:
+            for line in ("- **H1:**", "- **H1:** <directional, testable statement>", "- We test H1 as described in the plan above."):
+                p = Path(d) / "P.md"
+                p.write_text(text.replace(said, line), encoding="utf-8")
+                self.assertTrue(any("H1 has no statement" in b for b in rosctl.lint_proposal(p).blockers), line)
 
     def test_metadata_section_is_not_confused_with_data_section(self):
         secs = rosctl.split_sections("## 0. Metadata\nmeta words\n## 5. Data Sources\nhttps://x.org License\n")
@@ -174,7 +225,7 @@ class TestCitations(ProjectCase):
                                     "@article{nodoi2021,\n  title={U}\n}\n")
         self.write("ledgers/CLAIM_SUPPORT.csv",
                    "claim_id,manuscript_location,claim_text,citekey,evidence_location,evidence_quote,support_level,checked_by\n"
-                   "c1,Intro,x,smith2020yield,p. 4,\"yields rose\",supports,agent\n")
+                   "c1,manuscript/manuscript.md:2,x,smith2020yield,p. 4,\"yields rose\",supports,agent\n")
         self.write("ledgers/REFERENCE_VERIFICATION.csv", LEDGER_HEADER +
                    "smith2020yield,10.1/x,,verified,0.990,T,2020,2020,no,doi.org,2026-11-14T00:00:00Z\n")
 
@@ -199,6 +250,32 @@ class TestCitations(ProjectCase):
         self.write("manuscript/manuscript.md", "## Introduction\nClaim [@lee2022].\n")
         rep = rosctl.check_citations(self.proj)
         self.assertTrue(any("CLAIM_SUPPORT" in b for b in rep.blockers))
+
+    def test_every_sentence_that_cites_a_work_needs_its_own_evidence(self):
+        """One row used to cover every later claim that leaned on the same paper."""
+        ms, head = "manuscript/manuscript.md", rosctl.read_text(self.proj / "ledgers/CLAIM_SUPPORT.csv").splitlines()[0]
+        row = '{0},{1},{2},smith2020yield,p. 4,"yields rose",supports,agent\n'.format
+
+        def missing(text, *rows):
+            self.write(ms, "# T\n\n" + text)
+            self.write("ledgers/CLAIM_SUPPORT.csv", head + "\n" + "".join(rows))
+            return [b for b in rosctl.check_citations(self.proj).blockers if "without a CLAIM_SUPPORT row" in b]
+        one, two = "Yields rose in trials [@smith2020yield].", "Soil carbon doubled everywhere [@smith2020yield]."
+        first = row("c1", ms + ":3", "Yields rose in trials.")
+        self.assertEqual(missing(one + "\n", first), [])
+        for text in (f"{one}\n\n{two}\n", f"{one} {two}\n", f"{one} *{two}*\n"):  # another line, the same line, in italics
+            with self.subTest(text):
+                found = missing(text, first)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("Soil carbon doubled", found[0])
+                self.assertIn("rosctl cite-claim smith2020yield", found[0])
+                self.assertEqual(len(missing(text, first, first.replace("c1", "c2"))), 1)  # the same row twice is one claim
+                line = text[:text.index("Soil")].count("\n") + 3
+                self.assertEqual(missing(text, first, row("c2", f"{ms}:{line}", "Soil carbon doubled everywhere.")), [])
+                self.assertIn("back 2 different claims", " ".join(rosctl.check_citations(self.proj).warnings))
+        self.assertEqual(len(missing(one + "\n", row("c1", "Introduction", "Yields rose."))), 1)  # a place nobody can check
+        self.assertEqual(missing("Yields rose [@smith2020yield], as others say [@smith2020yield].\n", first), [])  # one sentence
+        self.assertEqual(missing(one + "\n<!-- note [@smith2020yield] -->\n", first), [])
 
 
 class TestRecompute(ProjectCase):

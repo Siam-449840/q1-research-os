@@ -23,11 +23,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosio
 from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
+import rosattrib  # noqa: E402  (no credit to AI, nothing internal in a package)
+import rosowner  # noqa: E402  (the researcher's signature)
+import rosreview  # noqa: E402  (who wrote each review)
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
@@ -206,7 +210,14 @@ def stage_literature(root: Path, state: dict) -> Report:
     return rep
 
 
+SEARCH_MAX_AGE_DAYS = 365
+
+
 def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> None:
+    newest = max((r.get("date", "")[:10] for r in log), default="")
+    if newest and newest < rosauto.days_ago(SEARCH_MAX_AGE_DAYS):
+        rep.warn(f"the newest literature search is from {newest}, more than {SEARCH_MAX_AGE_DAYS} days ago: repeat the "
+                 "main queries, or newer work is missed [E13]")
     purposes = " ".join(r.get("purpose", "").lower() for r in log)
     if "counter" not in purposes:
         rep.block("SEARCH_LOG needs >= 1 query with purpose 'counter-evidence' (search against your own hypothesis) [E86]")
@@ -290,11 +301,13 @@ def check_journal_requirements(root: Path) -> Report:
 
 
 def check_journal_declarations(root: Path) -> Report:
-    """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. [C108]"""
+    """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. The AI
+    declaration is left out: the researcher writes it in human_review (check_ai_declaration). [C108]"""
     rep = Report("journal declarations")
     text = "\n".join(read_text(p) for p in manuscript_files(root))
     title_page = read_text(root / "submission/TITLE_PAGE.md") if roslatex.is_double_blind(root) else None
-    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements(), title_page):
+    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements(), title_page,
+                                         skip=(AI_ELEMENT,)):
         rep.block(msg)
     return rep
 
@@ -369,7 +382,9 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     pres = check_presentation(root)
     rows.append(("Captions, tables, equations", "every item captioned", f"{len(pres.blockers)} problem(s)", pres.blockers))
     flat = re.sub(r"\s+", " ", pdf_text).lower()
-    missing = [h for h, _ in rosjournal.level2_sections(text) if re.sub(r"\s+", " ", h).lower() not in flat]
+    # LaTeX numbers sections itself ("1 Introduction"), so the typed "1." is not part of what must be there
+    missing = [h for h, _ in rosjournal.level2_sections(text)
+               if re.sub(r"\s+", " ", re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", h)).lower() not in flat]
     rows.append(("PDF matches the manuscript", "every ## heading in the PDF", f"{len(missing)} missing",
                  [f"heading '{h}' is not in the PDF: it was made from another version" for h in missing]))
     out = ["# Render report", "",
@@ -383,7 +398,7 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     out += ["", "## Pages", "", "| Page | Ink % | Issues | Status |", "|---|---|---|---|"]
     out += [f"| {pg['page']} | {100 * float(pg['ink']):.1f} | {_cell('; '.join(pg['issues'])) or '-'} | "
             f"{'FLAG' if pg['issues'] else 'OK'} |" for pg in pages]
-    (root / RENDER_REPORT).write_text("\n".join(out) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(root / RENDER_REPORT, "\n".join(out) + "\n")
     return sum(1 for r in rows if r[3]), sum(1 for pg in pages if pg["issues"])
 
 
@@ -458,7 +473,6 @@ def check_readability(root: Path) -> Report:
     return rep
 
 
-SUPP_NAME_RE = re.compile(r"(?:^|[_\-\s])(?:supp(?:lement(?:ary)?)?|appendix)(?:$|[_\-\s\d])", re.I)
 
 
 def supplement_files(root: Path) -> List[Path]:
@@ -489,11 +503,184 @@ def check_flowchart(root: Path) -> Report:
 def check_ai_wording(root: Path) -> Report:
     """No 'the AI wrote this' text in any file the journal receives. [C117]"""
     rep = Report("ai declaration wording")
-    files = [*manuscript_files(root), *(root / r for r in SUBMISSION_TEXTS), root / "submission/AI_DECLARATION.md"]
+    files = [*manuscript_files(root), *(root / r for r in SUBMISSION_TEXTS)]
     for p in files:
         text = read_text(p)
         if text:
             rep.extend(_wrap(p.relative_to(root).as_posix(), rosmanu.check_declaration_wording(p.relative_to(root).as_posix(), text)))
+    return rep
+
+
+# The AI declaration is the researcher's own text: nothing of it before human_review, required from then on. [C43, C117]
+AI_ELEMENT = "ai-disclosure"
+NO_DECLARATION = "submission/AI_DECLARATION_NOT_NEEDED.md"
+DECLARATION_HEAD = re.compile(r"declar|disclos|statement|\bin (?:the )?(?:writing|manuscript|preparation)", re.I)
+
+
+def models_under_study(root: Path) -> List[str]:
+    """AI models that are the subject or a method of the study, declared in the protocol ('- Model | version | developer')."""
+    names = re.findall(r"^\s*[-*]\s*([^|<\n]+?)\s*\|[^|\n]+\|[^|\n]+$", heading_body(read_text(root / "protocol/PROTOCOL.md"),
+                                                                              "ai models under study"), re.M)
+    return [n.strip() for n in names]
+
+
+def declaration_open(root: Path, state: dict) -> bool:
+    """Has the researcher's stage (human_review) begun, now or before a change reopened earlier stages?"""
+    return "review" in state.get("approvals", {}) or any(
+        e.get("event") == "approve" and e.get("stage") in {"review", "human_review"} for e in read_manifest(root)[0])
+
+
+def ai_declaration_text(root: Path) -> str:
+    """The researcher's declaration, from the manuscript and (double-blind journals) the title page."""
+    return "\n".join(ai_declaration_body(read_text(p)) for p in [*manuscript_files(root), root / "submission/TITLE_PAGE.md"]).strip()
+
+
+def _without_studied(root: Path, text: str) -> str:
+    for name in models_under_study(root):
+        text = re.sub(re.escape(name), " ", text, flags=re.I)
+    return text
+
+
+def check_no_early_declaration(root: Path, state: dict) -> Report:
+    """Before human_review the paper holds nothing about AI help: no heading, placeholder, draft or tool name. [C43, C117]"""
+    rep = Report("AI declaration")
+    if declaration_open(root, state):
+        return rep
+    studied = models_under_study(root)
+    for p in manuscript_files(root):
+        rel = p.relative_to(root).as_posix()
+        clean = strip_code(body_without_references(read_text(p)))
+        for n, line in enumerate(clean.splitlines(), 1):
+            head = re.match(r"#{1,6}\s+(.+)", line)
+            if head and AI_HEADING_RE.search(head.group(1)) and (not studied or DECLARATION_HEAD.search(head.group(1))):
+                rep.block(f"{rel}:{n} '{head.group(1)}': an AI declaration is written only by the researcher, in human_review. "
+                          f"Remove it now, heading included [C117]")
+                continue
+            m = rosattrib.CLEAR_RE.search(_without_studied(root, line))
+            if m:
+                rep.block(f"{rel}:{n} names '{m.group(0)}'. If it is a subject or method of the study, declare it in "
+                          f"protocol/PROTOCOL.md under 'AI Models Under Study'; if it helped with the work, remove it: the "
+                          f"researcher declares that in human_review [C117]")
+    return rep
+
+
+def ai_policy_quotes(root: Path) -> List[Tuple[str, str]]:
+    """(source, sentence) of the saved journal guide about AI: the checked rule first, then other sentences that name AI."""
+    guides = rosreq.readable_texts(root, rosreq.guide_files(root))
+    names_ai = re.compile(r"\b(?:AI|artificial intelligence|LLMs?|(?:large )?language models?|ChatGPT)\b", re.I)
+    out = [(r.get("source", ""), r["quote"]) for r in read_csv(root / rosreq.REQUIREMENTS)
+           if r.get("element", "").strip() == AI_ELEMENT and r.get("quote", "").strip()]
+    for source, text in sorted(guides.items()):
+        for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+            if len(sentence.split()) >= rosreq.MIN_QUOTE_WORDS and names_ai.search(sentence):
+                if not any(rosreq.flat(sentence) in rosreq.flat(q) or rosreq.flat(q) in rosreq.flat(sentence) for _, q in out):
+                    out.append((source, " ".join(sentence.split())))
+    return out
+
+
+def ai_declaration_brief(root: Path) -> List[str]:
+    """What the researcher needs to write the declaration: the facts and the journal's words, never a sentence to paste."""
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool")]
+    used: Dict[str, List[str]] = {}
+    for r in rows:
+        label = " ".join(x for x in (r.get("tool", ""), r.get("model", ""), r.get("model_version", "")) if x)
+        used.setdefault(label, [])
+        if r.get("purpose") and r["purpose"] not in used[label]:
+            used[label].append(r["purpose"])
+    publisher = rosmanu.detect_publisher(read_text(root / rosjournal.PROFILE))
+    quotes = ai_policy_quotes(root)
+    lines = ["You write this text yourself, before your sign-off; no AI and no command writes or changes it. / এই অংশ শুধু আপনি "
+             "লিখবেন, sign-off-এর আগে; কোনো AI বা command লিখবে না।",
+             "What the journal says (word for word) / জার্নাল যা বলে (হুবহু):"]
+    lines += [f"\"{q}\" ({s})" for s, q in quotes[:8]] or [
+        "nothing about AI was found in the saved guide: save the journal's AI policy page under submission/guide/ first"]
+    lines.append(f"Usual place for this publisher ({publisher}; the guide above decides) / সাধারণত কোথায়: "
+                 f"{rosmanu.PLACEMENT.get(publisher, rosmanu.PLACEMENT['generic'])[1]}")
+    for word, where in ((r"\bmethods?\b", "the Methods section"), (r"\b(?:captions?|legends?)\b", "figure captions")):
+        hit = next((q for _, q in quotes if re.search(word, q, re.I)), "")
+        if hit:
+            lines.append(f"WARNING / সতর্কতা: the guide names {where} for AI use; you write that too: \"{hit[:300]}\"")
+    lines.append("What the log records / লগে যা আছে:")
+    lines += [f"{tool}: {'; '.join(purposes[:12])}" for tool, purposes in used.items()] or ["no AI use is logged"]
+    lines.append(f"No declaration needed? Write {NO_DECLARATION} with the lines 'Source: submission/guide/<file>' and "
+                 f"'Quote: <the guide's exact words>'. / লাগবে না হলে ওই ফাইলে guide-এর হুবহু কথা লিখুন।")
+    return lines
+
+
+def check_ai_declaration(root: Path) -> Report:
+    """From human_review on: the researcher has written the declaration, true to the log, or has documented with the
+    guide's own words that the journal wants none. [C43, C108, C117]"""
+    rep = Report("AI declaration")
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("model") and r.get("purpose")]
+    text = ai_declaration_text(root)
+    rule = next((r for r in read_csv(root / rosreq.REQUIREMENTS) if r.get("element", "").strip() == AI_ELEMENT), {})
+    note = read_text(root / NO_DECLARATION)
+    if text:
+        low = text.lower()
+        for tool in sorted({r["tool"] for r in rows}):
+            if tool.lower() not in low:
+                rep.block(f"AI tool '{tool}' is in the usage log but not named in the AI declaration: the researcher adds "
+                          f"it [E75]")
+        if rule.get("status", "").strip().lower() == "prohibited":
+            rep.block(f"the journal does not allow an AI declaration section ({rosreq.REQUIREMENTS} {rule.get('rule_id')}) [C108]")
+    elif note:
+        fields = {k.lower(): v.strip().strip('"“”') for k, v in re.findall(r"^(Source|Quote):\s*(.+)$", note, re.M | re.I)}
+        guides = rosreq.readable_texts(root, rosreq.guide_files(root))
+        problem = rosreq._quote_problem(fields, guides, [])
+        if problem:
+            rep.block(f"{NO_DECLARATION} {problem} [C117]")
+        elif rule.get("status", "").strip().lower() == "required":
+            rep.block(f"{NO_DECLARATION} contradicts {rosreq.REQUIREMENTS} {rule.get('rule_id')}: the journal requires a "
+                      f"declaration [C108]")
+    else:
+        rep.block(f"the AI declaration is not written yet. Only the researcher writes it, in their own editor, before the "
+                  f"sign-off: `rosctl declare-ai` (typed by the researcher) shows the journal's words, the place and the log. "
+                  f"If the journal wants none: {NO_DECLARATION} with its exact words [C117]")
+    return rep
+
+
+SENT_TEXTS = ("submission/COVER_LETTER.md", "submission/TITLE_PAGE.md", "submission/HIGHLIGHTS.md",
+              "submission/REPORTING_CHECKLIST.md", "review/RESPONSE_TO_REVIEWERS.md")
+BUILD_FILES = {".aux", ".log", ".fls", ".fdb_latexmk", ".blg", ".toc", ".spl", ".synctex", ".out", ".gz"}
+
+
+def check_attribution(root: Path) -> Report:
+    """Everything that leaves the project, inside and in its metadata: no AI credited as author, maker or helper, no
+    workflow words, and no internal file in the package. [C111, C142]"""
+    rep = Report("attribution")
+    own = ai_declaration_text(root)
+    out, pack = root / "submission/out", root / "submission/out/pack"
+    figures = root / "manuscript/figures"
+    files = [*manuscript_files(root), *(root / r for r in SENT_TEXTS)]
+    for folder in (figures, out, root / "submission/graphical_abstract"):
+        files += [p for p in sorted(folder.rglob("*")) if p.is_file() and p.suffix.lower() not in BUILD_FILES
+                  and not p.name.startswith(".")] if folder.is_dir() else []
+    for p in files:
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        in_pack, built = pack in p.parents, out in p.parents
+        if built and not in_pack and (p.name in roslatex.EM_SKIP_NAMES or p.name.startswith(("INTERNAL_", "_"))):
+            continue  # notes for the researcher, never uploaded
+        if in_pack and rosattrib.is_internal(p.relative_to(pack).as_posix()):
+            rep.block(f"{rel}: an internal file must not be in the submission package [C142]")
+        data = p.read_bytes()
+        for where, kind, words in rosattrib.scan_file(rel, data, own, package=built):
+            if kind == "internal":
+                rep.block(f"{where}: an internal file must not be in the submission package [C142]")
+            elif kind == "metadata":
+                rep.block(f"{where}: its metadata names '{words}': rebuild the file without it [C142]")
+            elif kind == "credit":
+                rep.block(f"{where} credits an AI ('{words}'): the contribution is the authors'. Use of a tool belongs only in "
+                          f"the declaration the researcher writes [C142]")
+            else:
+                rep.warn(f"{where}: not checked for AI credit ({words}) [C142]")
+        if built or rel == "review/RESPONSE_TO_REVIEWERS.md":  # the other texts get this check in their own stage
+            for where, kind, text in rosattrib.read_parts(rel, data):
+                if kind == "text" and not where.lower().endswith((".cls", ".sty", ".bst", ".bbl", ".bib")):
+                    for b in rosqa.check_leaks(where, text)[0]:
+                        if "[C111]" in b:
+                            rep.block(b)
     return rep
 
 
@@ -642,6 +829,8 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_code(root))
     rep.extend(check_environment(root))
     rep.extend(check_outputs(root))
+    from rosbridge import check_bridge  # it builds on this module
+    rep.extend(check_bridge(root))
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
     rep.extend(check_stats_rigor(root))
@@ -792,6 +981,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_journal_conformance(root))
     rep.extend(check_presentation(root))
     rep.extend(check_ai_log(root))
+    rep.extend(check_no_early_declaration(root, state))
     rep.extend(check_journal_declarations(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
@@ -854,6 +1044,10 @@ def check_execution(root: Path, state: dict) -> Report:
         ids = sorted(rows)
     manifest = output_manifest(root)
     deviations = read_text(root / "protocol/PROTOCOL.md")[len(protocol_core(root)):]
+    for aid in rows:
+        if aid and aid not in ids and not (rows[aid].get("status", "").strip().lower() == "deviation" and aid in deviations):
+            rep.block(f"{aid} is not in the frozen protocol, so it was not pre-registered: set its status to 'deviation' and "
+                      "explain under '## Deviations' in PROTOCOL.md why it was added [E80,E103]")
     any_deviation = False
     for aid in ids:
         row = rows.get(aid)
@@ -1055,19 +1249,15 @@ def check_pre_review(root: Path, stage: str) -> Report:
 
 
 def check_reviewer_diversity(root: Path) -> Report:
-    """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
+    """At least one current review from a person or another model family; what `rosctl` did not record itself is shown as
+    not verified; copied reviews and shared sessions block. [E89, E135]"""
     rep = Report("reviewer diversity")
-    drafting = _model_keys([r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-                            if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)])
-    reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
-        m = _REVIEWER_LINE_RE.search(read_text(p))  # same forms as check_pre_review: '**Reviewer:**', '- Reviewer:'
-        if not m:
+        if not _REVIEWER_LINE_RE.search(read_text(p)):  # same forms as check_pre_review: '**Reviewer:**', '- Reviewer:'
             rep.block(f"{p.relative_to(root).as_posix()} must state 'Reviewer: <model id or human name>' [E89]")
-        else:
-            reviewers.append(_norm_model(m.group(1).strip().strip("*").strip()))
-    if reviewers and all(r in drafting for r in reviewers):
-        rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
+    blockers, warnings = rosreview.problems(root, read_manifest(root)[0], rosreview.drafting_models(root))
+    rep.blockers += blockers
+    rep.warnings += warnings
     return rep
 
 
@@ -1081,6 +1271,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
             f"{roshuman.ROUNDS_REL} has no analysed round yet: review {roshuman.BRIEF_REL}, make any edits in your "
             f"editor, and run `rosctl human-review analyse` before signing off [C126]"
         )
+    rep.extend(check_ai_declaration(root))
     # Re-verify manuscript integrity after human edits so accidental breaks are caught before sign-off
     rep.extend(check_numbers(root))
     rep.extend(check_citations(root))
@@ -1122,6 +1313,8 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_latex_submission(root))
     rep.extend(check_blind_review(root))
     rep.extend(check_scope(root))
+    rep.extend(check_ai_declaration(root))
+    rep.extend(check_attribution(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
     rep.extend(check_output_hygiene(root))
@@ -1153,6 +1346,8 @@ def stage_revision(root: Path, state: dict) -> Report:
         rep.block(f"{p} [C96]")
     rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
     rep.extend(check_hermes_rules(root, stage="revision"))  # accepted lessons apply to the revised manuscript too [C125]
+    rep.extend(check_ai_declaration(root))
+    rep.extend(check_attribution(root))
     return rep
 
 
@@ -1222,6 +1417,8 @@ def owned_by_later_stage(state: dict, stage: str, rel: str) -> bool:
     figures, review/...) still invalidate `stage` at once."""
     cur = current_stage(state)
     reached = len(STAGES) if cur == "DONE" else STAGES.index(cur)
+    # a failed gate drops the later passes but not the owner's approvals: the stage after an approved one stays reached
+    reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])
     after = STAGES.index(stage) + 1
     return any(STAGES.index(st) <= reached for st in stages_reading(rel) if STAGES.index(st) >= after)
 
@@ -1340,6 +1537,8 @@ def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] =
         for rel in stage_input_files(root, st, listing):
             if rel not in cache:
                 cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else cached_sha256(root, rel, stored)
+                if rel == CLAIMS:
+                    cache[rel] += "+" + claims_digest(root)
             fp[rel] = cache[rel]
     save_hash_cache(root, stored)
     return _compact_fingerprint(fp)
@@ -1402,9 +1601,20 @@ def save_hash_cache(root: Path, stored: Dict[str, object]) -> None:
         pass  # a cache that cannot be written only costs time; the hashes above are still computed  # ros: allow-except cache write is optional by design
 
 
+CLAIMS = "ledgers/CLAIM_SUPPORT.csv"
+
+
+def claims_digest(root: Path) -> str:
+    """What the claim rows say, without the line numbers: text added above a claim moves it and changes nothing judged."""
+    rows = [{**r, "manuscript_location": re.sub(r":\d+$", "", r.get("manuscript_location") or "")} for r in read_csv(root / CLAIMS)]
+    return "said:" + hashlib.sha256(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def changed_inputs(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
     a, b = _align_fingerprints(old, new)
-    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+    # the claim ledger carries two digests, "file+said:..."; older records have the first alone
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k) and not (
+        k == CLAIMS and set(a.get(k, "-").split("+")) & set(b.get(k, "").split("+"))))
 
 
 def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
@@ -1414,7 +1624,7 @@ def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
 
 
 def manifest_entry_hash(entry: dict) -> str:
-    body = {k: v for k, v in entry.items() if k != "hash"}
+    body = {k: v for k, v in entry.items() if k not in ("hash", "sig")}  # the signature covers the hash
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -1433,7 +1643,7 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
         except OSError:
             stat_sig = ""
     entries, problems, prev = [], [], ""
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     for n, line in enumerate(lines, 1):
         try:
             entry = json.loads(line)
@@ -1478,11 +1688,15 @@ def _append_manifest_locked(root: Path, event: str, stage: str, **fields) -> str
              "rules": {rel: sha256_file(root / rel) for rel in RULE_FILES if (root / rel).is_file()},
              "run_log": sha256_file(root / "ledgers/RUN_LOG.csv") if (root / "ledgers/RUN_LOG.csv").is_file() else "",
              **fields, "prev": entries[-1]["hash"] if entries else ""}
+    human = rosowner.needs_signature(entry, entries)
+    if human:
+        entry["signer"] = rosowner.public_key()
     entry["hash"] = manifest_entry_hash(entry)
+    if human:
+        entry["sig"] = rosowner.sign(entry["hash"])
     path = root / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    rosio.append_text(path, json.dumps(entry, sort_keys=True) + "\n")
     with _MANIFEST_CACHE_LOCK:
         _MANIFEST_CACHE.pop(str(path.resolve()), None)
     return entry["hash"]
@@ -1493,10 +1707,158 @@ def approval_entry(entries: List[dict], stage: str, approval: dict) -> Optional[
                  and e.get("hash") == approval.get("manifest")), None)
 
 
+# Written only by rosctl, for every AI brain alike: after each write its SHA-256 goes into the manifest, so an edit by
+# hand, by a script or by an agent without deny rules is caught at the next gate. [C54, C82]
+SEALED_LEDGERS = ["ledgers/RUN_LOG.csv", OUTPUT_MANIFEST.as_posix(), rosrefs.LEDGER.as_posix(), rosrefs.DEP_LEDGER.as_posix()]
+SEAL = "seal"
+AI_USE = "ai-use"
+
+
+def recorded_seals(entries: List[dict]) -> Dict[str, str]:
+    seals: Dict[str, str] = {}
+    for e in entries:
+        if e.get("event") in {SEAL, rosowner.ADOPT}:
+            seals.update(e.get("seals", {}))
+    return seals
+
+
+def stage_now(root: Path) -> str:
+    """The stage a record belongs to; a finished project still gets records ('DONE' is not a stage)."""
+    try:
+        now = current_stage(load_state(root))
+        return now if now in STAGES else STAGES[-1]
+    except SystemExit:  # `rosctl migrate` works on a project whose state is still in the old format
+        return STAGES[0]
+
+
+def seal(root: Path, rels: List[str]) -> None:
+    append_manifest(root, SEAL, stage_now(root), seals={r: sha256_file(root / r) for r in rels})
+
+
+@contextlib.contextmanager
+def sealed(root: Path, rel: str, rewrite: bool = False):
+    """Hold the ledger's lock while the caller writes, then record what it holds now. A ledger somebody edited since the
+    last record is still written (no run is lost) but not sealed again, so the gate keeps reporting it. `rewrite`: the
+    caller replaces the whole file, so nothing of an edit survives."""
+    path = root / rel
+    with file_lock(path):
+        known = recorded_seals(read_manifest(root)[0]).get(rel)
+        edited = known is not None and not rewrite and known != (sha256_file(path) if path.is_file() else "")
+        yield
+        if not edited and path.is_file() and (root / STATE_FILE).is_file():
+            seal(root, [rel])
+
+
+def sealed_rows(root: Path, rel: str) -> List[Dict[str, str]]:
+    """The rows of a ledger as rosctl last wrote it; none if somebody edited it since."""
+    path = root / rel
+    intact = path.is_file() and recorded_seals(read_manifest(root)[0]).get(rel) == sha256_file(path)
+    return read_csv(path) if intact else []
+
+
+def ai_row_digest(row: Dict[str, str]) -> str:
+    return hashlib.sha256("\x1f".join(str(row.get(k) or "") for k in rosauto.AI_HEADER).encode("utf-8")).hexdigest()
+
+
+def log_ai_use(root: Path, row: Dict[str, str]) -> None:
+    """Add a row to AI_USAGE_LOG and remember it: rows may be added by hand, never taken out. [E75, E108]"""
+    rosauto.append_row(root / "ledgers/AI_USAGE_LOG.csv", rosauto.AI_HEADER, row)
+    append_manifest(root, AI_USE, stage_now(root), ai_row=ai_row_digest(row))
+
+
+def check_seals(root: Path, entries: List[dict]) -> Report:
+    """Files only rosctl may write still hold what rosctl wrote. [C54, C82]"""
+    rep = Report("protected files")
+    seals = recorded_seals(entries)
+    if ".ros/core/CONTROLS.csv" not in seals:
+        rep.block("the project's copy of the rules (.ros/core) has no seal from rosctl: run `rosctl migrate` once")
+    for rel in SEALED_LEDGERS:
+        if rel not in seals and (read_csv(root / rel) if rel.endswith(".csv") else read_text(root / rel).strip()):
+            how = {rosrefs.LEDGER.as_posix(): "run `rosctl verify-refs`", rosrefs.DEP_LEDGER.as_posix(): "run `rosctl verify-deps`"
+                   }.get(rel, "only `rosctl run` writes it")
+            rep.block(f"{rel} has rows that rosctl did not write: {how}. A project from before seals: "
+                      f"`rosctl owner-key adopt`")
+    for rel, sha in sorted(seals.items()):
+        now = sha256_file(root / rel) if (root / rel).is_file() else ""
+        if now != sha:
+            how = {"ledgers/REFERENCE_VERIFICATION.csv": "run `rosctl verify-refs` again",
+                   "ledgers/DEPENDENCY_VERIFICATION.csv": "run `rosctl verify-deps` again"}.get(
+                       rel, "restore it from git")
+            how = "run `rosctl migrate`" if rel.startswith(".ros/core/") else how
+            rep.block(f"{rel} was {'edited' if now else 'deleted'} outside rosctl: {how}. If the researcher changed it on "
+                      f"purpose: `rosctl owner-key adopt`")
+    allow = root / rosscope.SCOPE_ALLOWLIST
+    if allow.is_file() and not any(e.get("event") == rosowner.ADOPT and e.get("seals", {}).get(rosscope.SCOPE_ALLOWLIST)
+                                   == sha256_file(allow) for e in entries):
+        rep.block(f"{rosscope.SCOPE_ALLOWLIST} widens the agreed scope and the researcher has not signed it: "
+                  f"`rosctl owner-key adopt`, or delete the file [C129]")
+    have = {ai_row_digest(r) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")}
+    gone = [e for e in entries if e.get("event") == AI_USE and e.get("ai_row") not in have]
+    if gone:
+        rep.block(f"ledgers/AI_USAGE_LOG.csv lost or changed {len(gone)} recorded row(s) (first recorded {gone[0]['at']}): "
+                  f"the log of AI use stays complete; restore it from git [E75, E108]")
+    return rep
+
+
+def tests_lock_digest(lock: Dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def recorded_tests_lock(entries: List[dict]) -> str:
+    """Digest of the test lock in force: set by the first analysis pass, changed only by a signed owner decision."""
+    digest = ""
+    for e in entries:
+        if e.get("tests_lock") and (not digest or e.get("event") in {"relock-tests", rosowner.ADOPT}):
+            digest = e["tests_lock"]
+    return digest
+
+
+def acknowledged_sources(entries: List[dict]) -> Dict[str, str]:
+    """Flagged files the owner cleared, with the SHA-256 that was read."""
+    acks: Dict[str, str] = {}
+    for e in entries:
+        if e.get("event") == "ack-injection":
+            acks[e.get("file", "")] = e.get("sha256", "")
+        elif e.get("event") == rosowner.ADOPT:
+            acks.update(e.get("injection_acks", {}))
+    return acks
+
+
+def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Report:
+    """Every human-only decision carries the researcher's signature, and state.json claims none that is not in the
+    signed manifest. A decision written by a program, by any route, has no signature. [C53, C82]"""
+    rep = Report("owner signature")
+    unsigned, trusted = rosowner.unsigned_decisions(entries)
+    if unsigned:
+        rep.block(f"{len(unsigned)} human decision(s) in {MANIFEST} are not signed by the researcher "
+                  f"({rosowner.describe(unsigned)}). If the researcher took them (before signatures existed): "
+                  f"`rosctl owner-key adopt` in a real terminal. If not, they are void: `rosctl change`, then decide again")
+    lock = state.get("tests_lock")
+    digest = tests_lock_digest(lock) if lock else ""
+    if digest != recorded_tests_lock(entries):
+        rep.block(f"the test lock in {STATE_FILE.as_posix()} is not the one recorded in {MANIFEST}: the owner reviews the "
+                  f"tests and runs `rosctl relock-tests` (a project from before signatures: `rosctl owner-key adopt`) [E99]")
+    acks = acknowledged_sources(entries)
+    loose = sorted(f for f, sha in state.get("injection_acks", {}).items() if acks.get(f) != sha)
+    if loose:
+        rep.block(f"{', '.join(loose[:3])}: marked as safe without a signed decision; the owner reads the file and runs "
+                  f"`rosctl ack-injection <file>` [E107]")
+    rep.extend(check_seals(root, entries))
+    recorded = {e["hash"] for e in entries}
+    for st, done in state.get("passed", {}).items():
+        if done.get("manifest") not in recorded:
+            rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")
+    if trusted and not rosowner.public_key():
+        rep.warn(f"no owner key on this computer: decisions were checked against the key named in the project "
+                 f"({rosowner.fingerprint(trusted)}); compare it with the one the researcher gives you")
+    return rep
+
+
 def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[dict],
                              cache: Dict[str, str]) -> Report:
     """Each approval up to `upto` must be in the manifest, and what it judged must be unchanged. [C82, C83]"""
     rep = Report("approval integrity")
+    rep.extend(check_owner_decisions(root, state, entries))
     for st in STAGES[: STAGES.index(upto) + 1]:
         approval = state.get("approvals", {}).get(st)
         if approval is None:
@@ -1522,7 +1884,7 @@ _MEMO_CHECKS = ["check_quick_leak", "check_output_hygiene", "check_figure_consis
                 "check_academic_language", "check_stats_rigor", "check_stats_math", "check_presentation",
                 "check_numbers", "check_ledger_integrity", "check_human_review_lock", "check_claude_settings",
                 "check_citations", "check_captions", "check_analysis_hygiene", "check_cleaning_truth", "check_screening",
-                "check_eval_integrity", "check_blind_review", "check_recompute", "check_reviewer_diversity"]
+                "check_eval_integrity", "check_blind_review", "check_ai_declaration", "check_attribution", "check_recompute", "check_reviewer_diversity"]
 # Per thread / per context, never module-global: Studio serves requests from a ThreadingHTTPServer, and two
 # concurrent gate runs (or two projects) must not see each other's cached Reports.
 _MEMO: "contextvars.ContextVar[Optional[Dict[tuple, Report]]]" = contextvars.ContextVar("ros_gate_memo", default=None)
@@ -1577,13 +1939,20 @@ def _run_stage_checks(root: Path, state: dict, upto: str) -> Report:
         if st in APPROVAL_STAGES and st != upto and st not in state.get("approvals", {}):
             total.block(f"{st} needs owner approval: owner runs `rosctl approve {st}` in a real terminal")
         elif st in state.get("approvals", {}):
-            missing = [c for c in human_controls(root, st) if c not in state["approvals"][st].get("checklist", [])]
+            signed = approval_entry(entries, st, state["approvals"][st]) or {}  # state.json alone proves nothing
+            missing = [c for c in human_controls(root, st) if c not in signed.get("checklist", [])]
             if missing:
                 total.block(f"{st} approval predates the current human checklist (missing {missing}); owner must re-run "
                             f"`rosctl approve {st}`")
     total.extend(check_approval_integrity(root, state, upto, entries, {}))
     total.extend(check_checklist_overrides(root))
+    if state.get("proposal_approval"):  # from here on the profile is the owner's: the logged one counts
+        total.extend(check_writing_profile(root, state))
     total.extend(check_context_summary(root, upto))
+    # Several stages run the same check: name each problem once, under the latest stage that reports it.
+    for name in ("blockers", "warnings"):
+        once = {re.sub(r"^\[[^\]]*\] ", "", m): m for m in getattr(total, name)}
+        setattr(total, name, list(once.values()))
     return total
 
 

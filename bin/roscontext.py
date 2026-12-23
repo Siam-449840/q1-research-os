@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import rosio
 from rosbase import (
     FRAMEWORK_ROOT,
     STAGE_ROWS,
@@ -232,7 +234,7 @@ def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] 
     else:
         lines.append("- No accepted Hermes lessons active for this stage.")
     text = "\n".join(lines) + "\n"
-    path.write_text(text, encoding="utf-8")
+    rosio.atomic_write_text(path, text)
     return rel, path, lesson_summaries
 
 
@@ -322,7 +324,7 @@ def write_manifest(root: Path, stage: str, state: Optional[dict] = None) -> Tupl
     data = build_reading_manifest(root, stage, st)
     path = manifest_path(root, stage)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
     req = list(st.get("context_required_stages") or [])
     if stage not in req and (root / ".ros/state.json").is_file():
         req.append(stage)
@@ -342,7 +344,7 @@ def save_context_summary(root: Path, stage: str, content: str, run_id: str = "")
         raise ValueError(f"reserved run id '{rid}'")
     out = root / CONTEXT_DIR / f"{stage}_{rid}.md"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(content, encoding="utf-8")
+    rosio.atomic_write_text(out, content)
     return out
 
 
@@ -390,7 +392,12 @@ def _latest_summary(root: Path, stage: str) -> Optional[Path]:
     ]
     if not cands:
         return None
-    return sorted(cands, key=lambda p: (p.stat().st_mtime_ns, p.name))[-1]
+    # The time in the file name decides: a copied, synced or cloned project has the same modified time everywhere.
+    def saved_at(p: Path) -> Tuple[str, int, str]:
+        stamp = re.search(r"_(\d{8}T\d{6}Z)\.md$", p.name)
+        when = stamp.group(1) if stamp else time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(p.stat().st_mtime))
+        return when, p.stat().st_mtime_ns, p.name
+    return max(cands, key=saved_at)
 
 
 def _parse_summary_sections(text: str) -> Dict[str, str]:
@@ -433,6 +440,19 @@ def _expected_core_paths(root: Path, stage: str) -> List[str]:
     return must
 
 
+def _proof_path(root: Path, stage: str) -> Path:
+    return root / CONTEXT_DIR / f"{stage}_verified.json"
+
+
+def _verified_files(root: Path, stage: str, summary: Path) -> List[str]:
+    """Files whose quotes were found word for word when this exact summary was checked before the work began."""
+    try:
+        proof = json.loads(read_text(_proof_path(root, stage)) or "{}")
+    except ValueError:
+        return []
+    return list(proof.get("files") or []) if proof.get("summary_sha256") == sha256_file(summary) else []
+
+
 def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: bool = False) -> Report:
     """Fail-closed verifier that a brain read every manifest file and quoted facts verbatim. [C128, E137]"""
     stage = stage_id(stage)
@@ -469,8 +489,14 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
         return rep
     sections = _parse_summary_sections(read_text(summary_path))
     summary_rel = summary_path.relative_to(root).as_posix()
+    # The stage's own work rewrites the files it read (ledgers, templates). A quote that was found word for word before
+    # the work stays proof of reading; the rules themselves must match as they are now.
+    core = set(_expected_core_paths(root, stage))
+    proven = set(_verified_files(root, stage, summary_path)) - core
     for item in files:
         ref = item.get("path", "")
+        if ref in proven:
+            continue
         body = sections.get(ref)
         if not body:
             rep.block(f"{summary_rel} omits manifest file '{ref}' (add '## File: {ref}' with line ref and verbatim quote) [C128]")
@@ -482,7 +508,7 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
         target_text = read_text(target)
         target_lines = target_text.splitlines()
         actual_lines = max(1, len(target_lines))
-        lrefs = [int(next(g for g in m.groups() if g is not None)) for m in LINE_REF_RE.finditer(body)]
+        lrefs = [int(next(g for g in m.groups() if g is not None)) for m in LINE_REF_RE.finditer(QUOTE_RE.sub('""', body))]
         if not lrefs:
             rep.block(f"{summary_rel} for '{ref}' has no line reference (add L<n> or line <n>) [C128]")
         elif any(n < 1 or n > actual_lines for n in lrefs):
@@ -508,4 +534,7 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
             rep.block(
                 f"{summary_rel} for '{ref}': cited line reference(s) {lrefs[:3]} do not match the location of any quoted passage [C128]"
             )
+    if rep.ok and not listed_paths <= proven | core:
+        rosio.atomic_write_text(_proof_path(root, stage), json.dumps(
+            {"summary_sha256": sha256_file(summary_path), "files": sorted(listed_paths)}, indent=1))
     return rep

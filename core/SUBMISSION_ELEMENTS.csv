@@ -16,10 +16,10 @@ supplementary-material,format,supplementary material;supplementary information;s
 title-page,format,title page
 line-numbers,format,line numbers;line numbering
 cover-letter,submission,cover letter;covering letter
-author-contributions,declaration,author contributions;credit author statement;contributor roles;authorship contributions;credit
-ai-disclosure,declaration,generative ai;artificial intelligence;ai-assisted technologies;use of ai;large language models
+author-contributions,declaration,author contributions;author contribution;credit author statement;contributor roles;authorship contributions;credit
+ai-disclosure,declaration,generative ai;artificial intelligence;ai-assisted technologies;use of ai;large language models;ai tools;ai policy
 data-availability,declaration,data availability;availability of data;data access statement;research data
-code-availability,declaration,code availability;software availability;availability of code
+code-availability,declaration,code availability;software availability;availability of code;code and data availability;model code;code and data policy
 competing-interests,declaration,competing interests;conflict of interest;conflicts of interest;declaration of interest;declaration of interests
 funding,declaration,funding;funding sources;financial support;role of the funding source
 ethics-approval,declaration,ethics approval;ethical approval;ethics statement;ethics committee;institutional review board

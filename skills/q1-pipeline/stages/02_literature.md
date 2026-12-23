@@ -21,6 +21,8 @@ Establish a verifiable, counter-evidence-tested novelty verdict grounded in >= 1
    rosctl search "<query>" --source crossref --purpose counter-evidence
    rosctl search "<query>" --source europe_pmc --purpose grey/regional
    ```
+   Each search prints its first 10 papers with DOI: read them, then add the useful ones in step 5. Screen many records with one
+   decision each time: `rosctl screen decide --id R3-R40,R52 --decision exclude --reason "<one reason that fits all>"`.
    Exact `ledgers/SEARCH_LOG.csv` header: `date,source,query,filters,purpose,hits,screened,included,raw_output,notes`.
    - **If a search source fails:** stop and report the exact error; never fabricate raw JSON or hit counts (`C19`).
 5. Add every relevant paper ONLY via `rosctl add-ref <DOI>` and verify all references into `ledgers/REFERENCE_VERIFICATION.csv` (`C01`–`C04`, `C06`, `C85`, `C134` — catches Crossref+OpenAlex retractions, superseded preprints, and rejected/withdrawn OpenReview papers):

@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover
     import sre_parse as _re_parser  # type: ignore
 
 import rosapps
+import rosio
 import rosqa
 from rosbase import Report, load_state, read_text, strip_code
 from roschecks import manuscript_files
@@ -73,22 +74,17 @@ def _atomic_write_json(path: Path, data: object, private: bool = True) -> None:
     if private:
         _chmod_safe(path.parent, 0o700)
     text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
+    with rosio.atomic_open(path) as fh:
         if private:
-            _chmod_safe(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+            _chmod_safe(Path(fh.name), 0o600)
+            _chmod_safe(path, 0o600)
+        fh.write(text)
 
 
 def _append_jsonl(path: Path, entry: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     _chmod_safe(path.parent, 0o700)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(dict(entry), ensure_ascii=False, sort_keys=True) + "\n")
+    rosio.append_text(path, json.dumps(dict(entry), ensure_ascii=False, sort_keys=True) + "\n")
     _chmod_safe(path, 0o600)
 
 
@@ -680,13 +676,18 @@ def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Pa
         "rules": list(store.get("rules", {}).values()),
     }
     target = root / PIN_REL
+    before = target.read_bytes() if target.is_file() else None
     _atomic_write_json(target, pin, private=False)
     stage_name = STAGES[0]
     if (root / ".ros/state.json").is_file():
         st = load_state(root)
         passed = st.get("passed", {}) if isinstance(st.get("passed"), dict) else {}
         stage_name = next((s for s in STAGES if s not in passed), STAGES[-1])
-    rosstages.append_manifest(root, "hermes-pin", stage_name, pin_sha=sha256_file(target))
+    try:
+        rosstages.append_manifest(root, "hermes-pin", stage_name, pin_sha=sha256_file(target))
+    except SystemExit:  # not signed by the researcher: the earlier pin stays
+        target.unlink() if before is None else rosio.atomic_write_bytes(target, before)
+        raise
     return target
 
 

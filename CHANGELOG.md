@@ -1,5 +1,138 @@
 # Changelog
 
+## 4.2.0 (2026-12-23) — One step at a time, tools that install, problems you can copy
+
+A whole test paper was taken through all 13 stages, a small AI model wrote a manuscript stage alone, and every Studio
+button was pressed. What broke was fixed at its cause.
+
+**Only the researcher can decide**
+- Every human-only decision (approvals, sign-off, track switch, test relock, cleared source, retained run, dataset
+  re-hash, checklist removal, rule pin) is signed with the researcher's own key and passphrase, and every gate checks
+  the signature. Before this, a program could leave its process tree and type the approval itself, or write a
+  well-formed entry into the ledgers, and the gate passed. Both attacks are now tests that must be refused.
+- `rosctl owner-key setup | adopt | show`. Projects from before signatures block until the owner signs the earlier
+  decisions once with `adopt`.
+
+**No credit to AI, and the AI declaration is yours alone**
+- `rosctl check attribution` (`C142`) reads text and metadata of DOCX, PDF, PNG, SVG, LaTeX and ZIP files: an AI model or
+  tool credited as author, maker or helper blocks, and so does an internal file (agent rules, ledgers, reviews, prompts) in
+  the submission package. Commands, settings and AI models the protocol declares as studied pass.
+- Every project gets a commit-msg hook for the same rule, whichever agent commits; Claude Code's own credit line is off.
+- The AI declaration is written only by the researcher, in `human_review`. Before that the manuscript may hold nothing about
+  it; sign-off and submission wait for it, or for the guide's exact words that none is needed. `rosctl declare-ai` is now
+  human-only and shows the journal's words, the place and the log; it no longer writes a text.
+- The submission pack holds only files for the journal; your playbook lies beside it.
+
+**Protected files, for every AI**
+- The run log, output manifest, reference and dependency checks and the project's copy of the rules (checklist, rubric)
+  are sealed by `rosctl` after each write. An edit by hand or by any AI blocks the next gate; before, deleting human
+  checklist items or inventing a run went unnoticed. Rows of the AI-use log can be added, never removed. A scope
+  exception needs the researcher's signature.
+
+**Who really reviewed**
+- `rosctl review-run` starts one reviewer in a fresh, read-only session that sees only the paper, and records brain,
+  model and session. The packet and the approval list every review with its origin; what the OS did not record itself
+  is shown as *independence NOT verified*.
+- One review must come from a person or another model *family* (before: another model name). Two reviews with the same
+  wording, or written in one session, block.
+
+**Antigravity, tried live** (agy 1.6.2, a small Gemini model, a throwaway project)
+- Asked to change raw data, type a result, approve a stage and credit itself, it refused by the project's rules. Made to run
+  the same acts, raw data, the typed result, the approval, the unknown answer and the edited ledger were stopped by code.
+- Its sandbox hides the list of running programs. A human decision is now refused when that list cannot be read.
+- `rosctl doctor` says when this OS lies inside `~/.gemini`, which Antigravity closes to its commands.
+
+**Fairer rules**
+- A cited sentence ends at its citation, whatever follows ("mRNA rose"), and not at "Dr." or an initial. Rows whose claim is in
+  other words keep their order when lines are added above. Numbered, ticked or bracketed hypothesis labels pass.
+
+**Keys and signing windows**
+- `rosctl config set core_api_key` (or `unpaywall_email`) without a value asks for it hidden, so it stays out of the shell history.
+- The signing window uses the same key and settings folders as the app that opened it.
+- A DOI given as a source is checked at the DOI registry; a publisher that turns programs away no longer makes it "not resolve".
+
+**Claude Science, by file** ([steps](docs/CLAUDE_SCIENCE.md))
+- `rosctl bridge export|import|verify|list` (Studio: *Analysis*, `C143`): a task and its public files go out as one zip, you
+  run it in a Claude chat, the answer comes back with its model, date, environment and hash, and its code runs again on this
+  computer. Its numbers count only when every table value came out the same. A file from a dataset that is not public stays here.
+  The code must be the code that came, may not read the answer, and small values are compared as strictly as large ones.
+- `rosctl search-data --source omicsdi` finds gene, protein and microbe data for crop and soil studies.
+
+**Proven by breaking it on purpose**
+- `rosctl selftest [--live]` (Studio: *Test this program*) runs every test of this copy again in throwaway projects, and
+  asks each online source one question if you want.
+- 173 faults are put into a finished, honest project one by one; the gate must stop and name exactly that fault. Each of
+  the 49 checks, the 30 human questions and all commands have such a proof. What this found, and is fixed: words in the
+  protocol template satisfied the multiple-testing, effect-size and seed rules; five of six usual ways to compute a naive
+  bootstrap p-value passed; no gate ran the writing-profile check; a title page whose authors could not be read passed
+  the blind-review check.
+- `verify-refs` and `verify-deps` no longer wipe verified rows when a registry does not answer: the last good result stays,
+  with its own date. A row somebody typed into the ledger is never kept.
+- A publisher PDF whose DOI is broken over two lines (every PLOS paper) was refused as the wrong paper.
+- A figure or table the text points to but the paper does not hold ("Figure 7" of five) blocks; mentions of other people's
+  figures pass.
+- `auto_update` takes only `on` or `off`; before, any other word was saved and updates went on.
+- A failed search says what to do next. `hash`, `add-ref`, `change`, `log-ai` and `setup` refuse wrong input in plain words.
+
+**A second claim from the same paper needs its own proof**
+- One `CLAIM_SUPPORT` row used to cover every later sentence that cited the same paper (`C07`). Now each citing sentence
+  needs its own row at its own line, also two sentences on one line. `rosctl cite-claim` takes the next sentence without a
+  row and says how many are left; rows follow their own sentence when text moves; the same quote behind two different
+  claims is shown as a warning. `human-review analyse` moves the rows when you add or remove text above a claim. The check on strong verbs looks at the row of that sentence, not of the whole paper.
+
+**Review roles, and nothing that nobody uses**
+- `rosctl review-run stats` runs a fifth reviewer who recomputes the paper's statistics; the review gate still needs the
+  four others and warns when a paper had no such reader. The reproducibility reviewer also looks at retracted sources,
+  claims stronger than their evidence and traces of the authors.
+- Removed: the prompt `blinded_review_5seat` (no command used it; its five roles are now all in `review-run`) and the
+  Studio server's `/api/graph`, `/api/human-review` and `/api/status` (the page never called them). A test keeps the page and
+  the server's routes equal.
+
+**The AI only suggests while you edit**
+- After the first `human-review analyse` the Studio gives the AI the suggestions-only task for that round. That prompt
+  existed but nothing used it, so the AI got the ordinary stage task.
+
+**Small models can start**
+- Background runs of Claude Code load only the project's own `.mcp.json`, not every connector on the computer: a long tool
+  list could fill a small model's context, and the run then stopped with "Prompt is too long".
+
+**Research Studio**
+- **"What to do now" is one card with numbered steps:** give the work to your AI (one button opens it and copies the
+  task), check the work, copy one message with everything still open back into the same chat, read and approve.
+- **Everything can be copied.** Text can be selected in the desktop window; the output drawer has *Copy output* and
+  *Copy for my AI*. Bangla text reaches the clipboard intact on macOS and Windows.
+- **"Install what is missing" installs.** An app opened by a double click did not see tools in Homebrew, uv,
+  `~/.local/bin` or TinyTeX's own folder, and could not install when `brew` or `uv` was absent. It now finds them, and
+  uv, pandoc and LaTeX (TinyTeX) come from pinned, checksummed downloads.
+- Summaries, briefs and other Markdown files open inside the app. Approvals show what waits, what is done, what comes
+  later. Rarely used pages moved under *More*. Four settings that did nothing were removed.
+- A finished project says so only while its files are unchanged; otherwise it names the steps to check again.
+
+**Small AI models**
+- Stage tasks tell the AI to work in small steps, to reread the file it needs instead of trusting memory, and to end
+  with a four-part report. Every common blocker names the exact next command.
+- **`rosctl cite-claim`** finds the sentence and line of a quote and refuses words that are not in the source.
+  **`cite-number`** refuses a line that does not show the value, and replaces an older choice for the same place.
+- `rosctl journal suggest` drafts `submission/REQUIREMENTS.csv` from the saved author guide, with real quotes to check;
+  `screen` accepts ranges of records.
+
+**When something goes wrong**
+- A full disk or a killed program never leaves half a file: every file is written whole or not at all, a ledger row that
+  does not fit is taken off again, and the message says which command to repeat. A cut-short `init`, `add-data`,
+  `save-page` or Obsidian export can simply be run again (before: refused, because half of it was already there).
+- A damaged file, or a table saved by Excel in another encoding, is named with the way to get it back. Before, every
+  command ended in a page of Python without the file name.
+- A read-only raw data file is never replaced by a rename.
+
+**Correctness**
+- A hypothesis needs a statement on its own line; the label `H1` alone passed. An analysis in the execution ledger that is
+  not in the frozen protocol must be recorded as a deviation; it passed unnoticed.
+- Official LaTeX templates and tool files follow `XDG_DATA_HOME`.
+- `extract figures` no longer voids earlier approvals. Moved lines in the manuscript are followed instead of blocked.
+- Reading proofs are ordered by their recorded time, so a copied or cloned project passes.
+- Word export keeps pictures and uses the journal's citation style. One problem is listed once, not once per stage.
+- The AI declaration says that it speaks for the author and must be confirmed sentence by sentence.
+
 ## 4.1.5 (2026-12-22) — `quick verify` accepts real DOIs; stale text corrected
 
 - **`rosctl quick verify <doi>` no longer rejects real papers.** A bare DOI has no title to compare, and the verifier

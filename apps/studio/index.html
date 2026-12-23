@@ -53,11 +53,13 @@
       <div class="drawer-sub" id="drawerSub"></div>
     </div>
     <div class="drawer-btns">
+      <button class="btn small" id="drawerCopy" data-t="copy_out">Copy output</button>
+      <button class="btn small primary" id="drawerAI" data-t="copy_ai">Copy for my AI</button>
       <button class="btn small" id="drawerStop" data-t="stop">Stop</button>
       <button class="btn small" id="drawerClose" data-t="close">Close</button>
     </div>
   </div>
-  <pre class="console" id="drawerOut"></pre>
+  <pre class="console" id="drawerOut" tabindex="0"></pre>
 </section>
 <div class="modal-wrap" id="modal" role="dialog" aria-modal="true" hidden><div class="modal" id="modalBox"></div></div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>

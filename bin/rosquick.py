@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+import rosio
 import rosauto
 import rosbase
 import rosrefs
@@ -126,7 +127,7 @@ def _write_manifest(session: Path, kind: str, meta: Dict[str, object], tracked_f
         "files": files,
     }
     manifest = session / QUICK_MANIFEST
-    manifest.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(manifest, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     return manifest
 
 
@@ -167,7 +168,7 @@ def quick_search(
     session = _prepare_session_dir("search", f"{src}_{query}", out_dir, env)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     raw_path = session / f"{stamp}_{src}_{rosauto.slug(query)}.json"
-    raw_path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(raw_path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
 
     papers = list(data.get("papers") or [])
     lines = [
@@ -190,7 +191,7 @@ def quick_search(
         doi = str(p.get("doi") or "").replace("\n", " ")
         lines.append(f"| {i} | {p.get('year', '')} | {p.get('citations', 0)} | `{doi}` | {title} |")
     summary_path = session / "SUMMARY.md"
-    summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(summary_path, "\n".join(lines) + "\n")
 
     manifest = _write_manifest(
         session,
@@ -257,7 +258,7 @@ def quick_snowball(
         key=lambda kv: (-len(seed_hits[kv[0]]), -int(kv[1].get("citations") or 0), str(kv[1].get("title") or "")),
     )
     papers_payload = [{**rec, "seed_hits": len(seed_hits[ck])} for ck, rec in ranked]
-    raw_path.write_text(
+    rosio.atomic_write_text(raw_path,
         json.dumps({
             "exploratory_status": EXPLORATORY_MARKER,
             "source": actual_source,
@@ -265,9 +266,7 @@ def quick_snowball(
             "direction": direction,
             "total": len(papers_payload),
             "papers": papers_payload,
-        }, indent=1, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+        }, indent=1, ensure_ascii=False) + "\n")
     csv_path = session / "CANDIDATES.csv"
     cols = ["exploratory_status", "seed_hits", "direction", "doi", "year", "citations", "venue", "title"]
     with rosbase.atomic_open(csv_path) as fh:
@@ -279,15 +278,13 @@ def quick_snowball(
             w.writerow(row)
 
     summary_path = session / "SUMMARY.md"
-    summary_path.write_text(
+    rosio.atomic_write_text(summary_path,
         f"<!-- {EXPLORATORY_MARKER} -->\n# Quick Snowball Summary\n\n"
         f"> **{EXPLORATORY_MARKER}** — Promote into a Q1 project before citing.\n\n"
         f"- **Source:** `{actual_source}`\n"
         f"- **Seeds:** {', '.join(clean_seeds)}\n"
         f"- **Direction:** `{direction}`\n"
-        f"- **Unique candidates:** `{len(papers_payload)}` (from `{len(all_edges)}` edges)\n",
-        encoding="utf-8",
-    )
+        f"- **Unique candidates:** `{len(papers_payload)}` (from `{len(all_edges)}` edges)\n")
     manifest = _write_manifest(
         session,
         "snowball",
@@ -381,7 +378,7 @@ def quick_verify(
             f"| `{r.get('doi', '')}` | {detail} |"
         )
     summary_path = session / "SUMMARY.md"
-    summary_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(summary_path, "\n".join(lines) + "\n")
     manifest = _write_manifest(
         session,
         "verify",
@@ -494,7 +491,7 @@ def promote_quick(quick_dir: Path, project_root: Path) -> Dict[str, object]:
     # Remove exploratory watermark from the verified promoted JSON copy placed in literature/search_raw/
     promoted_payload = {k: v for k, v in raw_payload.items() if k != "exploratory_status"}
     promoted_payload["promoted_from_quick"] = {"session": qdir.name, "source_sha256": raw_sha}
-    dest_raw.write_text(json.dumps(promoted_payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(dest_raw, json.dumps(promoted_payload, indent=1, ensure_ascii=False) + "\n")
 
     if kind == "search":
         query_val = _csv_safe(meta.get("query") or "")

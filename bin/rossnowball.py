@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosio
 import rosbase
 import rosauto
 import rosconfig
@@ -59,7 +60,7 @@ def _screening_map(root: Path) -> Dict[str, str]:
     if not path.is_file():
         return {}
     out: Dict[str, str] = {}
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         for row in csv.DictReader(fh):
             doi = rosrefs.norm_doi(row.get("doi") or "")
             if doi:
@@ -214,7 +215,7 @@ def _load_existing(root: Path) -> Dict[str, Dict[str, object]]:
     if not path.is_file():
         return {}
     out: Dict[str, Dict[str, object]] = {}
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         for row in csv.DictReader(fh):
             rec: Dict[str, object] = {
                 "candidate_id": row.get("candidate_id") or "",
@@ -316,7 +317,7 @@ def snowball_seeds(
          "citations": r["citations"], "url": r["url"], "source": f"snowball:{r['source_api']}"}
         for r in ranked
     ]
-    raw_path.write_text(json.dumps(all_raw, indent=1), encoding="utf-8")
+    rosio.atomic_write_text(raw_path, json.dumps(all_raw, indent=1))
 
     ledger_path = root / SNOWBALL_LEDGER
     ledger_path.parent.mkdir(parents=True, exist_ok=True)

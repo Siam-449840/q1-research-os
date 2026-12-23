@@ -12,6 +12,17 @@ jobs:
       - name: App changes ship under a new VERSION (main auto-releases the desktop app)
         if: github.event_name == 'pull_request'
         run: python3 packaging/release_guard.py --since "${{ github.event.pull_request.base.sha }}"
+      - name: No commit or pull request text credits an AI model or tool (history before the rule is only listed)
+        env:
+          BODY: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          RULE: 7d7e106
+        run: |
+          printf '%s' "$BODY" | python3 bin/rosattrib.py message -
+          git cat-file -e "$BASE^{commit}" 2>/dev/null && FROM="^$BASE" || FROM="--max-count=1"
+          git cat-file -e "$RULE^{commit}" 2>/dev/null && OLD="^$RULE" || OLD=""
+          python3 bin/rosattrib.py commits HEAD $FROM $OLD
+          python3 bin/rosattrib.py history
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

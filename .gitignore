@@ -10,3 +10,6 @@ vendor/
 # Internal design notes and pilot-derived material stay local (unpublished research): only the public Studio guide is tracked
 docs/app_blueprint/*
 !docs/app_blueprint/03_STUDIO_GUIDE.md
+
+# Internal audit notes and evidence stay local; never in a release or a submission package
+/audit/

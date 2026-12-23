@@ -16,6 +16,13 @@
    `rosctl context {{stage}} --save-from <summary_file.md>`
 4. Run `rosctl context {{stage}} --check` and confirm it exits `0` BEFORE editing any project file.
 
+## How to Work (one small step at a time)
+1. Run `rosctl next`. It lists what is still open and the exact command or edit for each item.
+2. Do ONLY the first item. Then run `rosctl next` again. Never fix several blockers in one edit.
+3. The same blocker is still there after two different attempts: STOP and report it (see "Final Report"). Never work around it.
+4. Forgot what a file says, or the chat became long: read the file again. The project files are the memory, not the chat.
+5. When `rosctl next` lists nothing, run `rosctl gate {{stage}}`.
+
 ## Allowed Actions
 {{allowed_actions}}
 - Run analysis, cleaning, figure, recompute, and test commands ONLY via `rosctl run -- <command>`.
@@ -44,6 +51,13 @@
 - Verify completion by running: `rosctl gate {{stage}}`
 - If the stage requires human approval, run `rosctl packet {{stage}}`, STOP, and ask the researcher to review `review/PACKET_{{stage}}.md` and approve on the Studio Approvals page (or in their own terminal).
 {{extra_section}}
+## Final Report (for the researcher, in the language they write to you, in simple words)
+End every session with these four parts, also when you had to stop:
+1. **Done:** the files you made or changed, one line each.
+2. **Not done or failed:** the exact blocker line, and in one simple sentence what it means.
+3. **I need from you:** only what the researcher must do or decide (nothing: write "nothing").
+4. **Paste this to continue:** one ready instruction for the next chat, for example `Continue stage {{stage}}: run rosctl next and fix the first item`.
+
 ## Mandatory Self-Check List (Run Before Reporting)
 - [ ] `rosctl context {{stage}} --check` passed (`0 blockers`).
 - [ ] Every claim/number cites exact `file:line`, `[@citekey]`, or `[Source: ...]`; missing inputs marked `UNKNOWN — needs researcher`.

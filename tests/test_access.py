@@ -259,7 +259,7 @@ class TestConfig(ProjectCase):
 
     def test_bad_values_are_refused(self):
         for key, value in (("unpaywall_email", "not-an-email"), ("zotero_data_dir", self.tmp.name), ("nope", "x"),
-                           ("core_api_key", "  ")):
+                           ("core_api_key", "  "), ("auto_update", "no")):
             with self.assertRaises(ValueError, msg=key):
                 rosconfig.validate(key, value)
 
