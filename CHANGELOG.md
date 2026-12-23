@@ -55,7 +55,7 @@ button was pressed. What broke was fixed at its cause.
 - `rosctl bridge export|import|verify|list` (Studio: *Analysis*, `C143`): a task and its public files go out as one zip, you
   run it in a Claude chat, the answer comes back with its model, date, environment and hash, and its code runs again on this
   computer. Its numbers count only when every table value came out the same. A file from a dataset that is not public stays here.
-  The code must be the code that came, may not read the answer, and small values are compared as strictly as large ones.
+  The answer's file names are checked as the zip holds them, the same on Windows. The code must be the code that came, may not read the answer, and small values are compared as strictly as large ones.
 - `rosctl search-data --source omicsdi` finds gene, protein and microbe data for crop and soil studies.
 
 **Proven by breaking it on purpose**

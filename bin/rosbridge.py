@@ -10,7 +10,6 @@ import json
 import math
 import os
 import re
-import shutil
 import stat
 import sys
 import zipfile
@@ -19,6 +18,7 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional, Tuple
 
 import rosio
+import rossetup
 from rosstages import *  # noqa: F401,F403  (layered: ... <- stages <- bridge <- rosctl)
 from rosapps import residual_risks
 from rosqa import scan_injection
@@ -146,7 +146,8 @@ def _members(src: Path) -> Dict[str, bytes]:
             zf = zipfile.ZipFile(src)
         except (OSError, zipfile.BadZipFile):
             raise ValueError(f"{src.name} is not a complete zip file: download it again") from None
-        found = [(i.filename, i.file_size, stat.S_ISLNK(i.external_attr >> 16), lambda i=i: zf.read(i)) for i in zf.infolist() if not i.is_dir()]
+        # the name as the zip holds it: Python for Windows turns every backslash in `filename` into a slash
+        found = [(i.orig_filename, i.file_size, stat.S_ISLNK(i.external_attr >> 16), lambda i=i: zf.read(i)) for i in zf.infolist() if not i.is_dir()]
     found = [f for f in found if not re.search(r"(^|/)(__MACOSX|__pycache__)/|(^|/)(\.DS_Store|Thumbs\.db|\._[^/]*)$", f[0])]
     if len(found) > MAX_FILES or sum(f[1] for f in found) > MAX_BYTES:
         raise ValueError(f"the answer has more than {MAX_FILES} files or {MAX_BYTES >> 20} MB")
@@ -155,7 +156,7 @@ def _members(src: Path) -> Dict[str, bytes]:
     for name, _, link, read in found:
         name = name[len(strip):]
         # hidden files and agent rule files would steer the tools that work in this project
-        if (link or "\\" in name or ":" in name or name.startswith("/")
+        if (link or "\0" in name or "\\" in name or ":" in name or name.startswith("/")
                 or any(STEERS.match(part) for part in PurePosixPath(name).parts)):
             raise ValueError(f"unsafe file name in the answer: {name!r}")
         try:
@@ -303,7 +304,7 @@ def run_command(root: Path, bid: str) -> List[str]:
                          f"import that, or keep your own version in another folder of analysis/ as your own code")
     main = _entry(code, bid)
     own = next((str(p) for p in (root / ".venv/bin/python", root / ".venv/Scripts/python.exe") if p.is_file()), "")
-    python = own or shutil.which("python3") or shutil.which("python") or sys.executable
+    python = own or rossetup.find_tool("python3") or sys.executable  # on Windows `python3` is often only a Store stub
     return [python if main == "main.py" else RUNNERS[main], f"analysis/{bid}/{main}"]
 
 

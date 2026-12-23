@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import csv
+import hashlib
 import io
 import json
 import os
@@ -49,7 +50,7 @@ COMMANDS = {
     "bridge import": (None, "", "", ["bridge", "import", "B01", "none.zip"], "no task 'B01'"),
     "bridge verify": (None, "", "", ["bridge", "verify", "B01"], "no answer for B01 yet"),
     "bridge list": (["bridge", "list"], "No tasks for Claude Science yet", "", None, ""),
-    "hash": (["hash", RAW], RAW + ",a3138f6f", "", ["hash", "none.csv"], "does not exist"),
+    "hash": (["hash", RAW], RAW + ",<its SHA-256>", "", ["hash", "none.csv"], "does not exist"),
     "check": (["check", "numbers"], "PASS", "", ["check", "nothing"], "invalid choice"),
     "next": (["next"], "All stages passed", "", None, ""),
     "screen init": (["screen", "init"], "ready", "ledgers/SCREENING_LOG.csv", None, ""),
@@ -158,6 +159,7 @@ SERVERS = {"studio": "test_studio", "maintainer": "test_v4_apps_http", "hermes u
 
 OUTSIDE = {"selftest", "domain", "doctor", "hermes", "eval", "config", "owner-key", "template", "knowledge"}  # about this computer, not one project
 WHICH = shutil.which
+TOOLS = {"git", "uv", "pandoc", "pdftoppm", "pdfinfo", "pdftotext"}
 
 
 def every_command():
@@ -281,6 +283,13 @@ class TestAKeyIsTypedHidden(unittest.TestCase):
 
 
 class TestDoctorNamesAFolderTheAgentCannotRead(unittest.TestCase):
+    def test_a_missing_required_tool_is_an_error_and_an_optional_one_is_not(self):
+        for gone, code in (("pandoc", 1), ("soffice", 0)):
+            with mock.patch.object(rosctl.shutil, "which", lambda n, *a, **k: None if n == gone else sys.executable):
+                got, out = said(["doctor"])
+            self.assertEqual(got, code, out)
+            self.assertRegex(out, rf"{gone} +" + ("MISSING .required" if code else "missing .optional"))
+
     def test_a_copy_inside_the_gemini_folder_is_named(self):
         for place, named in ((Path.home() / ".gemini/x/q1-research-os", True), (Path.home() / "q1-research-os", False)):
             with mock.patch.object(rosctl, "FRAMEWORK_ROOT", place), mock.patch.object(rosctl.rossetup, "load_tools", lambda root: []):
@@ -309,21 +318,25 @@ class TestEveryCommand(Finished):
         (small / "tests").mkdir(parents=True)
         (small / "tests/test_tiny.py").write_text(TINY, encoding="utf-8")
         no_brain = mock.patch.object(rosctl.shutil, "which", lambda n, *a, **k: None if n == "codex" else WHICH(n, *a, **k))
+        # these three only look whether the tools are there; the answer must not depend on the computer the test runs on
+        all_tools = mock.patch.object(rosctl.shutil, "which", lambda n, *a, **k: WHICH(n, *a, **k) or (sys.executable if n in TOOLS else None))
+        raw_sha = hashlib.sha256((self.proj / RAW).read_bytes()).hexdigest()
         for name, (right, words, writes, wrong, refusal, *logs) in COMMANDS.items():
             with self.on_a_copy(base, name):
                 if wrong:  # first: it must leave the project as it was
                     before = self.files()
-                    with no_brain:
+                    with all_tools if name == "render" else no_brain:
                         code, out = said(wrong)
                     self.assertNotEqual(code, 0, out)
                     self.assertIn(refusal, out)
                     self.assertLessEqual(self.changed(before), set(" ".join(logs).split()))
                 if right:
                     before = self.files()
-                    with mock.patch.object(rosctl, "FRAMEWORK_ROOT", small if name == "selftest" else rosctl.FRAMEWORK_ROOT):
+                    with mock.patch.object(rosctl, "FRAMEWORK_ROOT", small if name == "selftest" else rosctl.FRAMEWORK_ROOT), \
+                            all_tools if name in {"doctor", "setup"} else contextlib.nullcontext():
                         code, out = said(right)
                     self.assertEqual(code, 0, out)
-                    self.assertIn(words, out)
+                    self.assertIn(words.replace("<its SHA-256>", raw_sha), out)
                     if writes:
                         self.assertIn(writes, self.changed(before))
         nowhere = base.with_name("empty")

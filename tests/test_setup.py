@@ -56,9 +56,10 @@ class FakeMachine:
             return 0, str(16 * 1024 ** 3)
         if argv[:3] == ["uv", "tool", "dir"] or argv[:2] in (["brew", "--cellar"], ["brew", "--caskroom"]):
             return 0, str(self.tmp / "store")
-        if argv[0] in self.broken:
-            return 1, f"{argv[0]}: library not loaded"
-        return 0, f"{argv[0]} {self.versions.get(argv[0], '1.0')}"
+        name = Path(argv[0]).name  # on Windows a tool is started by its full path
+        if name in self.broken:
+            return 1, f"{name}: library not loaded"
+        return 0, f"{name} {self.versions.get(name, '1.0')}"
 
     def installs(self):
         return [c for c in self.calls if tuple(c) in INSTALLS]

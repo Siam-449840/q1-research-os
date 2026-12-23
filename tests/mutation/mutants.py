@@ -1658,6 +1658,8 @@ PHASES.update({
                   ('bin/rosproposal.py', '(?:[Hh]ypothesis\\s*\\d*\\s*)?', ''),
                   ('bin/roschecks.py', '|(?<=\\][.;])\\s+")', '")'),
                   ('bin/roschecks.py', '("Dr", "Mr", "Ms", "Prof", "vs", "al", "Fig", "Eq", "No", "cf", "[A-Z]")', '()'),
+                  ('bin/rosbridge.py', 'found = [(i.orig_filename, i.file_size,', 'found = [(i.filename, i.file_size,'),
+                  ('bin/rosbridge.py', '"\\0" in name or ', ''),
                  ]},
  'keys_and_windows': {'tests': ['tests.test_every_command', 'tests.test_studio', 'tests.test_disciplines'],
              'mutants': [

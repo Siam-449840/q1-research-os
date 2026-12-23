@@ -104,10 +104,10 @@ class TestContextSummary(ProjectCase):
             self.write(name, "new work\n")
         self.assertEqual(check(), [])
         summary = next(p for p in (self.proj / ".ros/context").glob("literature_2*.md"))
-        kept = summary.read_text(encoding="utf-8")
-        summary.write_text(kept + "\n", encoding="utf-8")  # another summary was never checked against the old files
+        kept = summary.read_bytes()
+        summary.write_bytes(kept + b"\n")  # another summary was never checked against the old files
         self.assertTrue(check())
-        summary.write_text(kept, encoding="utf-8")
+        summary.write_bytes(kept)
         self.assertEqual(check(), [])
         rules = self.proj / "AGENTS.md"
         rules.write_text("# other rules\n" * 400, encoding="utf-8")  # the rules must have been read as they are now
