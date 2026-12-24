@@ -17,12 +17,14 @@ Stdlib only. `ros` is the rosctl module, passed in at runtime to avoid an import
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -682,6 +684,22 @@ def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]
     return clean
 
 
+OWNER_WORK = re.compile(r"\b(the|by the) (owner|researcher) (explains|reads|reviews|writes|adds|\('A:'\))|only the (author|researcher)|"
+                        r"needs the owner's own decision")
+
+
+def owner_step(blocker: str) -> Optional[dict]:
+    """What only the researcher can do about a blocker: the owner-only action it names first ({'id': ''} when it is work
+    in a file, such as an explanation in the researcher's own words). None: the AI may work on it."""
+    first = re.search(r"rosctl ([a-z-]+)(?: ([a-z_-]+))?", blocker)
+    if first:
+        ids = {a["id"] for a in HUMAN_ACTIONS}
+        for aid in (f"{first[1]}-{first[2]}", first[1]):
+            if aid in ids:
+                return {"id": aid, "values": {"stage": first[2]} if aid == "approve" else {}}
+    return {"id": "", "values": {}} if OWNER_WORK.search(blocker) else None
+
+
 def find_action(action_id: str, human: bool = False) -> dict:
     for a in (HUMAN_ACTIONS if human else ACTIONS):
         if a["id"] == action_id:
@@ -712,6 +730,18 @@ def display_command(argv: List[str]) -> str:
     return " ".join(shlex.quote(a) for a in argv)[:400]
 
 
+def end_tree(proc: subprocess.Popen) -> None:
+    """End a job and everything it started: a script's own child would go on, and hold the job open."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20)
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)  # start_new_session made the job the leader of its own group
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 class JobManager:
     """Background processes with captured output. One OS job at a time (they write the same ledgers)."""
 
@@ -720,6 +750,7 @@ class JobManager:
         self.order: List[str] = []
         self.lock = threading.Lock()
         self.popen = popen
+        atexit.register(self.stop_all)  # a job has its own process group: closing the app must still end it
 
     def _busy_unlocked(self, kind: str) -> Optional[Job]:
         return next((j for j in self.jobs.values() if j.ended is None and j.kind == kind), None)
@@ -739,7 +770,7 @@ class JobManager:
             run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "ROS_FROM_STUDIO": "1", **(env or {})}
             job.proc = self.popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=run_env, text=True,
-                                  encoding="utf-8", errors="replace", bufsize=1)
+                                  encoding="utf-8", errors="replace", bufsize=1, start_new_session=os.name != "nt")
             self.jobs[job.id] = job
             self.order.append(job.id)
             self.order[:] = self.order[-40:]
@@ -775,11 +806,13 @@ class JobManager:
             job = self.jobs.get(jid)
             if not job or job.ended is not None or job.proc is None:
                 raise ValueError("no running job with that id")
-            try:
-                job.proc.terminate()
-            except OSError:
-                pass
+            end_tree(job.proc)
             job.lines.append("[stopped by you in the Studio]")
+
+    def stop_all(self) -> None:
+        for job in list(self.jobs.values()):
+            if job.ended is None and job.proc is not None:
+                end_tree(job.proc)
 
     def listing(self) -> List[dict]:
         with self.lock:
@@ -1070,10 +1103,11 @@ def detect_agents(root: Optional[Path], which: Callable = rossetup.find_tool) ->
     for a in AGENTS:
         cli = next((c for c in a["cli"] if which(c)), "")
         app = _mac_app(a["mac_apps"]) if platform_name() == "mac" else ""
+        kind = "ide" if app and not cli else a["kind"]  # the app alone can not be started with a task: it is pasted
         files = {f: bool(root and (root / f).is_file()) for f in a["reads"]}
         skills = any(root and (root / s).is_dir() for s in a["skills"])
         public = {k: v for k, v in a.items() if k not in {"cli", "mac_apps"}}
-        out.append({**public, "installed": bool(cli or app), "cli_found": cli, "app_found": app,
+        out.append({**public, "kind": kind, "installed": bool(cli or app), "cli_found": cli, "app_found": app,
                     "rule_files": files, "skills_installed": bool(skills), "auth": auth_state(a["id"]),
                     "can_open": bool(cli or app), "can_background": bool(cli and a.get("headless"))})
     return out
@@ -1250,19 +1284,28 @@ class Studio:
         self._stale = (time.time(), key, value)
         return value
 
+    def _state_version(self, root: Path) -> Tuple[int, str]:
+        """(schema version, '') or (0, what is wrong and the way back) when the project's record can not be read."""
+        path = root / self.ros.STATE_FILE
+        try:
+            return int(json.loads(path.read_text(encoding="utf-8")).get("version", 1)), ""
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0, str(rosio.Unreadable(path, "it is damaged"))
+
     # ---- views
     def overview(self, q, b):
         ros, root = self.ros, self.root
         if not root:
-            return 200, {"project": None, "platform": platform_name()}
-        try:
+            return 200, {"project": None, "platform": platform_name(), "version": ros.VERSION}
+        version, damaged = self._state_version(root)
+        if damaged:
+            return 200, {"project": str(root), "name": root.name, "damaged": damaged, "platform": platform_name(),
+                         "version": ros.VERSION, "current": "", "stages": [], "items": []}
+        if version < ros.STATE_VERSION:
             raw_st = json.loads((root / ros.STATE_FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw_st = {}
-        if int(raw_st.get("version", 1)) < ros.STATE_VERSION:
             return 200, {
                 "project": str(root), "name": root.name, "domain": raw_st.get("domain"),
-                "current": "intake", "needs_migration": True, "state_version": raw_st.get("version", 1),
+                "current": "intake", "needs_migration": True, "state_version": version, "version": ros.VERSION,
                 "platform": platform_name(), "stages": [
                     {"id": st, "position": pos, "name": ros.STAGE_NAMES[st], "passed": False,
                      "stale": False, "needs_approval": st in ros.APPROVAL_STAGES, "approved": False}
@@ -1282,7 +1325,8 @@ class Studio:
                             "approved": st in state.get("approvals", {})} for pos, st in enumerate(ros.STAGES)]}
         cur = data["current"]
         blocked = state.get("blocked") or {}
-        items = [ros.plain_item(x) for x in self.saved_blockers(state, cur)]
+        items = [{**ros.plain_item(x), "you": owner_step(x)} for x in self.saved_blockers(state, cur)]
+        rounds = ros.read_csv(root / ros.roshuman.ROUNDS_REL)
         needs = cur in ros.APPROVAL_STAGES and cur not in state.get("approvals", {})
         if cur == "DONE":
             who, step = "you", "submit"
@@ -1299,7 +1343,10 @@ class Studio:
                      "blocked_at": blocked.get("at", "") if blocked.get("stage") == cur else "",
                      "blocked_count": blocked.get("count", len(items)) if blocked.get("stage") == cur else 0,
                      "items": items, "next_who": who, "next_step": step, "needs_approval": needs,
-                     "proposal_approved": prop_ok,
+                     "proposal_approved": prop_ok, "version": ros.VERSION, "owner_key": bool(ros.rosowner.public_key()),
+                     "human_round": rounds[-1].get("status", "") if rounds else "",
+                     "proposal_blank": ros.read_text(root / "PROPOSAL.md") == ros.read_text(
+                         ros.FRAMEWORK_ROOT / "templates/project/PROPOSAL.md"),
                      "passed_at": {k: v.get("at", "") for k, v in state.get("passed", {}).items()},
                      "approved_at": {k: v.get("at", "") for k, v in state.get("approvals", {}).items()}})
         return 200, data
@@ -1453,8 +1500,15 @@ class Studio:
             if stage != "DONE":
                 prompt = self._prompt(stage, state, "")
         return 200, {"agents": detect_agents(root, self.which), "prompt": prompt, "lang": lang,
-                     "checkpoint": load_checkpoint(root),
+                     "checkpoint": self._checkpoint(root),
                      "project": str(root) if root else None}
+
+    def _checkpoint(self, root: Optional[Path]) -> Optional[dict]:
+        cp = load_checkpoint(root)
+        if root and cp and cp.get("status") == "running" and not self.jobs.busy("agent"):
+            cp = save_checkpoint(root, {**cp, "status": "stopped_error",
+                                        "reason": "the Studio was closed while the AI was working"})
+        return cp
 
     def _prompt(self, stage: str, state: dict, extra: str) -> str:
         ros = self.ros
@@ -1478,7 +1532,7 @@ class Studio:
         # the task is really handed to an AI (Open / Run in background).
         rc = self.ros.roscontext
         manifest = rc.build_reading_manifest(root, stage, state)
-        extra = str(b.get("extra", ""))[:MAX_FIELD]
+        extra = str(b.get("extra", ""))
         prompt = self._prompt(stage, state, extra)
         if b.get("handed_over"):  # the researcher copies the task into another AI's chat
             self._dispatch_context(root, stage, prompt)
@@ -1505,21 +1559,21 @@ class Studio:
     def agent_open(self, q, b):
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
-        prompt = str(b.get("prompt", ""))[:20000]
+        prompt = str(b.get("prompt", ""))
         self._dispatch_context(root, str(b.get("stage", "")), prompt)
         try:
             cmd = agent_window(agent, root, prompt)
         except ValueError as exc:
             raise ValueError(f"{exc}. Or start {agent['name']} yourself in {root} and paste the task (Copy button)") from exc
-        if agent["kind"] == "ide" and prompt:
-            copy_text(prompt)
+        paste = agent["kind"] == "ide" and bool(prompt)
+        copied = paste and copy_text(prompt)
         self.launcher(cmd)
-        return 200, {"opened": True, "copied": agent["kind"] == "ide" and bool(prompt)}
+        return 200, {"opened": True, "paste": paste, "copied": copied}
 
     def agent_background(self, q, b):
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
-        prompt = str(b.get("prompt", ""))[:20000]
+        prompt = str(b.get("prompt", ""))
         if not prompt.strip():
             raise ValueError("the task is empty")
         self._dispatch_context(root, str(b.get("stage", "")), prompt)
@@ -1549,10 +1603,10 @@ class Studio:
         if b.get("mode") == "open" or not agent.get("can_background"):
             save_checkpoint(root, {**cp, "agent": agent["id"], "agent_name": agent["name"], "status": "open_in_window",
                                    "history": (cp.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
-            if agent["kind"] == "ide":
-                copy_text(prompt)
+            paste = agent["kind"] == "ide"
+            copied = paste and copy_text(prompt)
             self.launcher(agent_window(agent, root, prompt))
-            return 200, {"opened": True, "agent": agent["name"]}
+            return 200, {"opened": True, "agent": agent["name"], "paste": paste, "copied": copied, "prompt": prompt}
         return 200, {"job": self._run_brain(root, agent, prompt, cp.get("task", ""), cp.get("stage", "")),
                      "agent": agent["name"]}
 
@@ -1569,8 +1623,11 @@ class Studio:
             row = {"path": p, "name": path.name, "exists": is_project(path), "current": str(self.root) == p}
             if row["exists"]:
                 try:
-                    raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
-                    if int(raw_st.get("version", 1)) < self.ros.STATE_VERSION:
+                    version, damaged = self._state_version(path)
+                    if damaged:
+                        row["damaged"] = True
+                    elif version < self.ros.STATE_VERSION:
+                        raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
                         row.update({"stage": "needs_migration", "passed": len(raw_st.get("passed", {})),
                                     "needs_migration": True})
                     else:
@@ -1603,12 +1660,15 @@ class Studio:
             raise ValueError("use letters, digits, spaces, dots, dashes or underscores for the project name")
         if track not in {"A", "B"}:
             raise ValueError("choose track A or B")
-        if not parent.is_dir():
-            raise ValueError("the parent folder does not exist")
+        if not parent.is_absolute():
+            raise ValueError("write the full path of the folder, or choose it with Browse")
+        if not parent.parent.is_dir():
+            raise ValueError(f"the folder {parent.parent} does not exist. Choose another folder with Browse")
         valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", domain)) and ".." not in domain
         if not valid_dom or (not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir()
                              and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT)):
             raise ValueError("unknown domain pack")
+        parent.mkdir(exist_ok=True)  # the suggested ~/research is not there on a new computer
         target = parent / name
         if target.exists() and any(target.iterdir()):
             raise ValueError("that folder already exists and is not empty")
@@ -1636,12 +1696,12 @@ class Studio:
     def open_file(self, q, b):
         path = self.inside(str(b.get("rel", "")))
         if not path.exists():
-            raise ValueError("that file does not exist yet")
+            raise ValueError(f"{b.get('rel')} does not exist yet: the AI (or you) makes it in this step")
         open_path(path, bool(b.get("reveal")))
         return 200, {"ok": True}
 
     def clipboard(self, q, b):
-        return 200, {"copied": copy_text(str(b.get("text", ""))[:50000])}
+        return 200, {"copied": copy_text(str(b.get("text", "")))}
 
     def shortcut(self, q, b):
         return 200, {"path": str(make_shortcut())}
@@ -1675,14 +1735,21 @@ class Studio:
         self.ros.rosapps.set_hermes(bool(b.get("on")))
         return 200, {"enabled": self.ros.rosapps.hermes_enabled()}
 
+    def _install_results(self) -> Dict[str, str]:
+        """{tool: result and reason} of the last 'Install what is missing' of this session."""
+        job = next((self.jobs.jobs[j] for j in reversed(self.jobs.order)
+                    if self.jobs.jobs[j].label == find_action("setup-install")["label"]), None)
+        text = "\n".join(job.lines) + "\n" if job else ""
+        return {m[1]: m[2].strip() for m in re.finditer(r"^  install (\S+): (.*?)(?=^\[\d+/|^  verify |^RESULT|\Z)", text, re.M | re.S)}
+
     def tools(self, q, b):
-        rows = []
+        rows, last = [], self._install_results()
         for r in self.ros.rossetup.load_tools(self.ros.FRAMEWORK_ROOT):
             found = bool(r["check"]) and bool(self.which(r["check"]))
             rows.append({"id": r["id"], "group": r["group"], "purpose": r["purpose"], "check": r["check"],
                          "step": self.ros.rossetup.manual_step(r),
                          "auto": self.ros.rossetup.can_install(r, self.ros.FRAMEWORK_ROOT, self.which),
-                         "found": found, "service": not r["check"], "cost": r["cost"], "login": r["login"]})
+                         "last": last.get(r["id"], ""), "found": found, "service": not r["check"], "cost": r["cost"], "login": r["login"]})
         return 200, {"tools": rows}
 
     # ---- Hermes inside the Studio
