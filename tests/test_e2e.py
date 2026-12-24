@@ -354,7 +354,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             ## References
             """)
         self.write("manuscript/manuscript.md", text)
-        self.write(rosctl.ARGUMENT_MAP, ARGUMENT_MAP)
+        self.argument_map()
         self.write("ledgers/PROTOCOL_EXECUTION.csv", "analysis_id,description,status,results_file,locator,notes\n"
                    "A1,leave-site-out OLS RMSE,done,results/metrics.json,$.group_cv_rmse,\n"
                    "A2,random five-fold arm,done,results/metrics.json,$.random_cv_rmse,\n")
@@ -373,6 +373,9 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.write("ledgers/AI_USAGE_LOG.csv", "timestamp_utc,tool,model,model_version,purpose,prompt_ref,output_ref,notes\n"
                    "2026-11-14T00:00:00Z,Claude Code,claude-opus-5-5,2026-11,drafting manuscript,prompts/p1.md,manuscript/manuscript.md,\n")
         return vals
+
+    def argument_map(self):
+        self.write(rosctl.ARGUMENT_MAP, ARGUMENT_MAP)
 
     def s8_review(self):
         for role in rosctl.REVIEW_ROLES:

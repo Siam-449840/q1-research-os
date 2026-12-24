@@ -22,6 +22,7 @@ REVIEW_SECONDS = 1200
 # What a blind reviewer may see: the paper and the yardstick, never the chat, the proposal or other reviews.
 BLIND_FILES = ["manuscript", "refs/refs.bib", ".ros/core/Q1_RUBRIC.md", ".ros/domain/REPORTING.md",
                ".ros/domain/PITFALLS.md", "submission/JOURNAL_PROFILE.md"]
+PLANS = {"argument_map.md"}  # what the author means to say; a blind reviewer reads what the paper says
 FAMILIES = [("claude", r"claude|anthropic|\b(?:opus|sonnet|haiku|fable)\b"), ("openai", r"gpt|codex|openai|\bo[1-9]\b"),
             ("gemini", r"gemini|gemma|google"), ("llama", r"llama|\bmeta\b"), ("mistral", r"mi[sx]tral"),
             ("deepseek", r"deepseek"), ("qwen", r"qwen|alibaba"), ("grok", r"grok|\bxai\b"), ("kimi", r"kimi|moonshot"),
@@ -162,7 +163,7 @@ def run_review(root: Path, role: str, brain: str, model: str, prompt: str, which
         for rel in [] if role == COLD_READER else BLIND_FILES:  # the cold reader's text stands in the prompt
             src, dst = root / rel, Path(tmp) / rel
             if src.is_dir():
-                shutil.copytree(src, dst)
+                shutil.copytree(src, dst, ignore=lambda _, names: [n for n in names if n.lower() in PLANS])
             elif src.is_file():
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)

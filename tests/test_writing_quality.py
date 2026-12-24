@@ -115,6 +115,35 @@ class TestArgumentMap(WritingCase):
         for name in ("ARGUMENT_MAP.md", "COLD_READER_v1.md"):
             self.assertTrue(any(name in b and "internal file" in b for b in found), found)
 
+    def test_a_blind_reviewer_never_sees_the_authors_plan(self):
+        seen = []
+
+        def runner(argv, cwd, **_):
+            seen.extend(p.name for p in Path(cwd).rglob("*"))
+            return subprocess.CompletedProcess([], 1, "", "")
+        with mock.patch.object(rosreview.run_review, "__defaults__", (runner,)):
+            with self.assertRaises(ValueError):
+                rosreview.run_review(self.proj, "editor", "claude", "", "p", lambda _: "/bin/brain")
+        self.assertIn("manuscript.md", seen)
+        self.assertNotIn("ARGUMENT_MAP.md", seen)
+
+    def test_the_built_package_holds_neither_plan_nor_cold_report(self):
+        self.write(rosctl.ARGUMENT_MAP, MAP.replace("not known here", "not known here xplanx"))
+        self.write("review/COLD_READER_v1.md", "Reviewer: x\n\nxcoldx\n")
+        self.write("review/COLD_READER_PACKET.md", "xcoldx\n")
+        self.write("manuscript/manuscript.md", PAPER.replace("![Study flowchart](figures/flow.svg)\n", ""))
+        latex = rosctl.roslatex
+        for fmt in ("latex", "docx"):
+            with mock.patch.object(latex, "detect_submission_format", return_value=(fmt, "")):
+                self.write("submission/out/manuscript.docx", "stand-in")
+                latex.export_latex(self.proj)
+                pack = self.proj / latex.build_submission_pack(self.proj)["pack_dir"]
+            files = [p for p in pack.rglob("*") if p.is_file()]
+            self.assertTrue(files)
+            for p in files + list((self.proj / "submission/out").glob("*.tex")):
+                self.assertNotRegex(p.name.upper(), "ARGUMENT_MAP|COLD_READER")
+                self.assertNotRegex(p.read_text(encoding="utf-8", errors="replace"), "xplanx|xcoldx")
+
     def test_a_project_without_a_map_is_told_the_one_command(self):
         (self.proj / rosctl.ARGUMENT_MAP).unlink()
         self.blocks(rosctl.check_argument_map, "run `rosctl argument-map`")
@@ -213,6 +242,28 @@ class TestAbstract(WritingCase):
         self.assertTrue(self.paper("fell by 12.4%", "fell by 55.5%").blockers)
         self.write("manuscript/tables/t1.csv", "a,b\nx,55.5%\n")
         self.assertEqual(rosctl.check_abstract(self.proj).blockers, [])
+
+    def test_the_same_number_written_another_way_is_not_blocked(self):
+        for abstract, results in (
+                ("12.4%", "12.37%"), ("12%", "12.4%"), ("1,234 kg", "1234 kg"), ("1234 kg", "1 234 kg"), ("1 234 kg", "1,234 kg"),
+                ("12 percent", "12%"), ("12.4%", "12.4 per cent"), ("45%", "0.45"), ("0.45", "45.3%"), ("45 percent", "0.45"),
+                ("12.1–15.3%", "12.1% to 15.3%"), ("12.1 to 15.3", "12.1-15.3"), ("seen in 1987 and 2021", "x"),
+                ("1.2 (95% CI 1.1 to 1.3)", "1.2, 1.1 to 1.3"), ("1.2 (90 % bootstrap confidence interval 1.1–1.3)", "1.2 [1.1, 1.3]"),
+                ("−0.52", "-0.52"), ("a drop of 0.52", "−0.52"), ("3.4 × 10^-5", "3.4e-5"), ("3.4×10⁻⁵", "0.000034"),
+                ("p < 0.001", "p = 0.0004"), ("p = 0.630", "p = 0.63"), ("1.2 million ha", "1,234,567 ha"), ("15 thousand", "15,000"),
+                ("12.4%", "![Loss was 12.4%.](figures/a.png)"), ("12.4%", "**Figure 1.** Loss was 12.4%.")):
+            text = PAPER.replace("Yield fell by 12.4% (95% CI 9.1 to 15.7) per degree in 640 plots.", f"It was {abstract}.")
+            self.write("manuscript/manuscript.md", text.replace("Yield changed by -12.4% per degree (95% CI -15.7 to -9.1).", results))
+            self.assertEqual(rosctl.check_abstract(self.proj).blockers, [], (abstract, results))
+        self.assertIn("a year, or a result?", " ".join(self.paper("in 640 plots", "since 1850").warnings))
+
+    def test_a_different_number_is_still_blocked(self):
+        for abstract, results in (("21.4%", "12.4%"), ("0.98", "0.89"), ("45%", "4.5"), ("0.45", "4.5%"), ("1.2 million", "120,000"),
+                                  ("a loss of 95% here", "12.4%"), ("1 234 kg", "1,243 kg"), ("n = 1850", "n = 1805"),
+                                  ("3.4e-5", "3.4e-4"), ("p < 0.001", "p = 0.04"), ("12.45%", "12.4%")):
+            text = PAPER.replace("Yield fell by 12.4% (95% CI 9.1 to 15.7) per degree in 640 plots.", f"It was {abstract}.")
+            self.write("manuscript/manuscript.md", text.replace("Yield changed by -12.4% per degree (95% CI -15.7 to -9.1).", results))
+            self.assertTrue(rosctl.check_abstract(self.proj).blockers, (abstract, results))
 
     def test_every_results_section_counts(self):
         rep = self.paper("### 3.2 Varieties", "## 4. Results of the second trial\n\nThe loss was 55.5%.\n\n### 4.1 More")

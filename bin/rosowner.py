@@ -120,11 +120,20 @@ def needs_signature(entry: dict, earlier: List[dict]) -> bool:
     return event in SIGNED_EVENTS
 
 
+def trusted_key(entries: List[dict]) -> str:
+    return public_key() or next((e["signer"] for e in reversed(entries) if e.get("sig") and e.get("signer")), "")
+
+
+def signed_by_owner(entry: dict, entries: List[dict]) -> bool:
+    trusted = trusted_key(entries)
+    return bool(entry.get("sig")) and entry.get("signer") == trusted and verify(trusted, entry["hash"], entry["sig"])
+
+
 def unsigned_decisions(entries: List[dict]) -> Tuple[List[dict], str]:
     """(human decisions without a valid signature, the key they were checked against). On the owner's computer that is
     the owner's key; elsewhere (a reviewer, CI) it is the key named in the last signed entry."""
-    trusted = public_key() or next((e["signer"] for e in reversed(entries) if e.get("sig") and e.get("signer")), "")
-    signed = [e for e in entries if e.get("sig") and e.get("signer") == trusted and verify(trusted, e["hash"], e["sig"])]
+    trusted = trusted_key(entries)
+    signed = [e for e in entries if signed_by_owner(e, entries)]
     good = {e["hash"] for e in signed}
     for e in signed:
         if e.get("event") == ADOPT:

@@ -52,8 +52,9 @@ button was pressed. What broke was fixed at its cause.
 - Proposal: an empty rival, prediction or decision rule blocks even when the word stands elsewhere; the equipment is named;
   the novelty verdict cites only verified works and real contrary evidence. A proposal or verdict the owner approved
   before this is shown the finding, not reopened.
-- **Projects past the manuscript stage** need the two new files: `rosctl argument-map`, then `rosctl cold-reader`. After a
-  signed human review the new files make the signature stale, so the owner signs once more.
+- **A manuscript or review stage that passed before this** is shown these findings as advice and stays open, once the owner
+  has signed after it (an approval from review on, or `rosctl owner-key adopt`). Every other project meets the rules in full.
+- A blind reviewer started by `rosctl review-run` does not get the argument map.
 
 **Fairer rules**
 - A cited sentence ends at its citation, whatever follows ("mRNA rose"), and not at "Dr." or an initial. Rows whose claim is in

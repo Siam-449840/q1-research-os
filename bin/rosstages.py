@@ -562,6 +562,30 @@ RESULTS_HEAD = r"\bresults?\b|\bfindings\b"
 METHODS_HEAD = r"\bmethod|\bmaterials?\b|\bdata\b|\bdesign\b|\bexperiment|\bset-?up\b"
 
 
+CONFIDENCE_LEVEL = re.compile(r"\b(?:50|68|80|89|9\d(?:\.\d+)?)\s?%\s*-?(?=(?:bootstrap(?:ped)?|simultaneous|Bayesian|posterior|robust|"
+                              r"percentile|profile|two-sided|one-sided)?\s*(?:CI|CrI|HDI|(?:confidence|credible|prediction|"
+                              r"uncertainty)\s+(?:intervals?|limits?|levels?|bounds?|regions?))s?\b)", re.I)
+SPACED_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?![\d])")
+SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+
+def result_numbers(text: str, spaced: bool = False) -> List[str]:
+    """Numbers as a reader compares them: 'fell by 12 percent' and '-12%' are one result, '95% CI' names an interval."""
+    text = CONFIDENCE_LEVEL.sub("", re.sub(r"(?<=\d)\s*per\s?cent\b", "%", text))
+    if spaced:
+        text = SPACED_THOUSANDS.sub(lambda m: re.sub(r"\s", "", m.group(0)), text)
+    return [re.sub(r"[-−](?=[\d.])", "", tok, count=1) for _, tok in manuscript_numbers(text)]
+
+
+def says_number(tok: str, among: List[str], context: str = "") -> bool:
+    """`tok` is one of these numbers, correctly rounded; a share may stand as 0.45 or 45%, a size as '1.2 million'."""
+    scale = re.search(rf"(?<![\d.]){re.escape(tok)}\s+({'|'.join(SCALES)})\b", context, re.I)
+    if scale:
+        among = among + [repr(x / SCALES[scale.group(1).lower()]) for x in map(to_float, among) if x is not None]
+    among = among + [repr(x / 100) for x in (to_float(t) for t in among if t.endswith("%")) if x is not None]
+    return any(number_matches(tok, t) or value_matches_cell(tok, t) for t in among)
+
+
 def check_abstract(root: Path) -> Report:
     """The abstract reports no number that Results does not have. A number only in Methods is a size or a setting; one only
     in the background or discussion is shown to the researcher. [C145]"""
@@ -578,19 +602,20 @@ def check_abstract(root: Path) -> Report:
     tabled = "\n".join(read_text(p) for p in sorted(tables.glob("*"))
                        if p.suffix.lower() in {".md", ".csv", ".tsv"}) if tables.is_dir() else ""
 
-    def numbers_of(text: str) -> List[str]:  # 'fell by 12%' and '-12%' are one result
-        return [re.sub(r"[-−](?=[\d.])", "", tok, count=1) for _, tok in manuscript_numbers(text)]
+    def numbers_of(text: str) -> List[str]:  # '1 234' may be one number or two
+        return result_numbers(text) + result_numbers(text, spaced=True)
 
     def under(pattern: str) -> List[str]:
         return numbers_of("\n".join(body for _, body in rosmanu.sections_about(rest, pattern)))
     found, sizes, anywhere = under(RESULTS_HEAD) + numbers_of(tabled), under(METHODS_HEAD), numbers_of(rest)
-
-    def has(tok: str, among: List[str]) -> bool:
-        return any(number_matches(tok, t) or value_matches_cell(tok, t) for t in among)
-    for tok in dict.fromkeys(numbers_of(abstract)):
-        if has(tok, found) or has(tok, sizes):
+    joined = SPACED_THOUSANDS.sub(lambda m: whole if says_number(whole := re.sub(r"\s", "", m.group(0)), anywhere) else m.group(0),
+                                  abstract)
+    for tok in dict.fromkeys(result_numbers(joined)):
+        if says_number(tok, found + sizes, joined):
             continue
-        if has(tok, anywhere):
+        if re.fullmatch(r"1[5-9]\d\d", tok) and not re.search(rf"\bn\s*=\s*{tok}\b", joined, re.I):
+            rep.warn(f"{rel}: the abstract gives {tok}, which stands nowhere else in the paper: a year, or a result? [C145]")
+        elif says_number(tok, anywhere, joined):
             rep.warn(f"{rel}: the abstract gives {tok}, which stands in the text but not in Results or Methods: is it a finding "
                      f"of this study? [C145]")
         else:
@@ -651,9 +676,8 @@ def check_cold_reader(root: Path) -> Report:
         elif rosmanu.NOT_STATED in answer:
             also = " ".join(answer.split(rosmanu.NOT_STATED, 1)[1].lstrip(": ").split())[:160]
             rep.warn(f"{rel}: under '{question}' the reader also misses: {also} [C146]")
-    shown = [tok for _, tok in manuscript_numbers(text)]
-    told = [tok for _, tok in manuscript_numbers(answers.get(4, ""))]
-    strange = [tok for tok in told if not any(number_matches(tok, s) or value_matches_cell(tok, s) for s in shown)]
+    shown, told = result_numbers(text), result_numbers(answers.get(4, ""))
+    strange = [tok for tok in told if not says_number(tok, shown, answers[4])]
     if shown and answers.get(4) and not [tok for tok in told if tok not in strange]:
         rep.block(f"{rel}: the reader names no number of the abstract under 4: the main result is not clear enough [C146]")
     if strange:
@@ -1152,11 +1176,29 @@ def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) ->
         rep.block(f"{rel}: manifest says {declared:g} dpi but the file has {dpi:.0f} [C79]")
 
 
+def newer_rule(root: Path, rep: Report, stage: str, file: str) -> Report:
+    """A stage that passed before this rule existed is shown the finding, not reopened. Every pass and approval lists its
+    input files in the hash chain, and since the rule none is recorded without `file`: an entry of `stage` that lacks it is
+    older. Anybody can append a chained line, so it counts only below a later signature of the owner that vouches for it:
+    `owner-key adopt`, or an approval from review on, which no unfinished paper gets. [C82]"""
+    if rep.ok:
+        return rep
+    entries = read_manifest(root)[0]
+    vouches = [i for i, e in enumerate(entries) if e.get("event") == rosowner.ADOPT or e.get("event") == "approve"
+               and e.get("stage") in STAGES[STAGES.index("review"):]]
+    last = next((i for i in reversed(vouches) if rosowner.signed_by_owner(entries[i], entries)), -1)
+    if any(e.get("event") in {"pass", "approve"} and e.get("stage") == stage and e.get("inputs")
+           and not any(rel.lower().startswith(file.lower()) for rel in e["inputs"]) for e in entries[:last + 1]):
+        rep.warnings = [f"{b} (this stage passed before the rule existed: advice, not a blocker)" for b in rep.blockers] + rep.warnings
+        rep.blockers = []
+    return rep
+
+
 def stage_manuscript(root: Path, state: dict) -> Report:
     rep = check_manuscript_structure(root)
     rep.title = "manuscript"
-    rep.extend(check_argument_map(root))
-    rep.extend(check_abstract(root))
+    rep.extend(newer_rule(root, check_argument_map(root), "manuscript", ARGUMENT_MAP))
+    rep.extend(newer_rule(root, check_abstract(root), "manuscript", ARGUMENT_MAP))
     rep.extend(check_numbers(root))
     rep.extend(check_metric_split(root))
     rep.extend(check_execution(root, state))
@@ -1301,7 +1343,7 @@ def check_metric_split(root: Path) -> Report:
 def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
-    rep.extend(check_cold_reader(root))
+    rep.extend(newer_rule(root, check_cold_reader(root), "review", "review/COLD_READER_v"))
     rep.extend(check_gap_hunt(root, "review"))
     rep.extend(check_eval_integrity(root))
     return rep
