@@ -203,7 +203,7 @@ class TestJournalSuggest(ProjectCase):
         self.assertEqual(rows["abstract"]["quote"], "The abstract must not exceed 250 words.")
         self.assertIn("AI tools", rows["ai-disclosure"]["quote"])
         self.assertEqual((rows["highlights"]["status"], rows["highlights"]["evidence"]),
-                         ("not-applicable", "absent_in_guide_and_exemplars"))
+                         ("", ""))  # a keyword search is no proof that the guide says nothing
         self.assertEqual((rows["abstract"]["status"], rows["abstract"]["checked_by"]), ("", ""))
         self.assertEqual(len(rosctl.check_journal_requirements(self.proj).blockers), len(rows))  # each one must be read
         size = req.stat().st_size

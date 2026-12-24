@@ -16,7 +16,7 @@ Lock the approved proposal (`C101`), ground every journal rule verbatim in the t
 2. Complete the proposal approval loop before freezing the protocol (`C101`, `C102`, `C103`):
    - **Track B (owner's proposal):**
      - If public data is planned, run `rosctl search-data "<query>"` so `ledgers/DATA_SEARCH_LOG.csv` and `data/DATA_CANDIDATES.csv` are populated (`C103`).
-     - Obtain an independent second review writing `proposal/SUGGESTION_REPORT_r1.md` (with sections: already studied, gap check, alternatives, dataset availability, counter-evidence) and `proposal/SUGGESTIONS.csv` (`id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`).
+     - Obtain an independent second review writing `proposal/SUGGESTION_REPORT_r1.md` (with sections: already studied, gap check, alternatives, dataset availability, counter-evidence, and the first 12 characters of the sha256 of the `PROPOSAL.md` it judged) and `proposal/SUGGESTIONS.csv` (`id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`).
      - STOP for the researcher to decide every `BLOCKER`/`MAJOR` row and run `rosctl approve proposal` in their terminal.
    - **Track A (agent-drafted proposal):**
      - Draft `PROPOSAL.md` with `Proposal track: A`, complete `### Writing Profile`, and verbatim quotes for every gap citation; verify `rosctl lint-proposal` and `rosctl writing-profile check`; STOP for the researcher to run `rosctl approve proposal`.

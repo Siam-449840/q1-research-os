@@ -140,6 +140,21 @@ def _bullets(body: str) -> List[str]:
     return [ln for ln in body.splitlines() if re.match(r"^\s*([-*]|\d+[.)]|\|(?![\s:|-]+\|\s*$))", ln)]
 
 
+MIN_REAL_WORDS = 3
+
+
+def copied_from(root: Path, own: str) -> str:
+    """The file that holds at least half of the text's runs of eight words, or ''."""
+    def runs(text: str) -> set:
+        w = re.findall(r"\w+", text.lower())
+        return {tuple(w[i:i + 8]) for i in range(len(w) - 7)}
+    mine = runs(own)
+    for p in [root / "PROPOSAL.md", *sorted((root / "literature/text").glob("*.txt"))] if mine else []:
+        if len(mine & runs(read_text(p))) * 2 >= len(mine):
+            return p.relative_to(root).as_posix()
+    return ""
+
+
 def stage_understanding(root: Path, state: dict) -> Report:
     """The owner must understand the field before the study is designed: cited core concepts, an explanation in
     their own words, honest unknowns, and an independent examiner's questions and verdict. [C81, E136, E132]"""
@@ -159,13 +174,24 @@ def stage_understanding(root: Path, state: dict) -> Report:
     if words(own) < MIN_OWN_WORDS:
         rep.block(f"{UNDERSTANDING}: '## In my own words' has {words(own)} words (< {MIN_OWN_WORDS}); the owner explains "
                   f"the problem, the main methods and the open debate without copying [C81]")
-    unknowns = _bullets(find_section(sections, "what i do not know yet") or "")
+    newer = rep.warn if "understanding" in state.get("approvals", {}) else rep.block  # approved before: shown, not reopened
+    source = copied_from(root, own)
+    if source:
+        newer(f"{UNDERSTANDING}: at least half of '## In my own words' stands word for word in {source}: close it and explain the "
+              f"subject the way you would to a friend [C81]")
+    unknowns = [b for b in _bullets(find_section(sections, "what i do not know yet") or "") if words(b) >= MIN_REAL_WORDS]
     if len(unknowns) < MIN_UNKNOWNS:
-        rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge [C81]")
+        rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge, "
+                  f"each a sentence of >= {MIN_REAL_WORDS} words [C81]")
     rep.extend(check_pre_review(root, "understanding"))
     exam = read_text(root / "review/PRE_REVIEW_understanding.md")
     qs = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:Q\d*|Question\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
     ans = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
+    said = re.split(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(Q\d*|Question\s*\d*|A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, flags=re.M | re.I)
+    short = [a for mark, a in zip(said[1::2], said[2::2]) if mark[0] in "Aa" and words(a.split("\n#")[0]) < MIN_REAL_WORDS]
+    if short:
+        newer(f"review/PRE_REVIEW_understanding.md: {len(short)} answer(s) have fewer than {MIN_REAL_WORDS} words: one word does not "
+              f"show that you understand [C81]")
     if exam and min(qs, ans) < MIN_EXAM_QUESTIONS:
         rep.block(f"review/PRE_REVIEW_understanding.md needs >= {MIN_EXAM_QUESTIONS} examiner questions ('Q:') each answered "
                   f"by the owner ('A:'); found {qs} Q and {ans} A [C81]")
@@ -1486,6 +1512,9 @@ def _authoring_ai_rows(root: Path) -> List[Dict[str, str]]:
     return out
 
 
+MIN_DIFFERENT_WORDS = 30
+
+
 def check_pre_review(root: Path, stage: str) -> Report:
     """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
     changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
@@ -1496,6 +1525,8 @@ def check_pre_review(root: Path, stage: str) -> Report:
         rep.block(f"{rel} missing or < {MIN_REVIEW_WORDS} words: an independent reviewer (human or a different model) must "
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
+    if len(set(text.lower().split())) < MIN_DIFFERENT_WORDS:
+        rep.block(f"{rel} repeats a few words: it is no review (fewer than {MIN_DIFFERENT_WORDS} different words) [C68]")
     who = _REVIEWER_LINE_RE.search(text)
     all_ai = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
     used = _model_keys(_authoring_ai_rows(root))
@@ -2022,13 +2053,38 @@ def sealed(root: Path, rel: str, rewrite: bool = False):
     """Hold the ledger's lock while the caller writes, then record what it holds now. A ledger somebody edited since the
     last record is still written (no run is lost) but not sealed again, so the gate keeps reporting it. `rewrite`: the
     caller replaces the whole file, so nothing of an edit survives."""
-    path = root / rel
+    path, mark = root / rel, root / WRITING / Path(rel).name
     with file_lock(path):
         known = recorded_seals(read_manifest(root)[0]).get(rel)
-        edited = known is not None and not rewrite and known != (sha256_file(path) if path.is_file() else "")
-        yield
+        cut = cut_off(root, rel, known)
+        edited = known is not None and not rewrite and not cut and known != (sha256_file(path) if path.is_file() else "")
+        if not edited and not cut and (root / STATE_FILE).is_file():
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            rosio.atomic_write_text(mark, str(path.stat().st_size if path.is_file() else 0))
+        try:
+            yield
+        except BaseException:
+            if read_text(mark).strip() == str(path.stat().st_size if path.is_file() else 0):  # refused before it wrote anything
+                mark.unlink(missing_ok=True)
+            raise
         if not edited and path.is_file() and (root / STATE_FILE).is_file():
             seal(root, [rel])
+        if not edited:
+            mark.unlink(missing_ok=True)
+
+
+WRITING = ".ros/writing"  # one mark per ledger being written: its length before the new row
+
+
+def cut_off(root: Path, rel: str, known: Optional[str]) -> bool:
+    """rosctl was stopped between adding a row and recording it: everything up to the mark is as recorded, and only whole
+    lines follow (before the first record: the header at most). The row is real: it is kept, named in every check, and recorded with the next one."""
+    before, path = read_text(root / WRITING / Path(rel).name).strip(), root / rel
+    if not before.isdigit() or not path.is_file():
+        return False
+    data = path.read_bytes()
+    old, new = data[:int(before)], data[int(before):]
+    return bool(new) and new.endswith(b"\n") and (hashlib.sha256(old).hexdigest() == known if known else old.count(b"\n") <= rel.endswith(".csv"))
 
 
 def sealed_rows(root: Path, rel: str) -> List[Dict[str, str]]:
@@ -2054,15 +2110,19 @@ def check_seals(root: Path, entries: List[dict]) -> Report:
     seals = recorded_seals(entries)
     if ".ros/core/CONTROLS.csv" not in seals:
         rep.block("the project's copy of the rules (.ros/core) has no seal from rosctl: run `rosctl migrate` once")
+    stopped = {rel for rel in SEALED_LEDGERS if cut_off(root, rel, seals.get(rel))}
+    for rel in sorted(stopped):
+        rep.warn(f"rosctl was stopped while it wrote {rel}: the last row is kept and is recorded with the next one. Look at it, and "
+                 f"run that command again if its result is missing")
     for rel in SEALED_LEDGERS:
-        if rel not in seals and (read_csv(root / rel) if rel.endswith(".csv") else read_text(root / rel).strip()):
+        if rel not in seals and rel not in stopped and (read_csv(root / rel) if rel.endswith(".csv") else read_text(root / rel).strip()):
             how = {rosrefs.LEDGER.as_posix(): "run `rosctl verify-refs`", rosrefs.DEP_LEDGER.as_posix(): "run `rosctl verify-deps`"
                    }.get(rel, "only `rosctl run` writes it")
             rep.block(f"{rel} has rows that rosctl did not write: {how}. A project from before seals: "
                       f"`rosctl owner-key adopt`")
     for rel, sha in sorted(seals.items()):
         now = sha256_file(root / rel) if (root / rel).is_file() else ""
-        if now != sha:
+        if now != sha and rel not in stopped:
             how = {"ledgers/REFERENCE_VERIFICATION.csv": "run `rosctl verify-refs` again",
                    "ledgers/DEPENDENCY_VERIFICATION.csv": "run `rosctl verify-deps` again"}.get(
                        rel, "restore it from git")
@@ -2136,7 +2196,7 @@ def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Repor
     lost = [e for e in entries if e.get("event") == "change" and e["hash"] not in logged]
     if lost:
         rep.block(f"{CHANGE_LOG} has lost {len(lost)} row(s) (first: {lost[0].get('at', '')[:10]}, {lost[0].get('reason', '')[:60]}): restore the "
-                  f"file from git; every change of the study stays on record")
+                  f"file from git, or run `rosctl change` once: it writes them back. Every change of the study stays on record")
     for st, done in state.get("passed", {}).items():
         if done.get("manifest") not in recorded:
             rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")
@@ -2144,6 +2204,20 @@ def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Repor
         rep.warn(f"no owner key on this computer: decisions were checked against the key named in the project "
                  f"({rosowner.fingerprint(trusted)}); compare it with the one the researcher gives you")
     return rep
+
+
+def taken_back(entries: List[dict], stage: str, approval: dict) -> Optional[dict]:
+    """The later entry that reset this approval: an old state.json, or a command that ran at the same time, may still hold it."""
+    entry = approval_entry(entries, stage, approval)
+    return entry and next((e for e in entries[entry["seq"]:] if stage in (e.get("approvals_reset") or e.get("reset") or [])), None)
+
+
+def drop_taken_back(state: dict, entries: List[dict]) -> None:
+    for st in [s for s, a in state.get("approvals", {}).items() if taken_back(entries, s, a)]:
+        state["approvals"].pop(st)
+        state.get("passed", {}).pop(st, None)
+        if st == "human_review":
+            state.pop("human_review_freeze", None)
 
 
 def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[dict],
@@ -2159,6 +2233,11 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
         if entry is None:
             rep.block(f"{st} approval is not recorded in {MANIFEST} (edited by hand, or recorded before v2.0): the owner "
                       f"re-runs `rosctl approve {st}`")
+            continue
+        undone = taken_back(entries, st, approval)
+        if undone:
+            rep.block(f"{st} approval was taken back on {undone['at'][:10]} ({undone['event']}: {str(undone.get('reason', ''))[:80]}) and is "
+                      f"still in {STATE_FILE.as_posix()}: `rosctl gate {st}` clears it; then the owner approves again")
             continue
         changed = unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                             fingerprint(root, approval_window(st), cache)))

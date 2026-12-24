@@ -115,6 +115,39 @@ class TestConnectors(unittest.TestCase):
         self.assertEqual([h.get("x-api-key") for h in sent], ["saved-key", "saved-key"])
 
 
+class TestOpenAlexKey(unittest.TestCase):
+    def test_the_saved_key_goes_to_openalex_only(self):
+        seen = []
+
+        class Answer:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n):
+                return b"{}"
+
+        def opened(req, timeout):
+            seen.append(req.full_url)
+            return Answer()
+        with mock.patch("rosconfig.get", lambda key, env=None: "k&y" if key == "openalex_api_key" else ""), \
+                mock.patch("urllib.request.urlopen", opened):
+            for url in ("https://api.openalex.org/works?search=x", "https://api.openalex.org/works/W1",
+                        "https://api.crossref.org/works?query=x", "https://api.openalex.org.example.com/works"):
+                rosrefs.http_fetch(url, {})
+        self.assertEqual([("api_key=k%26y" in u) for u in seen], [True, True, False, False], seen)
+
+    def test_crossref_figures_are_no_papers(self):
+        body = '{"message": {"total-results": 2, "items": [{"type": "component", "title": ["Figure 5"], "DOI": "10.1/a/fig-5"},' \
+               ' {"type": "journal-article", "title": ["A paper"], "DOI": "10.1/a"}]}}'
+        found = rossearch.search_crossref("x", lambda url, headers: (200, body))
+        self.assertEqual([p["title"] for p in found["papers"]], ["A paper"])
+
+
 class TestHermesRedos(unittest.TestCase):
     def test_both_redos_bypasses_are_closed_and_normal_patterns_pass(self):
         for bad in (r"\w+\w+\w+\w+$", r"((a|ab)){25}", r"(a+)+$"):

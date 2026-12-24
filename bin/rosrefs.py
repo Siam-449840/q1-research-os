@@ -85,7 +85,7 @@ def url_refusal(url: str) -> str:
 REGISTRY_WORKERS = 3
 CROSSREF_TURN = threading.Lock()  # Crossref (behind doi.org) answers one request at a time: x-concurrency-limit: 1
 HTTP_ATTEMPTS = 3
-MAX_RETRY_AFTER_S = 30.0
+MAX_RETRY_AFTER_S = 60.0
 
 
 def retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
@@ -115,7 +115,8 @@ def what_to_do(problem: str) -> str:
         return "No answer: check the internet connection, then run it again."
     if code == "429":
         return ("Too many requests at this moment, not a mistake of yours: wait a few minutes, or use another source. "
-                "A free key raises Semantic Scholar's limit: `rosctl config set s2_api_key`.")
+                "A free key of your own raises the limit: `rosctl config set openalex_api_key` (from openalex.org/settings/api) "
+                "or `rosctl config set s2_api_key` (Semantic Scholar).")
     if code in {"202", "401", "403"}:
         return ("The service turns programs away (a browser check) or is closed for maintenance; rosctl does not get around "
                 "that. Use another source, or search on its website yourself.")
@@ -123,6 +124,10 @@ def what_to_do(problem: str) -> str:
 
 
 def _get(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
+    import rosconfig  # lazy, as below
+    key = rosconfig.get("openalex_api_key") if url.startswith("https://api.openalex.org/") else ""
+    if key:  # added here only: the address that is logged or saved never holds it
+        url += ("&" if "?" in url else "?") + "api_key=" + urllib.parse.quote(key)
     for attempt in range(HTTP_ATTEMPTS):
         last = attempt == HTTP_ATTEMPTS - 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
@@ -133,6 +138,8 @@ def _get(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
             delay = retry_delay(exc, attempt)
             exc.close()
             if exc.code in (429, 500, 502, 503, 504) and not last:
+                if delay > 10:
+                    print(f"  the service asks us to wait {delay:.0f} seconds ...", file=sys.stderr, flush=True)
                 time.sleep(delay)
                 continue
             return exc.code, ""

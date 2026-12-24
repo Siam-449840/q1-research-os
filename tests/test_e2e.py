@@ -198,7 +198,7 @@ class TestEndToEnd(ProjectCase):
         self.write("understanding/UNDERSTANDING.md", "# Understanding\n\n## Core concepts\n\n"
                    + "".join(f"- Concept {i}: definition and why it matters for validation [@{k}]\n" for i, k in enumerate(keys))
                    + "\n## In my own words\n\n" + PROSE * 12
-                   + "\n## What I do not know yet\n\n- how zones are delineated\n- reporting noise size\n- seasonal effects\n")
+                   + "\n## What I do not know yet\n\n- how zones are delineated\n- reporting noise size\n- how large seasonal effects are\n")
         self.write("review/PRE_REVIEW_understanding.md", "# Examiner\nReviewer: human: supervisor\nVerdict: proceed\n\n"
                    + "".join(f"Q{i}: why does random splitting mislead?\nA{i}: neighbouring plots share conditions.\n" for i in range(1, 6))
                    + PROSE * 8)

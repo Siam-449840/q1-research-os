@@ -6,7 +6,7 @@ This document is **AST-pinned** by `tests/test_data_flows.py`: every module unde
 1. **Zero Silent Telemetry:** Q1 Research OS sends zero analytics, crash reports, or usage pings anywhere. Hermes (`bin/rosapps.py`, `bin/roshermes.py`) is 100% local (`~/.local/share/q1-research-os/`).
 2. **Never Uploads Unpublished Data or Manuscripts:** Outbound HTTP requests send only scholarly search queries, DOIs/URLs, package names, or public journal/template lookups — never raw datasets (`data/raw/`), unpublished prose (`manuscript/`), or personal config secrets.
 3. **Zero Shadow Libraries & Zero Browser Scraping:** `sci-hub`, `libgen`, `annas-archive`, `z-lib`, and Google Scholar DOM scraping are explicitly refused in `bin/rosaccess.py` (`BLOCKED_HOSTS`) and `bin/rossearch.py` (`BLOCKED_SEARCH_SOURCES`).
-4. **Secret Redaction:** Configured optional keys (`ROS_UNPAYWALL_EMAIL`, `CORE_API_KEY`, `S2_API_KEY`) are read from `~/.config/q1-research-os/config.json` or env vars and redacted from `literature/ACCESS_LOG.csv` (`bin/rosaccess.py:redact`).
+4. **Secret Redaction:** Configured optional keys (`ROS_UNPAYWALL_EMAIL`, `CORE_API_KEY`, `OPENALEX_API_KEY`, `S2_API_KEY`) are read from `~/.config/q1-research-os/config.json` or env vars and redacted from `literature/ACCESS_LOG.csv` (`bin/rosaccess.py:redact`).
 
 ---
 

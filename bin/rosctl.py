@@ -383,7 +383,10 @@ def _refresh_framework_files(root: Path, state: dict) -> List[str]:
 def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
-    state = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise rosio.Unreadable(path, "it is damaged") from None
     raw_ver = state.get("version", 1)
     try:
         old_ver = int(raw_ver)
@@ -604,6 +607,16 @@ def stale_stages(root: Path, state: dict) -> List[str]:
 def cmd_change(args: argparse.Namespace) -> int:
     """Requirement change: find what changed, reset only the affected stages and every later one, log why. [C83]"""
     root = find_root(Path.cwd())
+    with file_lock(root / STATE_FILE):  # a gate running now must not write the old approvals back
+        return _change(root, args)
+
+
+def log_change(root: Path, e: dict) -> None:
+    rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
+        e["at"], "rosctl change", e["reason"], *(";".join(e[k]) for k in ("changed", "passes_reset", "approvals_reset")), e["hash"]])))
+
+
+def _change(root: Path, args: argparse.Namespace) -> int:
     state = load_state(root)
     reason = args.reason.strip()
     if len(reason.split()) < MIN_CHANGE_REASON_WORDS:
@@ -613,6 +626,13 @@ def cmd_change(args: argparse.Namespace) -> int:
     if problems:
         print(f"error: {problems[0]}. Restore it from git first.")
         return 1
+    drop_taken_back(state, entries)
+    logged = {r.get("manifest") for r in read_csv(root / CHANGE_LOG)}
+    for e in entries:  # a row lost by a kill or a deletion comes back from the manifest
+        if e.get("event") == "change" and e["hash"] not in logged:
+            log_change(root, e)
+            print(f"Written back to {CHANGE_LOG}: the change of {e['at']}.")
+    save_state(root, state)
     reopened = rosloop.reopen_if_changed(root, state, f"rosctl change: {reason}")
     if reopened:
         save_state(root, state)
@@ -651,10 +671,9 @@ def cmd_change(args: argparse.Namespace) -> int:
     if "human_review" in passes or "human_review" in approvals:
         state.pop("human_review_freeze", None)  # unfreeze manuscript so the researcher can revise & re-sign off
     files = sorted(changed)
-    h = append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
-                        approvals_reset=approvals)
-    rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
-        now_utc(), "rosctl change", reason, ";".join(files), ";".join(passes), ";".join(approvals), h])))
+    append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
+                    approvals_reset=approvals)
+    log_change(root, read_manifest(root)[0][-1])
     save_state(root, state)
     print(f"Changed: {', '.join(files)}")
     print(f"Directly affected stages: {', '.join(affected)}")
@@ -701,7 +720,17 @@ def cmd_gate(args: argparse.Namespace) -> int:
     if not args.stage and current_stage(state) == "DONE":
         return report_done(root, state)
     stage = stage_id(args.stage or current_stage(state))
+    before = json.dumps(state, sort_keys=True)
+    drop_taken_back(state, read_manifest(root)[0])
     rep = run_stage_checks(root, state, stage)
+    with file_lock(root / STATE_FILE):
+        if json.dumps(load_state(root), sort_keys=True) != before:  # saving now would undo what the other command did
+            print(f"NOT RECORDED: another command changed this project while the gate ran. Run `rosctl gate {stage}` again.", file=sys.stderr)
+            return 1
+        return _record_gate(args, root, state, stage, rep)
+
+
+def _record_gate(args: argparse.Namespace, root: Path, state: dict, stage: str, rep: Report) -> int:
     if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
     as_json = getattr(args, "json", False)
@@ -729,6 +758,8 @@ def cmd_gate(args: argparse.Namespace) -> int:
         save_state(root, state)
         if not as_json:
             print(f"{stage} PASSED. Next stage: {current_stage(state)}")
+            if stage == "intake":
+                print("Checked: the form of the idea. Whether it is new, sound and possible is judged in the next three stages.")
             if stage == "submission":
                 print(SUBMIT_YOURSELF)
         return 0
@@ -755,6 +786,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if stage not in APPROVAL_STAGES:
         print(f"error: only {', '.join(s for s in STAGES if s in APPROVAL_STAGES)} need approval")
         return 2
+    drop_taken_back(state, read_manifest(root)[0])
     if _human_guard("AI agents: STOP here, summarise the evidence, and ask the owner to run this command."):
         return 3
     rep = run_stage_checks(root, state, stage)
@@ -810,6 +842,14 @@ def approve_proposal(args: argparse.Namespace) -> int:
         if input("Type 'ack' to acknowledge them all as read (BLOCKER/MAJOR rows are never bulk-acknowledged): "
                  ).strip().lower() != "ack":
             print("Not approved: decide or acknowledge the MINOR rows. Nothing was recorded.")
+            return 1
+    todo = rosloop.to_work_in(root) if rosloop.project_track(state) == "B" else []
+    if todo:
+        print("You accepted these. Each must now stand in PROPOSAL.md; after the lock they are too late:")
+        for r in todo:
+            print(f"  {r.get('id', '')} {r['severity']}: {r.get('suggestion', '')[:160]}")
+        if input("Look in PROPOSAL.md. Type 'all in' if every one is there: ").strip().lower() != "all in":
+            print("Not approved: the AI works them in first. Nothing was recorded.")
             return 1
     sha = rosloop.lock_shas(root)[0]
     track = rosloop.project_track(state)
@@ -916,6 +956,25 @@ def approval_refusal(env: Dict[str, str], ancestry: List[str], is_tty: bool) -> 
     return ""
 
 
+RETURNED = "review/RETURNED.md"
+
+
+def send_back(root: Path, stage: str, cid: str) -> None:
+    """A 'no' may carry its reason to the AI: `rosctl next` shows it until the stage is approved."""
+    why = input("  What must change first? One line for the AI (Enter: say nothing): ").strip()
+    if why:
+        rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why}\n")
+        print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
+
+
+def sent_back(root: Path, state: dict, stage: str) -> List[str]:
+    """The researcher's reasons for a stage that is not approved yet, newest last."""
+    if stage in state.get("approvals", {}):
+        return []
+    return [ln.split("|", 2)[2].strip() for ln in read_text(root / RETURNED).splitlines()
+            if ln.count("|") >= 2 and ln.split("|")[1].strip() == stage]
+
+
 def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
     """Mandatory human-review items for this stage (core human controls plus project overrides). Confirmed ids or None."""
     rows = effective_checklist(root, stage)
@@ -923,12 +982,18 @@ def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
         print("Who wrote the reviews (for H20):")
         for line in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0])):
             print(f"  {line}")
+    if stage in PRE_REVIEW_FOCUS:
+        who = re.search(r"^\W*Reviewer\W+(.+)$", read_text(root / f"review/PRE_REVIEW_{stage}.md"), re.M | re.I)
+        print(f"Review before this approval: signed '{who[1].strip() if who else 'nobody'}'. rosctl cannot check who really wrote it; "
+              f"do you know?  (review/PRE_REVIEW_{stage}.md)")
     print(f"Human checklist for {stage} ({len(rows)} items). Type the full word 'yes' only if you personally verified it.")
     for cid, text in rows:
         answer = input(f"  [{cid}] {text} (type yes or no): ").strip().lower()
         if answer != "yes":
             hint = " (type the full word 'yes' to confirm)" if answer in {"y", "ye", "ok"} else ""
             print(f"  [{cid}] not confirmed{hint}. Nothing was recorded; do the check, then run approve again.")
+            if not hint:
+                send_back(root, stage, cid)
             return None
     return [cid for cid, _ in rows]
 
@@ -992,6 +1057,11 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     if not args.target:
         print(f"error: `rosctl checklist {args.action}` needs a {'stage' if args.action == 'add' else 'item id'}")
         return 2
+    with file_lock(root / OVERRIDES):  # two at once would take the same number, and one item would be lost
+        return _change_checklist(root, args, stages)
+
+
+def _change_checklist(root: Path, args: argparse.Namespace, stages: List[str]) -> int:
     problems = checklist_overrides(root)[1]
     if problems:
         print(f"error: {problems[0]}. Restore {OVERRIDES} from git first.")
@@ -1179,9 +1249,14 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
         return 2
     rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
-    if not rosqa.scan_injection(f.read_text(encoding="utf-8", errors="replace")):
+    found = rosqa.scan_injection(f.read_text(encoding="utf-8", errors="replace"))
+    if not found:
         print(f"Nothing to acknowledge: {rel} holds no text that looks like an instruction to an AI.")
         return 2
+    print(f"Found in {rel}:")
+    for x in found:
+        print(f"  - {x}")
+    print("Your signature says: I looked at these places in the file, and the text there is only data, no instruction to obey.")
     sha = sha256_file(f)
     append_manifest(root, "ack-injection", stage_now(root), file=rel, sha256=sha)
     state.setdefault("injection_acks", {})[rel] = sha
@@ -1570,6 +1645,8 @@ def cmd_next(args: argparse.Namespace) -> int:
               f"or in Studio: rosctl approve {stage})")
     else:
         print(f"NEXT ACTION: rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
+    for why in sent_back(root, state, stage)[-3:]:
+        print(f"THE RESEARCHER SENT THIS BACK: {why}")
     print(f"\nCurrent stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:

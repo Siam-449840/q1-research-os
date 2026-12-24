@@ -38,7 +38,7 @@ Establish a verifiable, counter-evidence-tested novelty verdict grounded in >= 1
 7. Write `literature/CLOSEST_WORK.csv` (>= 10 rows) with exact header:
    `citekey,title,year,doi_or_url,what_they_did,data,method,key_result,limitation,overlap_with_us,evidence_location`
    (`overlap_with_us` in `none | partial | direct`).
-8. Write `literature/NOVELTY_VERDICT.md` (>= 150 words) containing explicit `## Contrary evidence` and `## Search limitations` sections (`C20`). Cite only works in `refs/refs.bib`; `Contrary evidence` cites a work, or says `none found` and names the queries that looked for it.
+8. Write `literature/NOVELTY_VERDICT.md` (>= 150 words) containing explicit `## Contrary evidence` and `## Search limitations` sections (`C20`). Cite only works in `refs/refs.bib`; `Contrary evidence` cites a work, or says `none found` and names the queries that looked for it. Give each cited finding its place (`literature/text/<citekey>.txt:L<n>`) and the research question it answered: a sentence about another question is a misquotation.
 9. Write `review/GAP_HUNT_literature.md` covering all 7 categories (`Confounders`, `Assumptions`, `Contradictions`, `Negative results`, `Edge cases`, `Statistical risks`, `Unexplored connections`) with exact labels (`[VERIFIED: @key]`, `[INFERRED: @key]`, `[HYPOTHESIS]`, `[UNKNOWN]`) and search explanation for any empty category (`C91`).
 10. Obtain an independent novelty pre-review at `review/PRE_REVIEW_literature.md` (`Reviewer: <not in AI_USAGE_LOG>`, `Verdict: proceed`, >= 150 words, `C68`).
 11. Run `rosctl gate literature` and `rosctl packet literature`. STOP and hand `review/PACKET_literature.md` to the researcher for `rosctl approve literature` (`H01`–`H05`).

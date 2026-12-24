@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import subprocess
 import sys
 import time
 import unittest
@@ -10,6 +13,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import ProjectCase, quiet, rosctl  # noqa: E402
+import rosstages  # noqa: E402
 
 LONG = " Every farmer was told what the study asks, how the answers are stored and that they may stop at any time." * 8
 
@@ -163,6 +167,124 @@ class TestHumanSteps(ProjectCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def understanding(self, own, gaps, answer, filler):
+        self.write("understanding/UNDERSTANDING.md", f"# U\n\n## In my own words\n\n{own}\n\n## What I do not know yet\n\n{gaps}\n")
+        self.write("review/PRE_REVIEW_understanding.md", "Reviewer: x\nVerdict: proceed\n\n" + "".join(
+            f"Q{i}: Why does this matter here?\nA{i}: {answer}\n" for i in range(1, 6)) + filler)
+        return rosctl.stage_understanding(self.proj, rosctl.load_state(self.proj))
+
+    def test_text_copied_from_the_proposal_one_letter_gaps_and_one_word_answers_show_no_understanding(self):
+        proposal = " ".join(f"plot{i} differs from plot{i + 1} because soil{i} holds water{i % 7}." for i in range(80))
+        own = " ".join(f"I learned that field{i} needs rain{i} before sowing{i % 9} can start." for i in range(80))
+        real = " ".join(f"point{i}" for i in range(200))
+        self.write("PROPOSAL.md", proposal)
+        bad = self.blockers(self.understanding(proposal, "- a\n- b\n- c", "yes", "word " * 160))
+        for words in ("stands word for word in PROPOSAL.md", "each a sentence of", "answer(s) have fewer", "it is no review"):
+            self.assertIn(words, bad)
+        good = self.blockers(self.understanding(own, "- how deep roots grow\n- why some farms fail\n- when rain is late",
+                                                "Plots next to each other share soil.", real))
+        for words in ("word for word", "each a sentence of", "have fewer", "it is no review"):
+            self.assertNotIn(words, good)
+        self.write("literature/text/k.txt", own)
+        self.assertIn("stands word for word in literature/text/k.txt", self.blockers(self.understanding(own, "", "", real)))
+
+    def test_a_no_can_carry_its_reason_to_the_ai(self):
+        with mock.patch("builtins.input", side_effect=["no", "read Tan 2015 again, page 4"]):
+            self.assertIsNone(quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))[0])
+        with mock.patch("builtins.input", side_effect=["y"]):  # a typing slip is no decision
+            quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))
+        state = rosctl.load_state(self.proj)
+        self.assertEqual(rosctl.sent_back(self.proj, state, "literature"), ["[H01] read Tan 2015 again, page 4"])
+        self.assertEqual(rosctl.sent_back(self.proj, state, "protocol"), [])
+        self.assertEqual(rosctl.sent_back(self.proj, {"approvals": {"literature": {}}}, "literature"), [])
+        with mock.patch.object(rosctl, "current_stage", return_value="literature"):
+            self.assertIn("SENT THIS BACK: [H01] read Tan 2015 again", quiet(rosctl.main, ["next"])[1])
+
+    def test_the_reviewer_is_named_before_the_questions_and_the_hidden_text_before_the_signature(self):
+        self.write("review/PRE_REVIEW_literature.md", "**Reviewer:** Prof. Rahman\nVerdict: proceed\n")
+        with mock.patch("builtins.input", side_effect=["no", ""]):
+            self.assertIn("signed 'Prof. Rahman'. rosctl cannot check", quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))[1])
+        self.assertFalse((self.proj / rosctl.RETURNED).exists())
+        self.write("literature/text/k.txt", "see https://doi.org/\u200b10.1/x\n")
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            code, out = quiet(rosctl.main, ["ack-injection", "literature/text/k.txt"])
+        self.assertEqual((code, "in 1 place(s), first in line 1" in out, "only data" in out), (0, True, True), out)
+
+    def test_a_run_killed_before_its_row_was_recorded_accuses_nobody(self):
+        run = lambda: quiet(rosctl.main, ["run", "--", sys.executable, "-c", "print(1)"])
+        for rel, first in (("ledgers/RUN_LOG.csv", True), ("ledgers/RUN_LOG.csv", False)):
+            real = rosstages.seal
+            with mock.patch.object(rosstages, "seal", side_effect=KeyboardInterrupt):  # killed in the gap
+                with self.assertRaises(KeyboardInterrupt):
+                    run()
+            self.assertIs(rosstages.seal, real)
+            code, out = self.verify()
+            self.assertEqual((code, "was stopped while it wrote ledgers/RUN_LOG.csv" in out), (0, True), out)
+            rows = len(rosctl.read_csv(self.proj / rel))
+            run()
+            code, out = self.verify()
+            self.assertEqual((code, "was stopped" in out, len(rosctl.read_csv(self.proj / rel))), (0, False, rows + 1), out)
+        with mock.patch.object(rosstages, "seal", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            run()
+        path = self.proj / "ledgers/RUN_LOG.csv"
+        path.write_text(path.read_text(encoding="utf-8").replace("print(1)", "print(2)"), encoding="utf-8")  # an older row edited
+        self.assertIn("RUN_LOG.csv was edited outside rosctl", self.verify()[1])
+        run()
+        self.assertIn("RUN_LOG.csv was edited outside rosctl", self.verify()[1])
+
+    def approved(self, stage):
+        rosctl.record_approval(self.proj, rosctl.load_state(self.proj), stage, "t", checklist=rosctl.human_controls(self.proj, stage))
+
+    def test_an_approval_taken_back_does_not_return_with_an_old_state_file(self):
+        self.approved("literature")
+        state = self.proj / rosctl.STATE_FILE
+        old = state.read_text(encoding="utf-8")
+        self.assertEqual(quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "two sources were replaced by others"])[0], 0)
+        state.write_text(old, encoding="utf-8")
+        code, out = self.verify()
+        self.assertEqual((code, "literature approval was taken back" in out), (1, True), out)
+        quiet(rosctl.main, ["gate", "literature"])
+        self.assertNotIn("literature", rosctl.load_state(self.proj)["approvals"])
+        self.approved("literature")  # a new decision counts again
+        self.assertNotIn("taken back", self.verify()[1])
+
+    def test_a_gate_does_not_write_over_what_another_command_did_meanwhile(self):
+        self.approved("literature")
+        real = rosctl.run_stage_checks
+
+        def meanwhile(root, state, stage):
+            rep = real(root, state, stage)
+            quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "two sources were replaced by others"])
+            return rep
+
+        with mock.patch.object(rosctl, "run_stage_checks", side_effect=meanwhile):
+            self.assertEqual(quiet(rosctl.main, ["gate", "intake"])[0], 1)
+        state = rosctl.load_state(self.proj)
+        self.assertEqual((state["approvals"], "intake" in state["passed"], "blocked" in state), ({}, False, False))
+
+    def test_a_lost_change_row_comes_back_from_the_manifest(self):
+        self.write("PROPOSAL.md", "x\n")
+        quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "the question became narrower after reading"])
+        path = self.proj / rosctl.CHANGE_LOG
+        whole = path.read_text(encoding="utf-8")
+        path.write_text(whole.splitlines()[0] + "\n", encoding="utf-8")
+        quiet(rosctl.main, ["change", "--reason", "nothing new since the last change"])
+        self.assertEqual(path.read_text(encoding="utf-8"), whole)
+
+    def test_migrate_names_a_damaged_state_file(self):
+        (self.proj / rosctl.STATE_FILE).write_text('{"version": 3, "passed": {', encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = quiet(rosctl.main, ["migrate"])[0]
+        out = err.getvalue()
+        self.assertEqual((code != 0, "it is damaged" in out, "Traceback" in out), (True, True, False), out)
+
+    def test_two_checklist_items_added_at_once_both_stay(self):
+        texts = [f"confirm that map number {i} matches the paper" for i in range(6)]
+        cmds = [subprocess.Popen([sys.executable, str(Path(rosctl.__file__)), "checklist", "add", "protocol", "--text", t],
+                                 cwd=self.proj, stdout=subprocess.DEVNULL) for t in texts]
+        self.assertEqual([c.wait() for c in cmds], [0] * 6)
+        self.assertEqual({t for _, t in rosctl.effective_checklist(self.proj, "protocol")} & set(texts), set(texts))
 
 
 if __name__ == "__main__":

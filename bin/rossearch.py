@@ -105,7 +105,7 @@ def search_crossref(query: str, fetch: Fetch, year_from: str = "", limit: int = 
     total = int(msg.get("total-results") or len(items))
     papers: List[Dict[str, object]] = []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or it.get("type") == "component":  # a single figure or table with a DOI of its own
             continue
         raw_t = it.get("title") or [""]
         title = _clean_text(raw_t[0] if isinstance(raw_t, list) and raw_t else raw_t)

@@ -39,7 +39,7 @@ class TestSearchHelper(ProjectCase):
         raw = json.loads((self.proj / row["raw_output"]).read_text(encoding="utf-8"))
         self.assertEqual(raw["total"], 42)
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         self.assertFalse(any("raw_output" in b or "hits" in b for b in rep.blockers))
 
     def test_truncated_response_is_retried_then_refused_never_parsed(self):

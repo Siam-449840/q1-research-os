@@ -326,6 +326,8 @@ class TestFaultInjection(test_acceptance.TestAcceptance):
                     asked = []
 
                     def answer(prompt):
+                        if "What must change first" in prompt:
+                            return ""
                         asked.append(prompt)
                         return "no" if f"[{cid}]" in prompt else "yes"
                     with mock.patch("builtins.input", answer), contextlib.redirect_stdout(io.StringIO()) as out:

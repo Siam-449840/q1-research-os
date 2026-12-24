@@ -203,6 +203,11 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
     lines += [f"- BLOCKER: {b}" for b in rep.blockers]
     lines += ["", f"Files this approval judges ({len(fp)}; stages {', '.join(approval_window(stage))}):", ""]
     lines += _summarize_packet_inputs(fp)
+    brief = read_text(root / rosloop.BRIEF) if stage == "understanding" and rosloop.project_track(state) == "A" else ""
+    if brief:
+        lines += ["", "Is this your own idea, in your own words? If an AI chose it, change it now. / এটি কি আপনার নিজের ভাবনা, "
+                  "আপনার নিজের ভাষায়? AI বেছে দিয়ে থাকলে এখনই বদলান।", ""]
+        lines += [f"> {x}" for x in brief.split("\n## ", 1)[-1].splitlines() if x.strip()]
     if stage in {"review", "human_review", "submission"}:
         lines += ["", "Who wrote the reviews (H20) / কে review লিখেছে:", ""]
         lines += [f"- {x}" for x in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0]))]
@@ -218,7 +223,7 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
     lines += ["", "## 3. Risks still open / যে ঝুঁকি এখনো খোলা", ""]
     lines += [f"- {r}" for r in risks] or ["- None recorded. Ask yourself what a hostile reviewer would attack first."]
     lines += ["", "## 4. Questions a reviewer is likely to ask / reviewer-এর সম্ভাব্য প্রশ্ন", "",
-              "Answer each in your own words, with the file and line that proves it. / প্রতিটির উত্তর নিজের ভাষায় "
+              "Answer each for yourself, with the file and line that proves it (nothing you write here is kept). / প্রতিটির উত্তর নিজের ভাষায় "
               "লিখুন, সাথে প্রমাণের file ও line দিন।", ""]
     for n, (q_en, q_bn) in enumerate(QUESTIONS[stage], 1):
         lines += [f"{n}. {q_en}", f"   {q_bn}", "   - Answer / উত্তর:", "   - Evidence (file#line) / প্রমাণ:", ""]

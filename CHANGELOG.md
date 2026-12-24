@@ -93,6 +93,13 @@ button was pressed. What broke was fixed at its cause.
   `review/DECISION_LETTER.md`, and the revised text needs your own signature (`rosctl approve revision`, H31).
 - Found by the gates now: a deleted checklist row, ledger entries cut off at the end, a consent text that says there was no
   consent, data from people without an origin, a manuscript in another language than the writing profile says, a replaced key.
+- Two commands at once, or a command stopped by force: an approval taken back by `rosctl change` does not return, a run whose row was
+  written but not yet recorded is no longer called tampering, a lost change row is written back, and no checklist item is lost.
+- Track A: the brief needs all its parts, an open question and no early reference or gap claim. An OpenAlex key can be saved
+  (`rosctl config set openalex_api_key`); a longer wait a service asks for is kept and shown; Crossref figures no longer count as papers.
+- A "no" can carry its reason: it is kept in `review/RETURNED.md` and `rosctl next` shows it to the AI. The understanding gate
+  refuses text copied from the proposal or a source, gaps of a word, answers of a word and a review that repeats one word.
+  Corrections you accepted must be in PROPOSAL.md before it is locked. `ack-injection` shows what you sign.
 - From the first pilot: a journal limit counts only beside the words it is about; `journal suggest` decides nothing as "not
   applicable" any more; `journal discover --topic`; a slow server is given up after 3 minutes; `check journal` waits for a
   manuscript; `check refs` sees a hand-typed row; deleted rows of the search log and change log are found; a number quoted from a
