@@ -7,7 +7,6 @@ import difflib
 import io
 import json
 import re
-import shutil
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
@@ -119,7 +118,7 @@ def pack_is_blank(fw: Path, pack: Path) -> bool:
 
 def install_pack(fw: Path, row: Dict[str, str], dest: Path) -> None:
     if row["tier"] == "A":
-        shutil.copytree(fw / "domains" / row["id"], dest, dirs_exist_ok=True)
+        rosio.copy_tree(fw / "domains" / row["id"], dest)
     else:
         write_weak_pack(row, dest)
 

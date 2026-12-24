@@ -1701,6 +1701,12 @@ PHASES.update({
                   ('bin/rosstages.py', '.lower() == "deviation" and aid in deviations):', '.lower() == "deviation"):'),
                   ('bin/rossetup.py', 'os.environ.get("XDG_DATA_HOME") or Path.home()', 'Path.home()'),
                  ]},
+ 'readonly_install': {'tests': ['tests.test_rosctl'],
+             'mutants': [
+                  ('bin/rosio.py', 'os.chmod(b, os.stat(b).st_mode | 0o200)', 'pass'),
+                  ('bin/rosio.py', 'here.chmod(here.stat().st_mode | 0o700)', 'pass'),
+                  ('bin/rosio.py', '        shutil.copy2(a, b)\n', '        shutil.copyfile(a, b)\n'),
+                 ]},
  'reached': {'tests': ['tests.test_e2e_13_stages'],
              'mutants': [
                   ('bin/rosstages.py', '    reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])\n', ''),

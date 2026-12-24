@@ -70,6 +70,19 @@ def atomic_copy(src: Path, dst: Path) -> None:
         shutil.copytree(src, tmp, symlinks=False) if Path(src).is_dir() else shutil.copyfile(src, tmp)
 
 
+def copy_tree(src: Path, dst: Path) -> None:
+    """A folder of the OS (or a skill) into a project. The owner can always write the copy: from a write-protected
+    install a plain copytree carries the protection along and the next write into the project fails."""
+    def one(a, b):
+        shutil.copy2(a, b)
+        os.chmod(b, os.stat(b).st_mode | 0o200)
+
+    shutil.copytree(src, dst, dirs_exist_ok=True, copy_function=one)
+    for folder, _, _ in os.walk(src):
+        here = Path(dst) / os.path.relpath(folder, src)
+        here.chmod(here.stat().st_mode | 0o700)
+
+
 def append_text(path: Path, text: str) -> None:
     """Add whole lines: when they do not fit on the disk, the part that did is taken off again."""
     with path.open("ab", buffering=0) as fh:

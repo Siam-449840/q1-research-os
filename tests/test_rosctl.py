@@ -174,6 +174,41 @@ class TestInit(unittest.TestCase):
         self.assertIn("rosctl domain list", out)  # the 96-row registry is too long to print; point to it instead
 
 
+class TestReadOnlyInstall(unittest.TestCase):
+    """An OS installed where nobody may write (a system folder, a locked copy) still makes projects one can write."""
+
+    @unittest.skipIf(os.name == "nt", "folder permissions work differently on Windows")
+    def test_a_project_from_a_write_protected_os_is_writable_and_keeps_its_script_bits(self):
+        with tempfile.TemporaryDirectory() as d:
+            fw, proj = Path(d) / "os", Path(d) / "p"
+            for part in ("bin", "core", "skills", "templates", "domains"):
+                shutil.copytree(ROOT / part, fw / part, ignore=shutil.ignore_patterns("__pycache__"))
+            (fw / "skills/q1-write/scripts").mkdir(exist_ok=True)
+            tool = fw / "skills/q1-write/scripts/tool.sh"
+            tool.write_text("#!/bin/sh\n", encoding="utf-8")
+            tool.chmod(0o755)
+            env = {**os.environ, "XDG_CONFIG_HOME": f"{d}/c", "XDG_DATA_HOME": f"{d}/d", "XDG_CACHE_HOME": f"{d}/k",
+                   "PYTHONDONTWRITEBYTECODE": "1"}
+            run = lambda *a, cwd=d: subprocess.run([sys.executable, str(fw / "bin/rosctl.py"), *a], cwd=cwd, env=env,  # noqa: E731
+                                                   capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
+            locked = [fw, *fw.rglob("*")]
+            for q in reversed(locked):
+                q.chmod(q.stat().st_mode & ~0o222)
+            try:
+                res = run("init", str(proj), "--track", "B", "--extra-skills", str(fw / "skills"))
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                closed = [str(q.relative_to(proj)) for q in proj.rglob("*") if ".git" not in q.parts and not q.stat().st_mode & 0o200]
+                self.assertEqual(closed, [])
+                self.assertTrue((proj / ".claude/skills/q1-write/scripts/tool.sh").stat().st_mode & 0o100)
+                for cmd in (("migrate",), ("domain", "init", "agriculture")):  # these copy OS files into the project again
+                    res = run(*cmd, cwd=proj)
+                    self.assertNotIn("Permission", res.stdout + res.stderr, cmd)
+                    self.assertNotIn("Traceback", res.stderr, cmd)
+            finally:
+                for q in locked:
+                    q.chmod(q.stat().st_mode | 0o200)
+
+
 class TestInitLayout(ProjectCase):
     def test_init_installs_constitution_skills_and_domain_for_every_agent(self):
         for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):

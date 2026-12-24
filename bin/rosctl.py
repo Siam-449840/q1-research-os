@@ -102,7 +102,7 @@ def copy_extra_skills(source: str, dest: Path) -> None:
     for skill in sorted(p for p in src.iterdir() if (p / "SKILL.md").is_file()):
         if (dest / skill.name).exists():
             continue
-        shutil.copytree(skill, dest / skill.name, symlinks=False)
+        rosio.copy_tree(skill, dest / skill.name)
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -131,17 +131,17 @@ def cmd_init(args: argparse.Namespace) -> int:
         for c in clashes[:20]:
             print(f"  {c}")
         return 2
-    shutil.copytree(FRAMEWORK_ROOT / "templates/project", target, dirs_exist_ok=True)
+    rosio.copy_tree(FRAMEWORK_ROOT / "templates/project", target)
     constitution = read_text(FRAMEWORK_ROOT / "core/CONSTITUTION.md")
     for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
         rosio.atomic_write_text(target / name, constitution)
     if domain_src.is_dir():
-        shutil.copytree(domain_src, target / ".ros/domain", dirs_exist_ok=True)
+        rosio.copy_tree(domain_src, target / ".ros/domain")
     else:
         write_weak_pack(registry[args.domain], target / ".ros/domain")
-    shutil.copytree(FRAMEWORK_ROOT / "core", target / ".ros/core", dirs_exist_ok=True)
+    rosio.copy_tree(FRAMEWORK_ROOT / "core", target / ".ros/core")
     for skills_dir in (".claude/skills", ".agents/skills", ".agent/skills"):
-        shutil.copytree(FRAMEWORK_ROOT / "skills", target / skills_dir, dirs_exist_ok=True)
+        rosio.copy_tree(FRAMEWORK_ROOT / "skills", target / skills_dir)
         copy_extra_skills(args.extra_skills, target / skills_dir)
     state = {"version": STATE_VERSION, "framework_version": VERSION, "domain": args.domain,
              "modes": modes, "created": now_utc(), "passed": {}, "approvals": {}}
@@ -365,8 +365,8 @@ def _refresh_framework_files(root: Path, state: dict) -> List[str]:
         changes.append(f"added missing columns to {rosrefs.LEDGER}")
     for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
         if (root / sdir).is_dir():
-            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
-    shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
+            rosio.copy_tree(FRAMEWORK_ROOT / "skills", root / sdir)
+    rosio.copy_tree(FRAMEWORK_ROOT / "core", root / ".ros/core")  # rosctl-managed copy
     seal(root, core_files(root))
     changes.append("refreshed skills and .ros/core")
     commit_hook(root)
@@ -375,7 +375,7 @@ def _refresh_framework_files(root: Path, state: dict) -> List[str]:
     if dom and dom != "_template" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", dom):
         cand_dom = (domains_root / dom).resolve()
         if domains_root in cand_dom.parents and cand_dom.is_dir() and (root / ".ros/domain").is_dir():
-            shutil.copytree(cand_dom, root / ".ros/domain", dirs_exist_ok=True)
+            rosio.copy_tree(cand_dom, root / ".ros/domain")
             changes.append(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
     return changes
 
