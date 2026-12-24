@@ -66,6 +66,9 @@ button was pressed. What broke was fixed at its cause.
   outside English (Bangla, accents). CI now installs the program on empty Linux, macOS and Windows computers.
 - The Studio opens at once on a Mac without a quick name service (offline, some offices). It could wait half a minute before.
 - A real paper whose publisher registers title and subtitle apart (many ACM and Springer papers) is no longer called a title mismatch.
+- LaTeX installs on Linux (its archive has a hidden folder, which was refused), and Windows gets the same LaTeX as the others. On
+  Windows a tool installed a moment ago is found without a restart.
+- Claude Code's own words for a used-up limit ("You've hit your 5-hour limit") pause the work instead of showing an error.
 
 **Proven by breaking it on purpose**
 - `rosctl selftest [--live]` (Studio: *Test this program*) runs every test of this copy again in throwaway projects, and

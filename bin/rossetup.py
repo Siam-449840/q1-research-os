@@ -63,10 +63,10 @@ def tool_dirs(home: Optional[Path] = None) -> List[str]:
         dirs += sorted(home.glob(".nvm/versions/node/*/bin"), reverse=True)
         for tex in ("Library/TinyTeX/bin/*", ".TinyTeX/bin/*"):  # where TinyTeX's own installer puts it
             dirs += sorted(home.glob(tex))
-        dirs += sorted((data_dir() / "TinyTeX/bin").glob("*"))
         dirs += sorted(Path("/usr/local/texlive").glob("*/bin/*"), reverse=True)
         dirs += [Path(d) for d in ("/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/opt/local/bin",
                                    "/snap/bin", "/Library/TeX/texbin", "/Applications/LibreOffice.app/Contents/MacOS")]
+    dirs += sorted((data_dir() / "TinyTeX/bin").glob("*"))
     return [str(d) for d in dirs]
 
 
@@ -95,7 +95,11 @@ def extend_path(env=os.environ, home: Optional[Path] = None) -> None:
 def find_tool(name: str) -> Optional[str]:
     if name == "python3" and os.name == "nt":  # python.org installs `python` and `py`; `python3` is often a Store stub
         return next((p for p in map(shutil.which, ("py", "python", name)) if p and "WindowsApps" not in p), None)
-    return shutil.which(name)
+    found = shutil.which(name)
+    if not found and os.name == "nt":  # an installer writes the new folder to the registry; this process has the old PATH
+        extend_path()
+        found = shutil.which(name)
+    return found
 
 
 def data_dir() -> Path:
@@ -207,7 +211,7 @@ def install_release(name: str, framework_root: Path, bin_dir: Optional[Path] = N
     if hashlib.sha256(data).hexdigest() != want:
         raise ValueError(f"{file} does not match its pinned SHA-256; nothing was installed")
     if spec.get("tree"):
-        return _install_tree(spec, data)
+        return _install_tree(spec, data, file)
     bin_dir = bin_dir or Path.home() / ".local/bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     wanted = {p + (".exe" if os.name == "nt" else "") for p in spec["programs"]}
@@ -227,20 +231,28 @@ def install_release(name: str, framework_root: Path, bin_dir: Optional[Path] = N
         os.replace(tmp, bin_dir / prog)
 
 
-def _install_tree(spec: Dict[str, object], data: bytes) -> None:
+def _install_tree(spec: Dict[str, object], data: bytes, file: str) -> None:
     """A program that needs its whole folder (LaTeX): unpack beside the old one, then swap."""
     base, tree = data_dir(), str(spec["tree"])
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base) as tmp:
-        with tarfile.open(fileobj=io.BytesIO(data)) as t:
-            if any(m.name.startswith("/") or ".." in Path(m.name).parts for m in t):
-                raise ValueError("the archive writes outside its own folder; nothing was installed")
-            t.extractall(tmp, **({"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}))
-        have = {p.name for p in (Path(tmp) / tree / "bin").glob("*/*")}
+        if file.endswith(".exe"):  # Windows: an archive that unpacks itself; its hash was checked above
+            exe = Path(tmp) / file
+            exe.write_bytes(data)
+            code, text = run_cmd([str(exe), "-y", f"-o{tmp}"], INSTALL_TIMEOUT_S)
+            if code:
+                raise ValueError(f"{file} could not unpack (exit {code}): {text[-200:]}")
+        else:
+            with tarfile.open(fileobj=io.BytesIO(data)) as t:
+                if any(m.name.startswith("/") or ".." in Path(m.name).parts for m in t):
+                    raise ValueError("the archive writes outside its own folder; nothing was installed")
+                t.extractall(tmp, **({"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}))
+        top = next((p for p in (Path(tmp) / tree, Path(tmp) / f".{tree}") if p.is_dir()), Path(tmp) / tree)  # hidden on Linux
+        have = {p.name[:-4] if p.name.endswith(".exe") else p.name for p in (top / "bin").glob("*/*")}
         if not set(spec["programs"]) <= have:  # type: ignore[call-overload]
             raise ValueError(f"the archive does not contain {', '.join(sorted(set(spec['programs']) - have))}")  # type: ignore[call-overload]
         shutil.rmtree(base / tree, ignore_errors=True)
-        os.replace(Path(tmp) / tree, base / tree)
+        os.replace(top, base / tree)
     extend_path()
 
 

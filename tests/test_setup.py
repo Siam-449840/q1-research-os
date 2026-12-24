@@ -10,6 +10,7 @@ import io
 import json
 import os
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -267,6 +268,55 @@ class TestFindingAndDownloading(unittest.TestCase):
         self.release(buf.getvalue())
         self.assertEqual([p.name for p in (self.home / "bin").iterdir()], [exe])
         self.assertTrue(os.access(self.home / "bin" / exe, os.X_OK))
+
+    def tree(self, folder, run=None, name="TinyTeX.tar.xz"):
+        """Install a made-up LaTeX whose archive has this top folder; return where its programs ended up."""
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:xz") as t:
+            for prog in ("pdflatex", "bibtex"):
+                info = tarfile.TarInfo(f"{folder}/bin/x86_64-linux/{prog}")
+                info.size, info.mode = 3, 0o755
+                t.addfile(info, io.BytesIO(b"new"))
+        fw, data = self.home / "fw", buf.getvalue()
+        (fw / "core").mkdir(parents=True, exist_ok=True)
+        (fw / "core/TOOL_RELEASES.json").write_text(json.dumps({"latex": {
+            "url": "https://example.org/", "tree": "TinyTeX", "programs": ["pdflatex", "bibtex"],
+            "files": {rossetup.machine_key(): [name, hashlib.sha256(data).hexdigest()]}}}), encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "ROS_DATA_DIR"}
+        with mock.patch.dict(os.environ, {**env, "XDG_DATA_HOME": str(self.home / "data")}, clear=True), \
+                mock.patch.object(rossetup, "fetch", return_value=data), \
+                mock.patch.object(rossetup, "run_cmd", side_effect=run or AssertionError("nothing to run")):
+            rossetup.install_release("latex", fw)
+            return sorted(p.relative_to(self.home).as_posix() for p in rossetup.data_dir().glob("TinyTeX/bin/*/*")), rossetup.tool_dirs(self.home)
+
+    def test_the_linux_latex_archive_has_a_hidden_folder(self):
+        for folder in ("TinyTeX", ".TinyTeX"):
+            found, dirs = self.tree(folder)
+            self.assertEqual(found, [f"data/q1-research-os/TinyTeX/bin/x86_64-linux/{p}" for p in ("bibtex", "pdflatex")], folder)
+            self.assertIn(str(self.home / "data/q1-research-os/TinyTeX/bin/x86_64-linux"), dirs)
+        with self.assertRaisesRegex(ValueError, "does not contain bibtex, pdflatex"):
+            self.tree("SomethingElse")
+
+    def test_the_windows_latex_unpacks_itself_beside_the_old_one(self):
+        def unpack(argv, timeout):
+            self.assertEqual(argv[1], "-y")
+            folder = Path(argv[0]).parent / "TinyTeX/bin/windows"
+            self.assertEqual(argv[2], f"-o{Path(argv[0]).parent}")
+            folder.mkdir(parents=True)
+            for prog in ("pdflatex.exe", "bibtex.exe"):
+                (folder / prog).write_bytes(b"new")
+            return 0, ""
+        self.assertEqual(self.tree("x", unpack, "TinyTeX.exe")[0],
+                         [f"data/q1-research-os/TinyTeX/bin/windows/{p}.exe" for p in ("bibtex", "pdflatex")])
+        with self.assertRaisesRegex(ValueError, "could not unpack.*disk is full"):
+            self.tree("x", lambda argv, timeout: (2, "disk is full"), "TinyTeX.exe")
+
+    def test_a_tool_installed_a_moment_ago_is_found_on_windows_without_a_restart(self):
+        fresh = []
+        with mock.patch.object(rossetup.os, "name", "nt"), mock.patch.object(rossetup, "extend_path", side_effect=lambda: fresh.append(1)), \
+                mock.patch.object(rossetup.shutil, "which", side_effect=lambda n: f"C:/{n}.exe" if fresh or n == "git" else None):
+            self.assertEqual((rossetup.find_tool("git"), fresh), ("C:/git.exe", []))
+            self.assertEqual((rossetup.find_tool("pandoc"), fresh), ("C:/pandoc.exe", [1]))
 
     def test_every_pinned_release_covers_the_three_systems(self):
         for name, spec in json.loads((FW / "core/TOOL_RELEASES.json").read_text(encoding="utf-8")).items():

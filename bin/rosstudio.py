@@ -980,7 +980,7 @@ def auth_state(aid: str, home: Optional[Path] = None, env: Optional[Dict[str, st
 # Quota, rate-limit and token exhaustion as the four CLIs print it (HTTP 429, provider error names, plain text).
 QUOTA_RE = re.compile(
     r"\b429\b|rate[ _-]?limit|too many requests|quota (exceeded|exhausted)|exceeded (your |the )?(current )?quota|"
-    r"insufficient[_ ]quota|resource[_ ]exhausted|usage limit|(limit|cap) (has been )?reached|reached (your |the )?"
+    r"insufficient[_ ]quota|resource[_ ]exhausted|usage limit|(limit|cap) (has been )?reached|(?:reached|hit) (your |the )?"
     r"(usage |message |daily |weekly |5-hour )?limit|credit balance is too low|out of (credits|tokens)|"
     r"token limit (exceeded|reached)|overloaded_error|upgrade (your plan|to pro)", re.I)
 

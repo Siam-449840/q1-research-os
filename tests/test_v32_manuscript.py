@@ -166,7 +166,9 @@ class TestBrains(PinnedPlatform):
         for line in ("Error: 429 Too Many Requests", "You've hit your usage limit", "insufficient_quota",
                      "RESOURCE_EXHAUSTED", "Claude usage limit reached. Your limit will reset at 5pm"):
             self.assertTrue(rosstudio.quota_hit(["working", line]), line)
-        self.assertEqual(rosstudio.quota_hit(["all good", "done"]), "")
+        real = "You've hit your 5-hour limit \u00b7 resets 1:20pm (Asia/Dhaka)"  # Claude Code, 2026-12-24
+        self.assertEqual(rosstudio.quota_hit(["working", real]), real)
+        self.assertEqual(rosstudio.quota_hit(["all good", "the word limit of the abstract is hit", "done"]), "")
 
     def test_quota_pause_checkpoint_then_resume_or_switch(self):
         cp = rosstudio.save_checkpoint(self.proj, {"stage": "intake", "agent": "claude", "agent_name": "Claude Code",
