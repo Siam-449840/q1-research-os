@@ -196,7 +196,7 @@ deep packs for **agriculture** and **software-engineering**, a blank `_template`
 
 ## 3. Core safeguards (v4.1)
 
-1. **Read before work (`C128`).** Every brain runs `rosctl context <stage>` and quotes verified lines from every manifest file before editing.
+1. **Read before work (`C128`).** Every brain runs `rosctl context <stage>` and quotes verified lines from every file of the first reading before editing; the other files are listed with the reason to open them.
 2. **Gates, not promises.** Every number, citation, test, caption, cleaning step, GRIM/CI statistic (`C136`), and academic-language rule is verified by deterministic Python code.
 3. **End-to-end legal literature & provenance (`C133`–`C135`, `C138`–`C140`).** Built-in search across **9 legal open APIs** (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `europe_pmc`, `dblp`, `hal`, `core`), co-citation snowballing, PRISMA 2020 screening ledger (`C133`), Crossref+OpenAlex retraction / preprint-upgrade / OpenReview checks (`C134`), 3-signal PDF integrity preflight & smart legal deposit (`C135`), Poppler figure extraction (`C139`), offline interactive citation graph + read-only derived Obsidian vault (`C140`), and a 5-minute `rosctl quick` explore mode (`C138`) that cannot leak into gated manuscripts.
 4. **Researcher-fixed `writing_profile` (`C130`).** Author count (`single`/`multiple`), language (default English, or Bangla/other if journal requires), US/UK variant, style, and voice are set at Stage 0 and locked to the researcher after approval.
