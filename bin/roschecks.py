@@ -752,6 +752,17 @@ def read_retained(root: Path) -> Tuple[List[dict], List[str]]:
     return entries, problems
 
 
+def check_source_origin(root: Path) -> Report:
+    """A source text nobody fetched is invented reading: found where the reading is judged, not first at the analysis. [C63,E8]"""
+    rep = Report("source texts")
+    manifest = output_manifest(root)
+    for path, sha in sorted(tracked_outputs(root).items()):
+        if path.startswith("literature/text/") and (manifest.get(path) or {}).get("sha") != sha:
+            rep.block(f"{path} was not produced by `rosctl fetch-text` or `rosctl deposit` (hand-written, edited or copied): remove it "
+                      f"and fetch the source [C63,E8]")
+    return rep
+
+
 def check_outputs(root: Path) -> Report:
     """Every output file must be byte-identical to what a logged run produced, and not stale. [E31,E49,E50,E102,E128]
 

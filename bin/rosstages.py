@@ -184,6 +184,7 @@ def stage_understanding(root: Path, state: dict) -> Report:
     if source:
         newer(f"{UNDERSTANDING}: at least half of '## In my own words' stands word for word in {source}: close it and explain the "
               f"subject the way you would to a friend [C81]")
+    rep.extend(check_source_origin(root))
     unread = [k for k in sorted(set(cited_refs(text, parse_bib(root / "refs/refs.bib"))[0])) if not (root / f"literature/text/{k}.txt").is_file()]
     if unread:
         rep.warn(f"{UNDERSTANDING}: {len(unread)} cited source(s) have no saved text ({', '.join(unread[:5])}): nobody can show that what stands "
@@ -251,6 +252,7 @@ def stage_literature(root: Path, state: dict) -> Report:
     rep.extend(check_graph_sync(root))
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
+    rep.extend(check_source_origin(root))
     rep.extend(check_pre_review(root, "literature"))
     return rep
 

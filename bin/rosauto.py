@@ -324,7 +324,17 @@ def upsert_ledger(root: Path, row: Dict[str, str]) -> None:
 def abstract_from_openalex(work: dict) -> str:
     inv = work.get("abstract_inverted_index") or {}
     pos = sorted((i, w) for w, idx in inv.items() for i in idx)
-    return " ".join(w for _, w in pos)
+    text = " ".join(w for _, w in pos)
+    return "" if len(text.split()) < 60 and re.search(r"\bVol\.?\s*\d+.*\bpp?\.\s*\d+", text) else text  # a citation line, no abstract
+
+
+def abstract_from_crossref(doi: str, fetch: Fetch) -> str:
+    status, body = fetch(f"https://api.crossref.org/works/{urllib.parse.quote(doi)}", {"Accept": "application/json"})
+    try:
+        found = json.loads(body)["message"].get("abstract") if status == 200 else ""
+    except (ValueError, KeyError, TypeError, AttributeError):
+        found = ""
+    return rosaccess.xml_to_text(str(found or ""))
 
 
 def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> str:
@@ -346,12 +356,14 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
         return level
     if not doi:
         raise RuntimeError(f"'{key}' has no DOI and no local PDF at literature/pdfs/{key}.pdf")
-    abstract = abstract_from_openalex(work)
+    abstract, origin = abstract_from_openalex(work), "OpenAlex"
+    if not abstract:
+        abstract, origin = abstract_from_crossref(doi, fetch), "Crossref"
     if not abstract:
         raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}")
     out = root / "literature/text" / f"{key}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
-    rosio.atomic_write_text(out, f"ACCESS: abstract-only\nSOURCE: OpenAlex abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n")
+    rosio.atomic_write_text(out, f"ACCESS: abstract-only\nSOURCE: {origin} abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n")
     return "abstract-only"
 
 

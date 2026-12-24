@@ -133,6 +133,16 @@ class TestLadder(AccessCase):
         self.assertEqual(rows["pubmed-central"]["outcome"], "no-oa")
         self.assertRegex(rows["human-handoff"]["note"], r"^[^.]*europe-pmc[^.]* did not answer now: run this again later first\.")
 
+    def test_the_abstract_comes_from_crossref_when_openalex_has_only_a_citation_line(self):
+        line = "(1978). The effect of preliminary tests. Journal of Simulation: Vol. 8, No. 1, pp. 1-11."
+        work = {"abstract_inverted_index": {w: [i] for i, w in enumerate(line.split())}}
+        self.assertEqual(rosauto.abstract_from_openalex(work), "")
+        crossref = json.dumps({"message": {"abstract": "<jats:p>We test &amp; report coverage.</jats:p>"}})
+        fetch = api({"api.openalex.org": (200, json.dumps(work)), "api.crossref.org/works/": (200, crossref)})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "abstract-only")
+        self.assertIn("SOURCE: Crossref abstract", self.text())
+        self.assertTrue(self.text().endswith("We test & report coverage.\n"))
+
     def test_unconfigured_optional_routes_are_skipped_and_the_paper_handed_to_a_human(self):
         level = rosauto.fetch_text(self.proj, KEY, api({"api.openalex.org": (200, json.dumps(ABSTRACT))}), files({}))
         self.assertEqual(level, "abstract-only")

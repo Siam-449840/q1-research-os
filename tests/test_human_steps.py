@@ -207,6 +207,16 @@ class TestHumanSteps(ProjectCase):
                 self.write("literature/SEARCH_PROTOCOL.md", "# another protocol\n")
                 self.assertIn("NEXT ACTION: rosctl packet literature", quiet(rosctl.main, ["next"])[1])
 
+    def test_a_source_text_nobody_fetched_blocks_where_the_reading_is_judged(self):
+        self.write("literature/text/k.txt", "ACCESS: full-text\n\nInvented reading.\n")
+        state = rosctl.load_state(self.proj)
+        for stage in (rosstages.stage_understanding, rosstages.stage_literature):
+            self.assertIn("literature/text/k.txt was not produced by `rosctl fetch-text`", " ".join(stage(self.proj, state).blockers))
+        rosctl.record_outputs(self.proj, ["rosctl", "fetch-text", "k"], {})
+        self.assertEqual(rosctl.check_source_origin(self.proj).blockers, [])
+        self.write("literature/text/k.txt", "ACCESS: full-text\n\nInvented reading, changed.\n")
+        self.assertEqual(len(rosctl.check_source_origin(self.proj).blockers), 1)
+
     def test_a_stage_whose_checks_fail_can_be_sent_back_with_reasons(self):
         with mock.patch.object(rosctl, "approval_refusal", return_value=""), mock.patch("builtins.input", side_effect=["read the three papers", ""]):
             self.assertEqual(quiet(rosctl.main, ["approve", "literature"])[0], 1)
