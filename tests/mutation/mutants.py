@@ -1888,7 +1888,8 @@ PHASES.update({
                   ('bin/rosstages.py', '    reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])\n', ''),
                  ]},
  'studio_first_use': {'tests': ['tests.test_studio_first_use'],
-             'mutants': [
+             'mutants': [('bin/rosstudio.py', '    refused = not hit and any(', '    refused = False and any('),
+              
                   ('bin/rosstudio.py', '        if not parent.is_absolute():', '        if False:'),
                   ('bin/rosstudio.py', '        if not parent.parent.is_dir():', '        if False:'),
                   ('bin/rosstudio.py', '        if damaged:\n            return 200', '        if False:\n            return 200'),

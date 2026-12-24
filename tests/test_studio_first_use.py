@@ -80,6 +80,17 @@ class TestLongJobs(ProjectCase):
         self.assertLess(time.time() - began, 10)
         self.assertIn("[stopped by you in the Studio]", out["text"])
 
+    def test_a_brain_without_permission_is_not_shown_as_finished(self):
+        said = ("The shell command was blocked because it contains two operations that need approval: `echo b`.",  # real answers of Claude Code
+                "Both the shell commands and the file edits were blocked because they need write permission, which hasn't been granted in this session.",
+                "Once you grant write permission (or approve the Bash command), I can go on.")
+        for line in said:
+            cp = rosstudio.finish_checkpoint(self.proj, {"stage": "intake"}, [line], 0)
+            self.assertEqual((cp["status"], cp["reason"]), ("stopped_error", rosstudio.NO_PERMISSION), line)
+        for line in ("The gate passes. The stage needs your approval: rosctl approve protocol.", "Permission to reuse Figure 2 is not needed.",
+                     "The dataset licence grants permission to share.", "The protocol requires the researcher's approval."):
+            self.assertEqual(rosstudio.finish_checkpoint(self.proj, {"stage": "intake"}, [line], 0)["status"], "finished", line)
+
     def test_a_brain_that_died_with_the_app_is_not_shown_as_working(self):
         rosstudio.save_checkpoint(self.proj, {"stage": "intake", "agent": "claude", "agent_name": "Claude Code",
                                               "status": "running", "task": "t"})

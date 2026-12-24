@@ -1039,6 +1039,15 @@ QUOTA_RE = re.compile(
     r"token limit (exceeded|reached)|overloaded_error|upgrade (your plan|to pro)", re.I)
 
 
+# A brain started without a window cannot be asked: it says so in its answer and ends with exit code 0, nothing done.
+NO_PERMISSION_RE = re.compile(
+    r"permission[^.\n]{0,40}\b(?:hasn.t|haven.t|not|wasn.t)\b[^.\n]{0,20}\bgranted|\bgrant (?:me )?(?:write |edit |file |shell |the )?permission|"
+    r"\b(?:shell |bash )?(?:commands?|edits?|operations?)\b[^.\n]{0,80}\b(?:need|requires?|blocked because)\b[^.\n]{0,30}\b(?:approval|permission)|"
+    r"\bneeds? (?:shell|bash|write) (?:approval|permission)", re.I)
+NO_PERMISSION = ("the AI had no permission to change files or run commands, so nothing was done. Open it in its own window (it asks you there), "
+                 "or allow it to work alone in its own settings (Claude Code: auto mode)")
+
+
 def quota_hit(lines: List[str]) -> str:
     """The line that shows the brain ran out of quota, from the last 60 lines; '' if none."""
     for line in reversed(lines[-60:]):
@@ -1079,8 +1088,9 @@ def clear_checkpoint(root: Path) -> None:
 def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int]) -> dict:
     """Classify how a brain's run ended and keep the evidence: paused (quota), stopped (error) or finished."""
     hit = quota_hit(lines)
-    status = "paused_quota" if hit else ("finished" if code == 0 else "stopped_error")
-    return save_checkpoint(root, {**cp, "status": status, "reason": hit or (f"exit code {code}" if code else ""),
+    refused = not hit and any(NO_PERMISSION_RE.search(ln) for ln in lines[-60:])
+    status = "paused_quota" if hit else ("finished" if code == 0 and not refused else "stopped_error")
+    return save_checkpoint(root, {**cp, "status": status, "reason": hit or (NO_PERMISSION if refused else f"exit code {code}" if code else ""),
                                   "tail": [ln[:400] for ln in lines[-40:]], "ended": time.time()})
 
 
