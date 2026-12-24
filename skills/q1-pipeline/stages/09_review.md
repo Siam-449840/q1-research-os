@@ -13,6 +13,8 @@ Subject the manuscript to four independent adversarial reviewers (`editor`, `met
    rosctl context review --check
    ```
    - **If `rosctl context review --check` fails:** stop and fix the summary first.
+   Then ask a cold reader (`C146`): `rosctl cold-reader --brain <claude|codex|opencode>`, or `rosctl cold-reader`, paste `review/COLD_READER_PACKET.md` into a new chat and save the answer with `rosctl cold-reader --answer <file> --reader "<model id or human: name>"`. Never answer it yourself: you know the study.
+   - **If an answer begins with NOT STATED or misreads the study:** rewrite the title, abstract or last Introduction paragraph and ask a NEW reader; never edit the report.
 2. Run four independent reviews in fresh contexts (giving ONLY `manuscript/`, `manuscript/figures/`, `refs/refs.bib`, `.ros/core/Q1_RUBRIC.md`, `.ros/domain/REPORTING.md`, `.ros/domain/PITFALLS.md`, and `submission/JOURNAL_PROFILE.md`) and write (>= 150 words each):
    - `review/REVIEW_editor_vN.md` (with `SCORE|<dimension>|<1-5>|<file:line evidence>` for all 15 dimensions)
    - `review/REVIEW_methods_vN.md`

@@ -83,8 +83,8 @@ STAGE_LEDGERS: Dict[str, List[str]] = {
         "ledgers/FIGURE_MANIFEST.csv", "ledgers/RUN_LOG.csv",
     ],
     "manuscript": [
-        "PROPOSAL.md", "protocol/PROTOCOL.md", "submission/JOURNAL_PROFILE.md", "submission/REQUIREMENTS.csv",
-        "ledgers/NUMBER_PROVENANCE.csv", "ledgers/CLAIM_SUPPORT.csv", "ledgers/FIGURE_MANIFEST.csv",
+        "PROPOSAL.md", "protocol/PROTOCOL.md", "manuscript/ARGUMENT_MAP.md", "submission/JOURNAL_PROFILE.md",
+        "submission/REQUIREMENTS.csv", "ledgers/NUMBER_PROVENANCE.csv", "ledgers/CLAIM_SUPPORT.csv", "ledgers/FIGURE_MANIFEST.csv",
         "ledgers/PROTOCOL_EXECUTION.csv", "ledgers/AI_USAGE_LOG.csv", "refs/refs.bib",
     ],
     "review": [  # blind review: never PROPOSAL.md (core/prompts/review_panel.md); the page and the rubric instead
@@ -102,7 +102,7 @@ STAGE_LEDGERS: Dict[str, List[str]] = {
         "manuscript/manuscript.md", "ledgers/FIGURE_MANIFEST.csv", "ledgers/AI_USAGE_LOG.csv", "refs/refs.bib",
     ],
     "revision": [
-        "PROPOSAL.md", "protocol/PROTOCOL.md", "review/ISSUES.csv", "review/RESPONSE_TO_REVIEWERS.md",
+        "review/DECISION_LETTER.md", "PROPOSAL.md", "protocol/PROTOCOL.md", "review/ISSUES.csv", "review/RESPONSE_TO_REVIEWERS.md",
         "manuscript/manuscript.md", "ledgers/CLAIM_SUPPORT.csv", "ledgers/NUMBER_PROVENANCE.csv",
     ],
 }

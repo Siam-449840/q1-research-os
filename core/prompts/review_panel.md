@@ -20,6 +20,7 @@
 ## Output Contract (`{{output_file}}`)
 1. First metadata line MUST be: `Reviewer: {{reviewer_id}}` (must not be `self`, `author`, or a drafting model if serving as the independent reviewer [C47]).
 2. Body >= 150 words listing `MAJOR` and `MINOR` defects with exact `file:line` locations and concrete fixes.
+   The `editor` also judges what no program can: does the last Introduction paragraph name a specific gap, the question and what was done, with a part in Results for each contribution; does the abstract claim in words more than Results shows; which paragraphs hold two ideas, jump, repeat a point or use a term before it is explained.
 3. End with exact `SCORE` lines (`editor` scores all 15 dimensions from `.ros/core/Q1_RUBRIC.md`):
    `SCORE|<dimension_id>|<1-5>|<evidence with file:line>`
 4. Verify with `rosctl check review` and `rosctl check reviewers`.
