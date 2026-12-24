@@ -21,7 +21,7 @@ $Bin = Join-Path $env:LOCALAPPDATA "q1-research-os\bin"
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 Say "Writing rosctl.cmd into $Bin"
 # UTF-8 without BOM, and the console told so before the line with the paths: a folder or user name may be in any language
-$cmd = "@echo off`r`n@chcp 65001 >nul`r`n`"$pyExe`" `"$Here\bin\rosctl.py`" %*`r`n"
+$cmd = "@echo off`r`n@chcp 65001 >nul`r`n`"$($pyExe -replace '%', '%%')`" `"$($Here -replace '%', '%%')\bin\rosctl.py`" %*`r`n"
 [IO.File]::WriteAllText((Join-Path $Bin "rosctl.cmd"), $cmd, (New-Object Text.UTF8Encoding $false))
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

@@ -1429,6 +1429,8 @@ PHASES.update({
                      ('packaging/release_guard.py', '        changed = diff.stdout.split()', '        changed = []'),
                      ('packaging/release_guard.py', 'return bool(re.search(r"^BETA = True', 'return not bool(re.search(r"^BETA = True'),
                      ('.github/workflows/release.yml', 'KIND=(--prerelease)', 'KIND=()'),
+                     ('bin/rosstudio.py', 'BAT_HEAD = ["@echo off", "chcp 65001 >nul"]', 'BAT_HEAD = ["@echo off", "rem"]'),
+                     ('bin/rosstudio.py', '''str(value).replace("%", "%%") + \'"\'''', '''str(value) + \'"\''''),
                      ('.github/workflows/release.yml', '            --notes-file notes.md', '            --notes-file packaging/RELEASE_NOTES.md'),
                      ('.github/workflows/release.yml', '    branches: [main]\n', ''),
                      ('.github/workflows/release.yml', "    if: needs.version.outputs.publish == 'true'\n", "    if: startsWith(github.ref, 'refs/tags/v')\n"),

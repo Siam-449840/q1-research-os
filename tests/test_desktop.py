@@ -324,6 +324,27 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class TestWindowsLaunchers(unittest.TestCase):
+    """cmd reads a batch file in the computer's old code page: without `chcp 65001` no path with Bangla letters starts."""
+
+    def test_every_batch_file_works_with_a_path_in_any_language(self):
+        import rosstudio
+        with tempfile.TemporaryDirectory() as tmp:
+            place = Path(tmp) / "আমার 100% গবেষণা"
+            place.mkdir()
+            rosctl_py = place / "rosctl.py"
+            with mock.patch.object(rosstudio, "platform_name", return_value="windows"), \
+                    mock.patch.object(rosstudio, "ROSCTL", rosctl_py), mock.patch.object(rosstudio, "cache_dir", return_value=place):
+                bats = [rosstudio.make_shortcut(place), Path(rosstudio.shim_command()), rosstudio.terminal_script(place, ["x"], "t", [])[0]]
+                agent = {"id": "claude", "kind": "cli", "name": "Claude Code", "cli_found": "claude", "interactive": []}
+                bats.append(Path(rosstudio.agent_window(agent, place, "hello")[-1]))
+            self.assertEqual([b.suffix for b in bats], [".bat", ".cmd", ".bat", ".bat"])
+            for bat in bats:
+                lines = bat.read_bytes().decode("utf-8").splitlines()
+                self.assertEqual(lines[:2], ["@echo off", "chcp 65001 >nul"], bat.name)
+                self.assertIn("100%% গবেষণা", "\n".join(lines[2:]), bat.name)
+
+
 class TestReleaseGuard(unittest.TestCase):
     """Main auto-releases the app; a shipped change under an already released VERSION is refused."""
 

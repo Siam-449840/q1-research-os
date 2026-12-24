@@ -837,6 +837,13 @@ def _write_script(lines: List[str], suffix: str, encoding: str = "utf-8") -> Pat
     return path
 
 
+BAT_HEAD = ["@echo off", "chcp 65001 >nul"]  # cmd reads a batch file in its old code page; from line 3 on it reads UTF-8
+
+
+def _bat_quote(value: object) -> str:
+    return '"' + str(value).replace("%", "%%") + '"'
+
+
 def _ps_quote(value: object) -> str:
     s = str(value).replace("'", "''")
     for cp in (0x2018, 0x2019, 0x201A, 0x201B):  # PowerShell treats Unicode curly quotes as single-quote delimiters
@@ -856,8 +863,7 @@ def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -
                     "& " + " ".join(_ps_quote(a) for a in argv),
                     "Write-Host ''", "Read-Host 'Press Enter to close this window' | Out-Null"]
         ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
-        ps1_bat = str(ps1).replace("%", "%%")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
+        bat = _write_script([*BAT_HEAD, f"powershell -NoProfile -ExecutionPolicy Bypass -File {_bat_quote(ps1)}"], ".bat")
         return bat, ["cmd", "/c", "start", "", str(bat)]
     # a new window starts with the login settings: name the same key and settings folders as this app uses
     same = [f"export {k}={shlex.quote(os.environ[k])}" for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME") if os.environ.get(k)]
@@ -1077,8 +1083,8 @@ def rosctl_shim_dir() -> Path:
     """
     folder = cache_dir() / "bin"
     folder.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        body, name = f'@echo off\r\n"{sys.executable}" "{ROSCTL}" %*\r\n', "rosctl.cmd"
+    if platform_name() == "windows":
+        body, name = "\r\n".join([*BAT_HEAD, f"{_bat_quote(sys.executable)} {_bat_quote(ROSCTL)} %*", ""]), "rosctl.cmd"
     else:
         body, name = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(ROSCTL))} "$@"\n', "rosctl"
     shim = folder / name
@@ -1090,7 +1096,7 @@ def rosctl_shim_dir() -> Path:
 
 def shim_command() -> str:
     folder = rosctl_shim_dir()
-    return str(folder / ("rosctl.cmd" if os.name == "nt" else "rosctl"))
+    return str(folder / ("rosctl.cmd" if platform_name() == "windows" else "rosctl"))
 
 
 def agent_env() -> Dict[str, str]:
@@ -1117,8 +1123,7 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
                     f"Set-Location -LiteralPath {_ps_quote(root)}",
                     "& " + " ".join([_ps_quote(cli), *(_ps_quote(x) for x in flag), "$p"])]
         ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
-        ps1_bat = str(ps1).replace("%", "%%")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
+        bat = _write_script([*BAT_HEAD, f"powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File {_bat_quote(ps1)}"], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
     inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
              f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
@@ -1144,7 +1149,7 @@ def make_shortcut(desktop: Optional[Path] = None) -> Path:
     py = sys.executable
     if plat == "windows":
         target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.bat"
-        rosio.atomic_write_text(target, f'@echo off\r\nstart "" /min "{py}" "{ROSCTL}" studio\r\n')
+        rosio.atomic_write_text(target, "\r\n".join([*BAT_HEAD, f'start "" /min {_bat_quote(py)} {_bat_quote(ROSCTL)} studio', ""]))
     elif plat == "mac":
         target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.command"
         rosio.atomic_write_text(target, f"#!/bin/bash\nexec {shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\n")
