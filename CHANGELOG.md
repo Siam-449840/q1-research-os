@@ -98,6 +98,8 @@ button was pressed. What broke was fixed at its cause.
 - The AI's own core concepts or notes pasted as the researcher's words are found, and a reviewer line that names the drafting model blocks.
   Cited sources without a saved text are named. A stage can be sent back with several points, also when its checks fail, and
   `rosctl next` then asks for that work first.
+- The stage brief shows the proposal's question while the protocol is still the template; "how much better is A" is a leading question;
+  a fixed test sequence counts as control of multiple tests.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.
 - Track A: `rosctl next` tells the AI to ask for the researcher's idea, and the reading list holds the brief. Europe PMC is searched in
   titles and abstracts (the log shows what was sent). A row taken over after an interruption stays on record for the next approval.

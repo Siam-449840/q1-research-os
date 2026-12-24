@@ -474,7 +474,11 @@ def cmd_import_proposal(args: argparse.Namespace) -> int:
     print(f"Lint: score {proposal_score(rep)}/100, {len(rep.blockers)} blocker(s). Report: proposal/IMPORT_REPORT.md")
     if not untouched:
         print("PROPOSAL.md already had your text, so it was left unchanged; merge from proposal/PROPOSAL.imported.md.")
-    print("Next: ask the agent to restructure it into the template with the q1-proposal skill; it must not invent content.")
+    if untouched and not rep.blockers:
+        print("Next: rosctl gate intake")
+    else:
+        print("Next: ask the agent to work in the blockers of that report with the q1-proposal skill (it must not invent content), then: "
+              "rosctl lint-proposal")
     return 0
 
 

@@ -218,7 +218,7 @@ def _lint_methods(sections: Dict[str, str], rep: Report) -> None:
                      r"conformal|ensemble spread", low):  # a bare "Uncertainty:" label is not a plan
         rep.block("plan uncertainty quantification (CIs, bootstrap, posterior intervals) [C67]")
     if not re.search(r"holm|bonferroni|false discovery|\bfdr\b|benjamini|hochberg|single confirmatory|"
-                     r"one confirmatory|hierarchical testing|gatekeeping", low):
+                     r"one confirmatory|hierarchical testing|gate-?keeping|fixed[- ]sequence|closed test|intersection-union", low):
         rep.block("state how multiple comparisons are controlled (or that there is a single confirmatory test) [C67]")
 
 

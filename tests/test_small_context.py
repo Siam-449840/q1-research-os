@@ -94,6 +94,13 @@ class TestMemory(SmallContextCase):
         self.assertNotIn("decision number 4 ", text)
         self.assertIn("(4 older ones:", text)
 
+    def test_the_template_of_the_protocol_does_not_hide_the_question(self):
+        self.write("protocol/PROTOCOL.md", (rosctl.FRAMEWORK_ROOT / "templates/project/protocol/PROTOCOL.md").read_text(encoding="utf-8"))
+        text = "\n".join(ctx.research_memory(self.proj, "literature", rosctl.load_state(self.proj)))
+        self.assertNotIn("exactly as in PROPOSAL.md", text)
+        for label in ("RQ1", "H1"):
+            self.assertRegex(text, rf"- `PROPOSAL\.md:\d+` {label}\b")
+
     def test_the_blind_reviewer_sees_neither_proposal_nor_decisions(self):
         self.decide(2)
         text = "\n".join(ctx.research_memory(self.proj, "review", rosctl.load_state(self.proj)))

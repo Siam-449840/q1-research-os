@@ -683,7 +683,7 @@ def check_protocol_requirements(protocol: str) -> Findings:
     return blockers, []
 
 
-LEADING_RQ = re.compile(r"\bRQ\d+:\*{0,2}\s*(why\b|how (much|far|greatly) (does|do|will|can) .{0,80}\b(improve|increase|reduce|enhance|boost)|to (prove|show|demonstrate) that)", re.I)
+LEADING_RQ = re.compile(r"\bRQ\d+:\*{0,2}\s*(why\b|how (much|far|greatly) (does|do|will|can) .{0,80}\b(improve|increase|reduce|enhance|boost)|how much (better|worse|superior) (is|are|does|do)\b|to (prove|show|demonstrate) that)", re.I)
 
 
 def check_neutral_questions(proposal: str) -> Findings:

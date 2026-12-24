@@ -186,6 +186,7 @@ class TestSearchControls(ProjectCase):
 class TestDesignControls(unittest.TestCase):
     def test_leading_research_question_is_blocked(self):
         self.assertTrue(rosqa.check_neutral_questions("**RQ1:** Why does biochar increase rice yield?")[0])
+        self.assertTrue(rosqa.check_neutral_questions("**RQ1:** How much better is weight A than weight B for this?")[0])
         self.assertTrue(rosqa.check_neutral_questions("We aim to prove that biochar works.")[0])
         self.assertEqual(rosqa.check_neutral_questions("**RQ1:** What is the effect of biochar on rice yield?")[0], [])
 

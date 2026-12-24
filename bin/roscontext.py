@@ -279,6 +279,8 @@ def _cut(text: str, limit: int) -> str:
 def _labelled(root: Path, rel: str, prefix: str) -> Dict[str, str]:
     """{label: "`file:line` own words"} for the first definition of every RQ1/H1/A1 in a file, copied, not summarised."""
     text = protocol_core(root) if rel.startswith("protocol/") else read_text(root / rel)
+    for ph in placeholders(text):  # an RQ1 inside the template's <...> is no definition; lines keep their numbers
+        text = text.replace(ph, re.sub(r"[^\n]", " ", ph))
     out: Dict[str, str] = {}
     for label in sorted(set(re.findall(rf"\b{prefix}\d+\b", text)), key=lambda x: int(x[len(prefix):])):
         m = re.search(rf"\b{label}\b\**\s*[:|.(]", text) or re.search(rf"\b{label}\b", text)
