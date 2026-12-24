@@ -61,9 +61,10 @@ if [ "${WITH_EXTRAS}" = 1 ]; then
   read -r CS_URL CS_COMMIT <<<"$(lock claude-scholar)"
   fetch scientific-agent-skills "${KD_URL}" "${KD_COMMIT}"
   fetch claude-scholar "${CS_URL}" "${CS_COMMIT}"
-  # Curated subset: enough for the whole pipeline without flooding the agent with 280+ skills.
-  KD_SKILLS="literature-review citation-management hypothesis-generation experimental-design statistical-analysis statistical-power statsmodels scikit-learn shap exploratory-data-analysis scientific-visualization matplotlib seaborn scientific-writing peer-review scholar-evaluation scientific-critical-thinking venue-templates geopandas geomaster polars pymc uncertainty-and-units"
-  CS_SKILLS="writing-anti-ai paper-self-review review-response results-analysis citation-verification publication-chart-skill"
+  # Curated subset: enough for the whole pipeline without flooding the agent with 280+ skills. Left out on purpose (docs/SETUP_GUIDE.md):
+  # skills that scrape Google Scholar, ask for paid AI images or hide that an AI wrote.
+  KD_SKILLS="hypothesis-generation experimental-design statistical-analysis statistical-power statsmodels scikit-learn shap exploratory-data-analysis scientific-visualization matplotlib seaborn scientific-writing peer-review scholar-evaluation scientific-critical-thinking venue-templates geopandas geomaster polars pymc uncertainty-and-units"
+  CS_SKILLS="paper-self-review review-response results-analysis publication-chart-skill"
   for s in ${KD_SKILLS}; do
     src="${DATA_DIR}/vendor/scientific-agent-skills/skills/${s}"
     [ -d "${src}" ] && [ ! -e "${DATA_DIR}/extra-skills/${s}" ] && cp -R "${src}" "${DATA_DIR}/extra-skills/${s}" || true

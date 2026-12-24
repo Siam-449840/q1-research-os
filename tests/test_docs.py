@@ -111,6 +111,16 @@ class TestBanglaGuide(unittest.TestCase):
             self.assertIn(cmd, GUIDE_BN, cmd)
 
 
+class TestExtraSkills(unittest.TestCase):
+    def test_every_installed_extra_skill_has_its_row_and_the_refused_ones_stay_out(self):
+        lists = re.findall(r'^  (?:KD|CS)_SKILLS="([^"]+)"', (FW / "install.sh").read_text(encoding="utf-8"), re.M)
+        skills = " ".join(lists).split()
+        guide = (FW / "docs/SETUP_GUIDE.md").read_text(encoding="utf-8")
+        self.assertEqual([s for s in skills if f"`{s}`" not in guide], [])
+        self.assertIn(f"curated {len(skills)}-skill pack", guide)
+        self.assertEqual(set(skills) & {"literature-review", "citation-management", "citation-verification", "writing-anti-ai"}, set())
+
+
 class TestReadmeCounts(unittest.TestCase):
     """Section 4: every README count (stages, approvals, controls, errors, disciplines, skills, prompts, tests, mutants)
     is verified against live code and CSVs so numbers never go stale."""
