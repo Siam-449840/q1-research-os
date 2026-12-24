@@ -198,7 +198,7 @@ class TestHumanSteps(ProjectCase):
         self.assertIn("stands word for word in literature/text/k.txt", self.blockers(self.understanding(own, "", "", real)))
 
     def test_a_no_can_carry_its_reason_to_the_ai(self):
-        with mock.patch("builtins.input", side_effect=["no", "read Tan 2015 again, page 4", "name the crop", ""]):
+        with mock.patch("builtins.input", side_effect=["no", "read Tan 2015 again, page 4", "ok", "name the crop", "", "yes"]):
             self.assertIsNone(quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))[0])
         with mock.patch("builtins.input", side_effect=["y"]):  # a typing slip is no decision
             quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))
@@ -214,6 +214,13 @@ class TestHumanSteps(ProjectCase):
                 self.write("literature/SEARCH_PROTOCOL.md", "# another protocol\n")
                 self.assertIn("NEXT ACTION: rosctl packet literature", quiet(rosctl.main, ["next"])[1])
 
+    def test_what_is_typed_after_a_no_by_mistake_is_not_saved(self):
+        for typed in (["my secret pass phrase", "I APPROVE literature"], ["my secret pass phrase", "", "no"], ["yes", ""]):
+            with mock.patch("builtins.input", side_effect=typed):
+                out = quiet(lambda: rosctl.send_back(self.proj, "literature", "H01"))[1]
+            self.assertFalse((self.proj / rosctl.RETURNED).exists(), typed)
+            self.assertIn("never your passphrase", out)
+
     def test_a_source_text_nobody_fetched_blocks_where_the_reading_is_judged(self):
         self.write("literature/text/k.txt", "ACCESS: full-text\n\nInvented reading.\n")
         state = rosctl.load_state(self.proj)
@@ -225,7 +232,7 @@ class TestHumanSteps(ProjectCase):
         self.assertEqual(len(rosctl.check_source_origin(self.proj).blockers), 1)
 
     def test_a_stage_whose_checks_fail_can_be_sent_back_with_reasons(self):
-        with mock.patch.object(rosctl, "approval_refusal", return_value=""), mock.patch("builtins.input", side_effect=["read the three papers", ""]):
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""), mock.patch("builtins.input", side_effect=["read the three papers", "", "yes"]):
             self.assertEqual(quiet(rosctl.main, ["approve", "literature"])[0], 1)
         self.assertIn("[checks] read the three papers", rosctl.sent_back(self.proj, rosctl.load_state(self.proj), "literature")[0])
 
@@ -236,8 +243,12 @@ class TestHumanSteps(ProjectCase):
         self.assertEqual(rosstages.copied_from(self.proj, plain, text.replace(plain, " ")), "another section of the same file")
         self.write("notes/options.md", plain)
         self.assertEqual(rosstages.copied_from(self.proj, plain), "notes/options.md")
-        rosstages.log_ai_use(self.proj, {"timestamp_utc": "2026-12-24T00:00:00Z", "tool": "x", "model": "claude-opus-5", "purpose": "drafting"})
-        for name, blocked in (("simulated examiner, claude-opus-5, same session", True), ("claude-opus-5-5", False), ("A. Person", False)):
+        (self.proj / "notes/options.md").unlink()
+        self.write("literature/NOVELTY_VERDICT.md", plain)
+        self.assertEqual(rosstages.copied_from(self.proj, plain), "literature/NOVELTY_VERDICT.md")
+        rosstages.log_ai_use(self.proj, {"timestamp_utc": "2026-12-24T00:00:00Z", "tool": "Claude Code", "model": "claude-opus-5", "purpose": "drafting"})
+        for name, blocked in (("simulated examiner, claude-opus-5, same session", True), ("claude-opus-5-5", False), ("A. Person", False),
+                              ("Opus 5", True), ("Opus 5.5", False), ("Claude Code", True), ("claude-sonnet-5", False)):
             self.write("review/PRE_REVIEW_literature.md", f"Reviewer: {name}\nVerdict: proceed\n" + " ".join(f"point{i} argued" for i in range(99)))
             found = " ".join(rosstages.check_pre_review(self.proj, "literature").blockers)
             self.assertEqual("already worked on this project" in found, blocked, name)

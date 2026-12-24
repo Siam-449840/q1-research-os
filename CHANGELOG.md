@@ -105,6 +105,7 @@ button was pressed. What broke was fixed at its cause.
 - A source text that nobody fetched blocks at the understanding and literature stages, not first at the analysis.
 - An abstract that OpenAlex lacks is taken from Crossref; a citation line is no abstract.
 - The packet of the literature stage lists the closest works with the claimed overlap, what was read and what they found.
+- What is typed after a "no" is shown again and saved only after "yes", so a passphrase typed there by mistake stays out of the files.
 - "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.

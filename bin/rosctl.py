@@ -970,12 +970,20 @@ MAX_RETURN_POINTS = 30
 
 def send_back(root: Path, stage: str, cid: str) -> None:
     """A 'no' may carry its reason to the AI: `rosctl next` shows it until the stage is approved."""
-    print("  What must change first? One point per line for the AI; an empty line ends.")
-    points = 0
-    while points < MAX_RETURN_POINTS and (why := input("  > ").strip()):
-        rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
-        points += 1
-    if points:
+    print(f"  Not approved. What must change first? One point per line, in at least three words; an empty line ends.\n"
+          f"  What you type here is for the AI and is saved as plain text in {RETURNED}: never your passphrase.")
+    points: List[str] = []
+    while len(points) < MAX_RETURN_POINTS and (why := input("  > ").strip()):
+        if re.match(r"I (?:APPROVE|ACCEPT)\b", why):
+            print("  This is not the approval: nothing was approved and nothing was saved. Run the command again.")
+            return
+        if len(why.split()) < 3:
+            print("  Not taken: say it in at least three words.")
+            continue
+        points.append(why)
+    if points and input(f"  Save these {len(points)} point(s) for the AI? (type yes or no): ").strip().lower() == "yes":
+        for why in points:
+            rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
         print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
 
 
@@ -1003,7 +1011,7 @@ def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
         answer = input(f"  [{cid}] {text} (type yes or no): ").strip().lower()
         if answer != "yes":
             hint = " (type the full word 'yes' to confirm)" if answer in {"y", "ye", "ok"} else ""
-            print(f"  [{cid}] not confirmed{hint}. Nothing was recorded; do the check, then run approve again.")
+            print(f"  [{cid}] not confirmed{hint}. No approval was recorded; do the check, then run approve again.")
             if not hint:
                 send_back(root, stage, cid)
             return None
