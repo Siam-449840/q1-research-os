@@ -789,7 +789,7 @@ function handOver(ov, d) {
     const a = names.find(x => x.id === S.agentSel), other = a.kind === "other";
     const idea = ov.current === "intake" && ov.track !== "B";
     box.replaceChildren(el("div", {}, noteBox(t(idea ? "idea_l" : "note_l"), t(idea ? "idea_p" : "note_task_p")), el("p", {class: "muted"}, t("f1_d")),
-      usable.length ? null : el("div", {class: "callout warn"}, t("none_found"), " ", el("button", {class: "btn small", on: () => go("assistant")}, t("get_it"))),
+      usable.length ? null : el("div", {class: "callout warn", style: "margin-bottom:12px"}, t("none_found"), " ", el("button", {class: "btn small", on: () => go("assistant")}, t("get_it"))),
       names.length > 1 ? el("div", {class: "picks", role: "group"}, names.map(x => el("button", {class: "pickb" + (x.id === a.id ? " on" : ""), "aria-pressed": String(x.id === a.id),
         on: () => { S.agentSel = x.id; localStorage.setItem("ros_agent", x.id); draw(); }}, x.name.replace(" (agy)", "")))) : null,
       el("div", {class: "row"},
@@ -1009,7 +1009,7 @@ const VIEWS = {
   async checks(v) {
     const ov = S.overview;
     v.append(el("div", {class: "card"}, el("div", {class: "row"},
-      el("div", {style: "flex:1"}, el("h2", {style: "margin:0"}, `${t("checks_saved")}: ${stageTitle(ov.current)}`),
+      el("div", {style: "flex:1 1 220px"}, el("h2", {style: "margin:0"}, `${t("checks_saved")}: ${stageTitle(ov.current)}`),
         el("div", {class: "muted small"}, ov.blocked_at ? ago(ov.blocked_at) : t("never_checked"))),
       el("button", {class: ov.items.length ? "btn" : "btn primary", on: () => checkStage()}, icon("checks"), t("run_full")),
       el("button", {class: "btn", on: async () => { const box = document.getElementById("liveBox"); box.replaceChildren(el("div", {class: "empty"}, el("div", {class: "spin", style: "margin:0 auto 10px"}), t("checking")));
@@ -1131,7 +1131,7 @@ const VIEWS = {
     const own = tools.tools.filter(x => !x.service), gone = own.filter(x => !x.found && x.group !== "large");
     const row = x => el("li", {}, el("span", {class: "mark " + (x.found ? "ok" : x.group === "large" ? "" : "bad")}, x.found ? "✓" : x.group === "large" ? "·" : "!"),
       el("div", {class: "tl"}, el("b", {}, x.id), x.group === "large" && !x.found ? el("span", {class: "chip"}, t("tl_opt")) : null, el("div", {class: "small muted"}, x.purpose),
-        !x.found && x.last ? el("div", {class: "small reason"}, el("b", {}, t("tl_reason") + " "), x.last === "installed" ? t("tl_done_restart") : x.last, " ", el("button", {class: "link", on: e => copyText(`${x.id}: ${x.last}`, e.currentTarget)}, t("copy"))) : null,
+        !x.found && x.last ? el("div", {class: "small reason"}, el("b", {}, t("tl_reason") + " "), x.last === "installed" ? t("tl_done_restart") : x.last.split(". Do it by hand:")[0], " ", el("button", {class: "link", on: e => copyText(`${x.id}: ${x.last}`, e.currentTarget)}, t("copy"))) : null,
         !x.found && x.step && (!x.auto || x.last) ? el("div", {class: "small"}, t("tl_by_hand"), " ", x.step.startsWith("http") ? el("a", {href: x.step, target: "_blank", rel: "noopener noreferrer"}, x.step) : el("code", {}, x.step), " ", el("button", {class: "link", on: e => copyText(x.step, e.currentTarget)}, t("copy"))) : null));
     v.append(el("div", {class: "card", style: "margin-top:16px"}, el("div", {class: "row"}, el("h2", {style: "margin:0;flex:1"}, t("s_tools")),
         el("span", {class: "chip " + (gone.length ? "warn" : "ok")}, gone.length ? t("tl_missing", {n: gone.length}) : "✓ " + t("tl_all"))),

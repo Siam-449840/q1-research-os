@@ -59,10 +59,11 @@ class TestOwnerItems(ProjectCase):
         got = self.items("[x] PROPOSAL.md is not approved: run `rosctl approve proposal` [C101]",
                          "[x] the test lock is not the recorded one: the owner reviews the tests and runs `rosctl relock-tests`",
                          "[x] '## In my own words' has 0 words; the owner explains the problem [C81]",
+                         "[x] understanding/UNDERSTANDING.md:18 placeholder '<your explanation>' [C01]",
                          "[x] @a2020 is not in refs.bib; add it with `rosctl add-ref <DOI>`",
                          "[x] a file was edited outside rosctl: run `rosctl verify-refs` again. On purpose: `rosctl owner-key adopt`")
         self.assertEqual(got, [{"id": "approve", "values": {"stage": "proposal"}}, {"id": "relock-tests", "values": {}},
-                               {"id": "", "values": {}}, None, None])
+                               {"id": "", "values": {}}, {"id": "", "values": {}}, None, None])
 
 
 class TestLongJobs(ProjectCase):

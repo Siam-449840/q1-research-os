@@ -685,7 +685,7 @@ def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]
 
 
 OWNER_WORK = re.compile(r"\b(the|by the) (owner|researcher) (explains|reads|reviews|writes|adds|\('A:'\))|only the (author|researcher)|"
-                        r"needs the owner's own decision")
+                        r"needs the owner's own decision|<your explanation>")
 
 
 def owner_step(blocker: str) -> Optional[dict]:
