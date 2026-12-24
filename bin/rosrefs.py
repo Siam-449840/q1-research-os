@@ -347,6 +347,11 @@ def _openreview_acceptance(url: str, fields: Dict[str, str], fetch: Fetch) -> st
     return "unverified"
 
 
+def _csl_text(value: object) -> str:
+    text = value if isinstance(value, str) else " ".join(map(str, value or []))
+    return " ".join(re.sub(r"<[^>]+>", "", text).split())  # Crossref titles may carry JATS markup
+
+
 def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
     doi = norm_doi(fields["doi"])
     row = {"citekey": key, "doi": doi, "url": fields.get("url", ""), "bib_year": fields.get("year", ""),
@@ -361,9 +366,9 @@ def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
         meta = json.loads(body)
     except ValueError:
         return {**row, "status": "error_bad_response"}
-    reg_title = meta.get("title") if isinstance(meta.get("title"), str) else " ".join(meta.get("title") or [])
-    reg_title = " ".join(re.sub(r"<[^>]+>", "", reg_title).split())  # Crossref titles may carry JATS markup
-    sim = title_similarity(fields.get("title", ""), reg_title) if fields.get("title") else 0.0
+    short, sub = (_csl_text(meta.get(k)) for k in ("title", "subtitle"))
+    sim, reg_title = max((title_similarity(fields["title"], t) if fields.get("title") else 0.0, t)
+                         for t in {short, f"{short}: {sub}" if sub else short})  # some publishers register the two apart
     oa_retracted, oa_pub_doi = _openalex_info(doi, fetch)
     retracted = "yes" if (oa_retracted == "yes" or _csl_retracted(meta)) else oa_retracted
     wtype = work_type(meta)

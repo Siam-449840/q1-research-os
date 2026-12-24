@@ -42,6 +42,22 @@ class TestReferenceVerification(unittest.TestCase):
         row = self.verify("title={Deep learning solves rice yield},\n doi={10.9999/fake.001}", {})
         self.assertEqual(row["status"], "not_found")
 
+    def test_a_title_the_registry_keeps_in_two_fields_is_verified(self):
+        """ACM and Springer register 'ApacheJIT' and its subtitle apart; the BibTeX of the same registry joins them."""
+        meta = {"title": "ApacheJIT", "subtitle": ["a large dataset for just-in-time defect prediction"],
+                "issued": {"date-parts": [[2022]]}, "author": [{"family": "Keshavarz"}]}
+
+        def status(bib_title, **more):
+            fields = {"doi": "10.1145/3524842.3527996", "title": bib_title, "year": "2022", "author": "Keshavarz, Hossein"}
+            return rosrefs.verify_doi("k", fields, fake_fetch({"doi.org": (200, json.dumps({**meta, **more}).encode())}))
+        row = status("ApacheJIT: a large dataset for just-in-time defect prediction")
+        self.assertEqual((row["status"], row["registered_title"]),
+                         ("verified", "ApacheJIT: a large dataset for just-in-time defect prediction"))
+        self.assertEqual(status("ApacheJIT")["status"], "verified")
+        self.assertEqual(status("A survey of deep learning for code review")["status"], "title_mismatch")
+        self.assertEqual(status("ApacheJIT: a study of code review comments in industry")["status"], "title_mismatch")
+        self.assertEqual(status("ApacheJIT", subtitle=[], title="RETRACTED: ApacheJIT")["status"], "retracted")
+
     def test_real_doi_attached_to_wrong_title_is_a_mismatch(self):
         row = self.verify("title={Transformers predict wheat yield in Punjab},\n doi={10.1111/ecog.02881}",
                           {"doi.org/10.1111": (200, CSL), "openalex": (200, "{}")})

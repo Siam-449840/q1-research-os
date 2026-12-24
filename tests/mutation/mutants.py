@@ -1049,6 +1049,12 @@ PHASES = {'v1.5': {'tests': None,
                    ('bin/roschecks.py', '        elif row.get("status") not in rosrefs.OK_STATUSES:', '        elif False:'),
                    ('bin/rosctl.py', '    if not is_tty or env.get("CI"):', '    if False:'),
                    ('bin/rosctl.py', '    if marker:\n        return f"running inside an AI agent session', '    if False:\n        return f"running inside an AI agent session')]},
+ 'split_title': {'tests': ['tests.test_hardening'],
+                  'mutants': [
+                  ('bin/rosrefs.py', 'f"{short}: {sub}" if sub else short})', 'short})'),
+                  ('bin/rosrefs.py', 'for t in {short, f"{short}: {sub}"', 'for t in {f"{short}: {sub}"'),
+                  ('bin/rosrefs.py', '    sim, reg_title = max((', '    sim, reg_title = min(('),
+                  ]},
  'studio_apps': {'tests': ['tests.test_apps', 'tests.test_studio', 'tests.test_v4_apps_http'],
                  'mutants': [
                   ('bin/rosapps.py', '        TCPServer.server_bind(self)\n', '        ThreadingHTTPServer.server_bind(self)\n'),

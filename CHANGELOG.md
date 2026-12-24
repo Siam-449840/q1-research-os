@@ -65,6 +65,7 @@ button was pressed. What broke was fixed at its cause.
 - Windows: the Desktop launcher, `rosctl` and the windows the Studio opens work when your user or folder name has letters
   outside English (Bangla, accents). CI now installs the program on empty Linux, macOS and Windows computers.
 - The Studio opens at once on a Mac without a quick name service (offline, some offices). It could wait half a minute before.
+- A real paper whose publisher registers title and subtitle apart (many ACM and Springer papers) is no longer called a title mismatch.
 
 **Proven by breaking it on purpose**
 - `rosctl selftest [--live]` (Studio: *Test this program*) runs every test of this copy again in throwaway projects, and
