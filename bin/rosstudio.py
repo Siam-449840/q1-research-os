@@ -963,7 +963,7 @@ AGENTS = [
      "how_bn": "প্রজেক্ট ফোল্ডারটি Antigravity-তে খোলে। কাজটি এর agent প্যানেলে পেস্ট করুন।"},
     {"id": "claude", "name": "Claude Code", "maker": "Anthropic", "kind": "cli", "mac_apps": ["Claude"],
      "cli": ["claude"], "reads": ["CLAUDE.md", "AGENTS.md"], "skills": [".claude/skills"],
-     "url": "https://claude.com/claude-code", "headless": ["--strict-mcp-config", "-p"],
+     "url": "https://claude.com/claude-code", "headless": ["--strict-mcp-config", "--tools", "Read,Edit,Write,Bash,PowerShell", "-p"],
      "how": "Starts Claude Code in its own window, inside the project, with the task already typed.",
      "how_bn": "নিজের উইন্ডোতে, প্রজেক্টের ভেতরে, কাজটি লেখা অবস্থায় Claude Code চালু করে।"},
     {"id": "codex", "name": "Codex", "maker": "OpenAI", "kind": "cli", "mac_apps": ["Codex"], "cli": ["codex"],
@@ -1154,8 +1154,9 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
 
 
 def agent_background_argv(agent: dict, prompt: str, root: Path) -> List[str]:
-    """The project's own .mcp.json stays; the user's other connectors do not load: a long tool list can fill a
-    small model's context before the first word."""
+    """The project's own .mcp.json stays; the user's other connectors and the built-in tools no stage needs do not load:
+    their descriptions alone took 18k of a small model's context before the first word. The project's rules file, its
+    deny list and the user's own permission settings load as always."""
     if not agent.get("can_background"):
         raise ValueError(f"{agent['name']} cannot run in the background here")
     own = ["--mcp-config", ".mcp.json"] if agent["id"] == "claude" and (root / ".mcp.json").is_file() else []

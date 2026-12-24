@@ -98,10 +98,13 @@ class TestIndependence(ProjectCase):
     def test_a_background_run_loads_only_the_projects_own_connectors(self):
         agent = {**next(a for a in rosctl.rosstudio.AGENTS if a["id"] == "claude"), "can_background": True, "cli_found": "claude"}
         argv = rosctl.rosstudio.agent_background_argv(agent, "task", self.proj)
-        self.assertEqual(argv, ["claude", "--strict-mcp-config", "-p", "task"])
+        tools = ["--tools", "Read,Edit,Write,Bash,PowerShell"]
+        self.assertEqual(argv, ["claude", "--strict-mcp-config", *tools, "-p", "task"])
+        for off in ("--safe-mode", "--bare", "--setting-sources", "--dangerously-skip-permissions"):  # they drop the rules or the deny list
+            self.assertNotIn(off, argv)
         self.write(".mcp.json", "{}")
         argv = rosctl.rosstudio.agent_background_argv(agent, "task", self.proj)
-        self.assertEqual(argv, ["claude", "--mcp-config", ".mcp.json", "--strict-mcp-config", "-p", "task"])
+        self.assertEqual(argv, ["claude", "--mcp-config", ".mcp.json", "--strict-mcp-config", *tools, "-p", "task"])
         self.assertIn("--strict-mcp-config", rosctl.roseval.LIVE_CLI_SPECS["claude"][1])
 
     def test_reviewing_the_manuscript_is_not_drafting_it(self):
