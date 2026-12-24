@@ -66,7 +66,7 @@ class TestFirstReading(SmallContextCase):
     def test_a_small_file_is_not_pushed_out_by_a_big_one(self):
         self.grow()
         self.write("literature/CLOSEST_WORK.csv", "citekey,overlap\nkey1,the same crop and method\n")
-        self.write(".ros/domain/LOCAL_RULE.md", "# One short rule of this field\n")
+        self.write(".ros/domain/LOCAL_RULE.md", "# One short rule of this field\n" + "Report the plot size and the site.\n" * 9)
         m = ctx.build_reading_manifest(self.proj, "literature", rosctl.load_state(self.proj))
         whole = [f["path"] for f in m["files"] if not f.get("read")]
         self.assertIn("literature/CLOSEST_WORK.csv", whole)

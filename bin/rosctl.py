@@ -1484,8 +1484,8 @@ NEXT_HINTS = [
     ("C141", "rosctl eval run --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
     ("C143", "read the code in analysis/<task>/, then: rosctl bridge verify <task>; then rosctl check bridge"),
     # generic, last: the file still has to be written
-    *((words, "write this file with real content: replace each <...>, enough words, concrete facts from the project's files, no "
-              "filler (a fact you do not have: ask the researcher), then: rosctl next") for words in ("placeholder", "be specific", " words (<")),
+    *((words, "write this file with real content: replace each <...>, concrete facts from the project's files, no filler (unknown: ask "
+              "the researcher), then: rosctl next") for words in ("placeholder", "be specific", " words (<")),
     ("has an unreadable value", "correct that value in submission/JOURNAL_PROFILE.md from the saved guide, then: rosctl check journal"),
     ("[C72]", "correct submission/JOURNAL_PROFILE.md from the saved guide in submission/guide/, then: rosctl check journal"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
@@ -1496,7 +1496,7 @@ NEXT_HINTS = [
 
 MANUAL_FIX = "edit the file as the playbook step says"
 FOR_RESEARCHER = re.compile(r"OWNER|RESEARCHER|INDEPENDENT reviewer|owner runs|the owner's own decision|owner (?:must|re-runs|acknowledges)")
-MAX_GROUP = 8
+MAX_ITEMS, MAX_KINDS = 5, 3  # of the one action, and kinds of other blockers: a small model reads this many times
 
 
 def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
@@ -1512,7 +1512,7 @@ def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
     head = next((i for i in items if not i["human"]), items[0])
     same = [i for i in items if (i["fix"], i["file"], i["human"]) == (head["fix"], head["file"], head["human"])]
     same.sort(key=lambda i: i["line"])
-    shown = [plain_item(i["text"], root) for i in same[:MAX_GROUP]]
+    shown = [plain_item(i["text"], root) for i in same[:MAX_ITEMS]]
     key = re.search(r"@([\w:-]+)|literature/text/([\w:-]+)\.txt", head["text"])
     fix = head["fix"].replace("<stage>", stage)
     if key:
@@ -1528,7 +1528,7 @@ def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
     if head["file"] and head["line"]:
         read.append(f"{head['file']} from line {max(1, head['line'] - 5)}")
     read.append(f"{brief} (question, hypotheses, decisions)" if (root / brief).is_file() else
-                f"`rosctl context {stage} --read` once per session (rules, playbook, question, decisions)")
+                f"`rosctl context {stage} --read` once per session")
     return {"who": "researcher" if head["human"] else "ai", "items": shown, "same": len(same), "file": head["file"],
             "do": fix, "read": read, "recheck": recheck, "open": len(items)}
 
@@ -1538,7 +1538,8 @@ def print_next_action(act: dict, stage: str) -> None:
     print(f"NEXT ACTION: {'STOP and ask the RESEARCHER (you must not do this yourself)' if ask else 'fix this'}"
           + (f" in {act['file']}" if act["file"] else ""))
     for i in act["items"]:
-        print(f"  - {i['where'] + ': ' if i['where'] else ''}{i['text'][:220]}")
+        said = i["text"][len(act["file"]):].lstrip(": ") if act["file"] and i["text"].startswith(act["file"]) else i["text"]
+        print(f"  - {i['where'] + ': ' if i['where'] else ''}{said[:180]}")
     if act["same"] > len(act["items"]):
         print(f"    (the first {len(act['items'])} of {act['same']} of this kind; `rosctl next` then shows the following ones)")
     print(f"  Do:       {act['do']}")
@@ -1573,10 +1574,10 @@ def cmd_next(args: argparse.Namespace) -> int:
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:
         groups.setdefault(next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX), []).append(b)
-    for hint, items in list(groups.items())[:MAX_GROUP]:
-        print(f"  [{len(items)}] {hint[:110]}{' ...' if len(hint) > 110 else ''}\n      e.g. {items[0][:120]}")
-    if len(groups) > MAX_GROUP:
-        print(f"  ... and {len(groups) - MAX_GROUP} more kinds (all of them: rosctl gate {stage})")
+    for hint, items in list(groups.items())[:MAX_KINDS]:
+        print(f"  [{len(items)}] {hint[:70]}{' ...' if len(hint) > 70 else ''} | e.g. {items[0][:60]}")
+    if len(groups) > MAX_KINDS:
+        print(f"  ... and {len(groups) - MAX_KINDS} more kinds (all of them: rosctl gate {stage})")
     return 0 if rep.ok else 1
 
 

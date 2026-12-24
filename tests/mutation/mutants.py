@@ -1819,7 +1819,7 @@ PHASES.update({
                  ]},
  'small_context': {'tests': ['tests.test_small_context', 'tests.test_review_independence'],
              'mutants': [
-                  ('bin/roscontext.py', 'READ_BUDGET = 9300', 'READ_BUDGET = 12000'),
+                  ('bin/roscontext.py', 'READ_BUDGET = 9260', 'READ_BUDGET = 12000'),
                   ('bin/roscontext.py', 'x[0]["role"] not in ALWAYS and x[0]["tokens"] <= SMALL_FILE', 'False'),
                   ('bin/roscontext.py', '"from_line": stop + 1})', '"from_line": stop + 2})'),
                   ('bin/roscontext.py', '                later.append({"path": e["path"], "role": role, "lines": e["lines"], "from_line": 1})', '                pass'),

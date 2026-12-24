@@ -23,6 +23,15 @@ button was pressed. What broke was fixed at its cause.
   human-only and shows the journal's words, the place and the log; it no longer writes a text.
 - The submission pack holds only files for the journal; your playbook lies beside it.
 
+**A small, cheap model can do the work**
+- What a session must read before it works fits in 12,000 tokens in every stage (it was 19,000 to 330,000). `rosctl context
+  <stage>` now names what to read first, and separately what to open later and why; `--read` prints the first part. The
+  quotes that prove the reading (`C128`) are asked for the first part. No rule was removed.
+- The brief of a stage holds the question, hypotheses, analyses and the researcher's decisions, copied with file and line.
+- `rosctl next` starts with ONE action: what is wrong, file and line, what to read, the command, and when it is finished.
+  `rosctl status` shows the last run and the last changed files, so a new session continues where the old one stopped.
+- Claude Code in the background loads only the four tools a stage needs: 13,000 tokens at the start, before 31,000.
+
 **Protected files, for every AI**
 - The run log, output manifest, reference and dependency checks and the project's copy of the rules (checklist, rubric)
   are sealed by `rosctl` after each write. An edit by hand or by any AI blocks the next gate; before, deleting human
