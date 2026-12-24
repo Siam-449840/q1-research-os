@@ -47,7 +47,7 @@ const T = {
     run_live: "Preview without saving", reader: "Reader checks", reader_d: "What an editor sees: internal codes, workflow words, long paragraphs, words inside figures.",
     one_verifier: "Run one verifier", run: "Run", warnings: "Warnings (do not block)", blockers: "Problems",
     pass_live: "All checks pass for this stage.", fix_by_hand: "Fix by hand", checking: "Checking… this can take a minute on a big project.",
-    ap_intro: "An approval is your personal sign-off. The app prepares everything; you confirm in a small secure window by typing one sentence. That window is what proves a human decided, so an AI assistant cannot approve for you.",
+    ap_intro: "An approval is your personal sign-off. The app prepares everything; you confirm in a small secure window by typing one sentence and your passphrase. That window is what proves a human decided, so an AI assistant cannot approve for you.",
     approved: "Approved", needs_you: "Needs you", stale: "Changed since: approve again",
     checklist: "You will confirm", packet: "Review packet", make_packet: "Prepare packet",
     other_decisions: "Other decisions only you can make", open_window: "Open secure window",
@@ -118,7 +118,7 @@ const T = {
     f2_new: "New chat? Give the whole task again",
     f2_all: "Show all {n}",
     f3_t: "Read and approve",
-    f3_d: "The checks pass. Now a person must decide. Read the short summary, then approve in a small secure window by typing one sentence.",
+    f3_d: "The checks pass. Now a person must decide. Read the short summary, then approve in a small secure window: you answer a few questions there and sign with your passphrase.",
     f3_read: "Read the summary",
     f3_ok: "Approve",
     f4_t: "Open the next step",
@@ -134,7 +134,7 @@ const T = {
     h2_t: "Check my changes",
     h2_d: "Press this after every round of changes. You can do as many rounds as you like.",
     h3_t: "Sign off",
-    h3_d: "When you are happy with the text, sign off in the secure window.",
+    h3_d: "When you are happy with the text, sign off in the secure window. The paper is frozen then.",
     ch_t: "Changed after it was finished: {s}", ch_d: "Files of this step are different now. If you changed them on purpose, write the reason in a few words; only the affected steps open again. If not, put the old files back.", ch_why: "What did you change, and why?", ch_btn: "Open it again",
     up_t: "Update this project",
     up_d: "This project was made with an older version. One click updates it; your files stay as they are.",
@@ -158,7 +158,33 @@ const T = {
     tl_after: "The list below is updated when the installation ends.",
     tools_find: "Find a tool, for example: figure",
     none_found: "No AI tool was found on this computer. Install one, or use any AI chat that can open a folder.",
-    login_hint: "If it asks you to log in:"
+    login_hint: "If it asks you to log in:",
+    loading: "Opening…", now_do: "What to do now:",
+    err_gone: "The app has stopped or was closed. Open Q1 Research Studio again. Your project files are safe.",
+    err_do: "Do what the message says and try again. Not clear? Press 'Copy' and paste it into your AI's chat.",
+    err_bug: "This is a fault in the app, not in your work. Try once more. If it comes back, press 'Copy' and describe it under More, Report a problem.",
+    try_again: "Try again", copy_failed_t: "Copy it by hand", copy_failed: "This computer did not let the app copy. The text below is already selected: press {k}.",
+    seconds: "{n} s", stopped: "Stopped. Nothing is lost: start it again when you like.", show_out: "Show what it is doing",
+    check_crashed: "The check could not finish, so nothing was recorded. The last lines are in the panel below.",
+    dmg_t: "This project's record file is damaged", dmg_d: "Your paper, data and ledgers are separate files and are not touched. Only the file that remembers which steps are done can not be read.",
+    dmg_do: "Get the last saved copy back: copy the message below for your AI, or give it to whoever helps you with the computer. Then press 'Try again'.",
+    dmg_msg: "Only restore this one file from its last saved copy (git, or a backup). Do not write a new one by hand and change nothing else. If there is no saved copy, stop and tell me.",
+    damaged: "damaged", other_project: "Open another project",
+    idea_l: "Your idea, in your own words", idea_p: "For example: does shade reduce wheat yield in Bangladesh? I can use public weather data.",
+    note_l: "Your own instruction for the AI (optional)", note_p: "It is copied together with the text below. For example: do the second point first.",
+    note_task_p: "It goes to the AI together with the task.",
+    imp_t: "Bring in your written proposal", imp_d: "Choose your proposal file (Word, PDF, .md or .txt). It is copied into the project; your own file is not changed.",
+    imp_btn: "Choose my proposal file", imp_skip: "I have no file: write it with the AI",
+    f2_pasted: "Copied. Paste it into your AI's chat. When the AI has finished, press 'Check again'.",
+    yours_n: "Only you can do this ({n})", yours_all: "The AI has done its part. The rest is yours.",
+    key_first: "First time only: the window asks you to choose a passphrase (four or more random words). Write it on paper. You type it for every decision, and nobody can recover it.",
+    win_wait: "Waiting for your answer in the other window…", win_none: "No window opened? Open a terminal in the project folder and type:", win_done: "I have answered",
+    ai_t: "Write the statement about AI use yourself", ai_d: "Nobody writes this for you. The window shows what the journal asks, where the text goes and your log of AI use.", ai_btn: "Show what the journal asks",
+    prop_need: "Approve the proposal",
+    copy_all_ai: "Copy everything for my AI", dom_general: "General (any field)", dom_hint: "Not sure? Leave it on General.",
+    new_first: "Start your first project", need_name: "Give the project a name first.",
+    tl_reason: "Last try:", tl_done_restart: "Installed, but not found yet. Close the app and open it again.",
+    skip_nav: "Skip to the work"
   },
   bn: {
     gb_title: "এই ধাপের নির্দেশনা", gb_now: "এখন করুন (আপনি)", gb_sys: "সিস্টেম আর আপনার AI যা করে", gb_judge: "আপনার বিচার লাগে",
@@ -200,7 +226,7 @@ const T = {
     run_live: "সেভ না করে দেখুন", reader: "পাঠকের চোখে যাচাই", reader_d: "সম্পাদক যা দেখবেন: অভ্যন্তরীণ কোড, কাজের শব্দ, লম্বা অনুচ্ছেদ, চিত্রের ভেতরের লেখা।",
     one_verifier: "একটি verifier চালান", run: "চালান", warnings: "সতর্কতা (আটকায় না)", blockers: "সমস্যা",
     pass_live: "এই ধাপের সব check পাস করছে।", fix_by_hand: "হাতে ঠিক করুন", checking: "যাচাই হচ্ছে… বড় প্রজেক্টে এক মিনিট লাগতে পারে।",
-    ap_intro: "অনুমোদন মানে আপনার নিজের সম্মতি। অ্যাপ সব প্রস্তুত করে; আপনি একটি ছোট নিরাপদ উইন্ডোতে একটি বাক্য লিখে নিশ্চিত করেন। ওই উইন্ডোই প্রমাণ করে যে একজন মানুষ সিদ্ধান্ত নিয়েছেন, তাই AI সহকারী আপনার হয়ে অনুমোদন দিতে পারে না।",
+    ap_intro: "অনুমোদন মানে আপনার নিজের সম্মতি। অ্যাপ সব প্রস্তুত করে; আপনি একটি ছোট নিরাপদ উইন্ডোতে একটি বাক্য আর আপনার passphrase লিখে নিশ্চিত করেন। ওই উইন্ডোই প্রমাণ করে যে একজন মানুষ সিদ্ধান্ত নিয়েছেন, তাই AI সহকারী আপনার হয়ে অনুমোদন দিতে পারে না।",
     approved: "অনুমোদিত", needs_you: "আপনার অপেক্ষায়", stale: "পরে বদলেছে: আবার অনুমোদন করুন",
     checklist: "আপনি যা নিশ্চিত করবেন", packet: "রিভিউ প্যাকেট", make_packet: "প্যাকেট তৈরি",
     other_decisions: "আর যে সিদ্ধান্ত শুধু আপনিই নিতে পারেন", open_window: "নিরাপদ উইন্ডো খুলুন",
@@ -271,7 +297,7 @@ const T = {
     f2_new: "নতুন চ্যাট? পুরো কাজটা আবার দিন",
     f2_all: "সব {n}টা দেখুন",
     f3_t: "পড়ুন আর অনুমোদন দিন",
-    f3_d: "সব যাচাই পাস করেছে। এবার একজন মানুষের সিদ্ধান্ত লাগবে। ছোট সারাংশটা পড়ুন, তারপর একটা ছোট নিরাপদ জানালায় একটি বাক্য লিখে অনুমোদন দিন।",
+    f3_d: "সব যাচাই পাস করেছে। এবার একজন মানুষের সিদ্ধান্ত লাগবে। ছোট সারাংশটা পড়ুন, তারপর একটা ছোট নিরাপদ জানালায় কয়েকটা প্রশ্নের উত্তর দিয়ে আপনার passphrase দিয়ে সই করুন।",
     f3_read: "সারাংশ পড়ুন",
     f3_ok: "অনুমোদন দিন",
     f4_t: "পরের ধাপ খুলুন",
@@ -287,7 +313,7 @@ const T = {
     h2_t: "আমার পরিবর্তন যাচাই করুন",
     h2_d: "প্রতিবার বদলানোর পর এটা চাপুন। যতবার খুশি করা যায়।",
     h3_t: "সাইন-অফ করুন",
-    h3_d: "লেখা নিয়ে সন্তুষ্ট হলে নিরাপদ জানালায় সাইন-অফ করুন।",
+    h3_d: "লেখা নিয়ে সন্তুষ্ট হলে নিরাপদ জানালায় সাইন-অফ করুন। তখন পেপারটা স্থির হয়ে যাবে।",
     ch_t: "শেষ হওয়ার পর বদলেছে: {s}", ch_d: "এই ধাপের ফাইল এখন আগের মতো নেই। ইচ্ছা করে বদলালে অল্প কথায় কারণ লিখুন, শুধু প্রভাবিত ধাপগুলো আবার খুলবে। না হলে আগের ফাইল ফিরিয়ে আনুন।", ch_why: "কী বদলেছেন আর কেন?", ch_btn: "আবার খুলুন",
     up_t: "প্রজেক্টটা আপডেট করুন",
     up_d: "প্রজেক্টটা পুরোনো সংস্করণে তৈরি। এক ক্লিকে আপডেট হবে, আপনার ফাইল যেমন আছে তেমনই থাকবে।",
@@ -311,7 +337,33 @@ const T = {
     tl_after: "ইনস্টল শেষ হলে নিচের তালিকা নিজে থেকেই বদলে যাবে।",
     tools_find: "টুল খুঁজুন, যেমন: figure",
     none_found: "এই কম্পিউটারে কোনো AI টুল পাওয়া যায়নি। একটা ইনস্টল করুন, অথবা ফোল্ডার খুলতে পারে এমন যেকোনো AI চ্যাট ব্যবহার করুন।",
-    login_hint: "লগ ইন করতে বললে:"
+    login_hint: "লগ ইন করতে বললে:",
+    loading: "খোলা হচ্ছে…", now_do: "এখন কী করবেন:",
+    err_gone: "অ্যাপটা থেমে গেছে বা বন্ধ হয়েছে। Q1 Research Studio আবার খুলুন। আপনার প্রজেক্টের ফাইল নিরাপদ আছে।",
+    err_do: "বার্তায় যা বলা আছে তা করে আবার চেষ্টা করুন। বুঝতে না পারলে 'কপি' চেপে আপনার AI-এর চ্যাটে পেস্ট করুন।",
+    err_bug: "এটা অ্যাপের ত্রুটি, আপনার কাজের নয়। আরেকবার চেষ্টা করুন। আবার হলে 'কপি' চাপুন, তারপর আরও > সমস্যা জানান পাতায় লিখুন।",
+    try_again: "আবার চেষ্টা", copy_failed_t: "হাতে কপি করুন", copy_failed: "এই কম্পিউটার অ্যাপকে কপি করতে দেয়নি। নিচের লেখা বাছাই করাই আছে: {k} চাপুন।",
+    seconds: "{n} সেকেন্ড", stopped: "থামানো হয়েছে। কিছু হারায়নি, যখন খুশি আবার চালান।", show_out: "কী করছে দেখুন",
+    check_crashed: "যাচাই শেষ হতে পারেনি, তাই কিছু লেখা হয়নি। শেষ লাইনগুলো নিচের প্যানেলে আছে।",
+    dmg_t: "এই প্রজেক্টের রেকর্ড ফাইল নষ্ট হয়েছে", dmg_d: "আপনার পেপার, ডেটা আর ledger আলাদা ফাইল, সেগুলোতে হাত পড়েনি। শুধু কোন ধাপ শেষ তা মনে রাখার ফাইলটা পড়া যাচ্ছে না।",
+    dmg_do: "শেষ সেভ করা কপিটা ফিরিয়ে আনুন: নিচের বার্তা কপি করে আপনার AI-কে দিন, বা যিনি কম্পিউটারে সাহায্য করেন তাঁকে দিন। তারপর 'আবার চেষ্টা' চাপুন।",
+    dmg_msg: "শুধু এই একটা ফাইল তার শেষ সেভ করা কপি (git বা backup) থেকে ফিরিয়ে আনো। হাতে নতুন করে লিখো না, আর কিছু বদলিও না। সেভ করা কপি না থাকলে থামো আর আমাকে জানাও।",
+    damaged: "নষ্ট", other_project: "অন্য প্রজেক্ট খুলুন",
+    idea_l: "আপনার আইডিয়া, নিজের ভাষায়", idea_p: "যেমন: ছায়া কি বাংলাদেশে গমের ফলন কমায়? আমি উন্মুক্ত আবহাওয়ার ডেটা ব্যবহার করতে পারি।",
+    note_l: "AI-এর জন্য আপনার নিজের নির্দেশ (ঐচ্ছিক)", note_p: "নিচের লেখার সঙ্গে একসাথে কপি হবে। যেমন: আগে দ্বিতীয়টা করো।",
+    note_task_p: "কাজের সঙ্গে এটাও AI-এর কাছে যাবে।",
+    imp_t: "আপনার লেখা প্রস্তাবটা আনুন", imp_d: "প্রস্তাবের ফাইল বেছে নিন (Word, PDF, .md বা .txt)। প্রজেক্টে একটা কপি যাবে, আপনার ফাইল বদলাবে না।",
+    imp_btn: "আমার প্রস্তাবের ফাইল বাছুন", imp_skip: "ফাইল নেই: AI-এর সঙ্গে লিখব",
+    f2_pasted: "কপি হয়েছে। আপনার AI-এর চ্যাটে পেস্ট করুন। AI শেষ করলে 'আবার যাচাই করুন' চাপুন।",
+    yours_n: "এটা শুধু আপনিই পারেন ({n}টা)", yours_all: "AI-এর কাজ শেষ। বাকিটা আপনার।",
+    key_first: "শুধু প্রথমবার: জানালাটা একটা passphrase বাছতে বলবে (চার বা তার বেশি এলোমেলো শব্দ)। কাগজে লিখে রাখুন। প্রতিটি সিদ্ধান্তে এটা লিখতে হবে, হারালে কেউ ফেরাতে পারবে না।",
+    win_wait: "অন্য জানালায় আপনার উত্তরের অপেক্ষা…", win_none: "জানালা খোলেনি? প্রজেক্ট ফোল্ডারে terminal খুলে লিখুন:", win_done: "উত্তর দিয়েছি",
+    ai_t: "AI ব্যবহারের কথাটা নিজে লিখুন", ai_d: "এটা কেউ আপনার হয়ে লিখবে না। জানালায় দেখাবে জার্নাল কী চায়, কোথায় লিখবেন, আর আপনার AI ব্যবহারের লগ।", ai_btn: "জার্নাল কী চায় দেখুন",
+    prop_need: "প্রস্তাব অনুমোদন দিন",
+    copy_all_ai: "সব একসাথে AI-এর জন্য কপি করুন", dom_general: "সাধারণ (যেকোনো বিষয়)", dom_hint: "নিশ্চিত না হলে সাধারণ রেখে দিন।",
+    new_first: "আপনার প্রথম প্রজেক্ট শুরু করুন", need_name: "আগে প্রজেক্টের একটা নাম দিন।",
+    tl_reason: "শেষ চেষ্টা:", tl_done_restart: "ইনস্টল হয়েছে, কিন্তু এখনও পাওয়া যাচ্ছে না। অ্যাপটা বন্ধ করে আবার খুলুন।",
+    skip_nav: "সরাসরি কাজে যান"
   }
 };
 let lang = localStorage.getItem("ros_lang") || "en";
@@ -328,7 +380,7 @@ function el(tag, attrs, ...kids) {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (v == null || v === false) continue;
     if (k === "class") e.className = v;
-    else if (k === "on") e.addEventListener("click", v);
+    else if (k === "on") e.addEventListener("click", ev => { try { const r = v(ev); if (r && r.catch) r.catch(problem); } catch (err) { problem(err); } });
     else if (k.startsWith("on:")) e.addEventListener(k.slice(3), v);
     else if (k === "html") throw new Error("no html");
     else e.setAttribute(k, v === true ? "" : v);
@@ -365,23 +417,43 @@ function icon(name) {
 async function api(path, body) {
   const opts = {headers: {"X-Ros-Token": TOKEN}};
   if (body !== undefined) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
-  const r = await fetch(path, opts);
-  let data = {};
+  let r, data;
+  try { r = await fetch(path, opts); } catch (e) { throw Object.assign(new Error(t("err_gone")), {todo: ""}); }
   try { data = await r.json(); } catch (e) { data = {error: String(r.status)}; }
-  if (!r.ok) throw new Error(data.error || r.status);
+  if (!r.ok) throw Object.assign(new Error(data.error || r.status), {todo: t(r.status >= 500 ? "err_bug" : r.status === 403 ? "err_gone" : "err_do")});
   return data;
 }
+/* Every error: the message, what to do now, a copy button. It stays until the reader closes it. */
+const errorParts = (e) => { const todo = e.todo === undefined ? t("err_bug") : e.todo;
+  return [el("div", {}, String(e.message || e)), todo ? el("div", {class: "todo"}, el("b", {}, t("now_do") + " "), todo) : null]; };
+const clearProblems = () => document.querySelectorAll("#toasts .bad").forEach(n => n.remove());
+function problem(e) {
+  if (typeof e === "string") e = {message: e, todo: t("err_do")};
+  const box = document.getElementById("toasts"), text = String(e.message || e);
+  clearProblems();
+  const n = el("div", {class: "toast bad", role: "alert"}, errorParts(e), el("div", {class: "row"},
+    el("button", {class: "btn small", on: ev => copyText(text, ev.currentTarget)}, t("copy")), el("button", {class: "btn small", on: () => n.remove()}, t("close"))));
+  box.append(n);
+}
 function toast(text, kind) {
+  if (kind === "bad") return problem(text);
   const n = el("div", {class: "toast " + (kind || "")}, text);
   document.getElementById("toasts").append(n);
-  setTimeout(() => n.remove(), kind === "bad" ? 7000 : 4000);
+  setTimeout(() => n.remove(), 4000);
 }
+/* The browser first, then the computer's own clipboard, then by hand with the text already selected. Never a false "Copied". */
 async function copyText(text, btn) {
   let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { ok = (await api("/api/clipboard", {text})).copied; }
-  if (btn) { const old = btn.textContent; btn.textContent = t("copied"); setTimeout(() => btn.textContent = old, 1500); }
-  else toast(ok ? t("copied") : "Copy failed", ok ? "ok" : "bad");
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { try { ok = (await api("/api/clipboard", {text})).copied; } catch (e2) { ok = false; } }
+  if (!ok) {
+    const area = el("textarea", {rows: 10, readonly: true, "aria-label": t("copy_failed_t")}); area.value = text;
+    await modal(done => { setTimeout(() => { area.focus(); area.select(); }); return [el("h2", {}, t("copy_failed_t")), el("p", {}, t("copy_failed", {k: COPY_KEY})), area,
+      el("div", {class: "row"}, el("button", {class: "btn primary", on: () => done()}, t("close")))]; });
+  } else if (btn && btn.isConnected) { const old = [...btn.childNodes]; if (!btn.dataset.copied) { btn.dataset.copied = 1; btn.replaceChildren(t("copied")); setTimeout(() => { btn.replaceChildren(...old); delete btn.dataset.copied; }, 1500); } }
+  else toast(t("copied"), "ok");
+  return ok;
 }
+const copyBtn = (text, label) => el("button", {class: "btn small", on: e => copyText(typeof text === "function" ? text() : text, e.currentTarget)}, icon("copy"), t(label || "copy"));
 function ago(iso) {
   if (!iso) return "";
   const s = (Date.now() - Date.parse(iso)) / 1000;
@@ -392,11 +464,21 @@ function ago(iso) {
   return t("ago_d", {n: Math.round(s / 86400)});
 }
 function modal(build) {
-  const wrap = document.getElementById("modal"), box = document.getElementById("modalBox");
+  const wrap = document.getElementById("modal"), box = document.getElementById("modalBox"), from = document.activeElement;
   return new Promise(resolve => {
-    const done = v => { wrap.hidden = true; box.replaceChildren(); resolve(v); };
-    box.replaceChildren(...build(done));
+    const done = v => { wrap.hidden = true; box.replaceChildren(); wrap.onkeydown = null; resolve(v); if (from && from.isConnected) from.focus({preventScroll: true}); };
+    box.replaceChildren(...build(done).filter(Boolean));
     wrap.hidden = false;
+    const title = box.querySelector("h2");
+    wrap.setAttribute("aria-label", title ? title.textContent : t("view"));
+    const stops = () => [...box.querySelectorAll("button, a[href], input, textarea, select, summary")].filter(x => !x.disabled && x.offsetParent);
+    wrap.onkeydown = e => {
+      if (e.key === "Escape") { e.stopPropagation(); done(); }
+      if (e.key !== "Tab") return;
+      const all = stops(), i = all.indexOf(document.activeElement);  // Tab stays inside the box
+      if (e.shiftKey ? i <= 0 : i === all.length - 1) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); }
+    };
+    (box.querySelector(".btn.primary") || box).focus();
   });
 }
 const confirmBox = (title, text) => modal(done => [el("h2", {}, title), el("p", {class: "muted"}, text),
@@ -419,13 +501,16 @@ function renderNav() {
     if (ov && ov.project && id === "approvals" && ov.next_step === "approve") b.append(el("span", {class: "count you"}, "1"));
     return b;
   };
+  const at = [...nav.children].indexOf(document.activeElement);
   nav.replaceChildren(...PAGES.map(item),
     el("button", {class: "more", "aria-expanded": String(!!open), on: () => { S.more = !open; if (inMore && open) go("home"); else renderNav(); }}, icon("everyday"), el("span", {}, t(open ? "less" : "more"))),
     ...(open ? MORE.map(item) : []));
+  if (at >= 0) (nav.querySelector(".on") && !nav.children[at] ? nav.querySelector(".on") : nav.children[at]).focus({preventScroll: true});
 }
 function applyStatic() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach(n => n.textContent = t(n.dataset.t));
+  if (S.overview) document.getElementById("brandSub").textContent = `${t("brand_sub")} ${S.overview.version}`;
   document.getElementById("projectName").textContent = S.overview && S.overview.project ? S.overview.name : t("no_project");
 }
 async function loadBase() {
@@ -436,6 +521,7 @@ async function refreshOverview(fresh) { S.overview = await api("/api/overview" +
 
 function go(page, opts) {
   S.page = page;
+  clearProblems();
   if (opts && opts.stage) S.stageSel = opts.stage;
   location.hash = page;
   window.scrollTo(0, 0);
@@ -446,10 +532,22 @@ async function show() {
   document.getElementById("pageTitle").textContent = t("p_" + S.page);
   document.getElementById("crumb").textContent = t("c_" + S.page);
   if (NEEDS_PROJECT.has(S.page) && !(S.overview && S.overview.project)) { v.replaceChildren(noProject()); return; }
-  v.replaceChildren(el("div", {class: "empty"}, el("div", {class: "spin", style: "margin:0 auto 10px"}), t("checking")));
+  if (NEEDS_PROJECT.has(S.page) && S.overview.damaged) { v.replaceChildren(damagedCard()); return; }
+  v.replaceChildren(el("div", {class: "empty"}, el("div", {class: "spin", style: "margin:0 auto 10px"}), t("loading")));
   const box = el("div"), ticket = ++S.ticket;  // a slow page must not overwrite the page the user moved to
   try { await VIEWS[S.page](box); if (ticket === S.ticket) v.replaceChildren(box); }
-  catch (e) { if (ticket === S.ticket) v.replaceChildren(el("div", {class: "callout bad"}, String(e.message || e))); }
+  catch (e) { if (ticket === S.ticket) v.replaceChildren(errorCard(e)); }
+  if (ticket === S.ticket && document.activeElement === document.body) (v.querySelector("[data-first]") || v).focus({preventScroll: true});
+}
+function errorCard(e) {
+  return el("div", {class: "card"}, el("div", {class: "callout bad"}, errorParts(e)), el("div", {class: "row", style: "margin-top:14px"},
+    el("button", {class: "btn primary", on: () => S.ready ? show() : location.reload()}, t("try_again")), copyBtn(String(e.message || e))));
+}
+function damagedCard() {
+  const ov = S.overview, text = `${ov.damaged}\n\n${t("dmg_msg")}`;
+  return el("div", {class: "card now"}, el("h2", {class: "big"}, t("dmg_t")), el("p", {class: "lead"}, t("dmg_d")), el("p", {}, el("b", {}, t("now_do") + " "), t("dmg_do")),
+    el("pre", {class: "doc"}, text), el("div", {class: "row", style: "margin-top:14px"}, el("button", {class: "btn primary big", on: e => copyText(text, e.currentTarget)}, icon("copy"), t("f2_copy")),
+      el("button", {class: "btn", on: async () => { await refreshOverview(true); show(); }}, t("try_again")), el("button", {class: "btn ghost", on: () => go("projects")}, t("other_project"))));
 }
 function noProject() {
   return el("div", {class: "card empty"}, el("h2", {}, t("no_project")), el("p", {}, t("no_project_d")),
@@ -465,7 +563,7 @@ async function startJob(actionId, values, opts) {
     const job = await api("/api/jobs/start", {action: actionId, values: values || {}});
     openDrawer(job, opts);
     return job;
-  } catch (e) { toast(e.message, "bad"); return null; }
+  } catch (e) { problem(e); return null; }
 }
 const jobName = job => L((S.catalog && S.catalog.actions.find(a => a.label === job.label)) || job, "label");
 function openDrawer(job, opts) {
@@ -476,6 +574,9 @@ function openDrawer(job, opts) {
   document.getElementById("drawerOut").textContent = "";
   poll();
 }
+const stopJob = async () => { if (drawerJob) { drawerJob.stopped = true; await api("/api/jobs/stop", {id: drawerJob.id}); } };
+const busyBar = () => el("div", {class: "callout info busy", role: "status"}, el("span", {class: "spin"}), el("span", {class: "grow"}, t("checking"), " ", el("b", {"data-secs": true})),
+  el("button", {class: "btn small", on: () => { document.getElementById("drawer").hidden = false; }}, t("show_out")), el("button", {class: "btn small", on: stopJob}, t("stop")));
 async function poll() {
   clearTimeout(pollTimer);
   if (!drawerJob) return;
@@ -487,18 +588,22 @@ async function poll() {
     const pill = document.getElementById("jobPill");
     document.getElementById("drawerStop").hidden = !d.running;
     if (d.running) {
-      pill.hidden = false; pill.replaceChildren(el("span", {class: "spin"}), jobName(d));
+      const secs = t("seconds", {n: Math.max(0, Math.round(Date.now() / 1000 - d.started))});
+      pill.hidden = false; pill.replaceChildren(el("span", {class: "spin"}), `${jobName(d)} · ${secs}`);
+      document.getElementById("drawerTitle").textContent = `${jobName(d)} · ${secs}`;
+      document.querySelectorAll("[data-secs]").forEach(n => n.textContent = secs);
       pollTimer = setTimeout(poll, 700);
     } else {
       pill.hidden = true;
       drawerJob.code = d.code;
-      document.getElementById("drawerTitle").textContent = `${d.code === 0 ? "✓" : "!"} ${jobName(d)}: ${d.code === 0 ? t("finished_ok") : t("out_needs")}`;
-      if (!drawerJob.quiet) toast(`${jobName(d)}: ${d.code === 0 ? t("finished_ok") : t("out_needs")}`, d.code === 0 ? "ok" : "warn");
+      const how = d.code === 0 ? t("finished_ok") : drawerJob.stopped ? t("stopped") : t("out_needs");
+      document.getElementById("drawerTitle").textContent = `${d.code === 0 ? "✓" : "!"} ${jobName(d)}: ${how}`;
+      if (!drawerJob.quiet || drawerJob.stopped) toast(`${jobName(d)}: ${how}`, d.code === 0 ? "ok" : "warn");
       const after = drawerJob.after;
       await refreshOverview(true);
       if (after) after(d); else if (["home", "checks", "journey", "approvals", "activity", "settings"].includes(S.page)) show();
     }
-  } catch (e) { toast(e.message, "bad"); }
+  } catch (e) { document.getElementById("jobPill").hidden = true; problem(e); }
 }
 const outText = () => document.getElementById("drawerOut").textContent.trimEnd();
 document.getElementById("drawerCopy").addEventListener("click", e => copyText(outText(), e.currentTarget));
@@ -509,15 +614,30 @@ document.getElementById("drawerAI").addEventListener("click", e => copyText(
   "Explain in simple words what this means. If something failed, find the cause and fix it by the rules in AGENTS.md. " +
   "Never approve and never edit ledgers by hand." + inMyLanguage(), e.currentTarget));
 document.getElementById("drawerClose").addEventListener("click", () => { document.getElementById("drawer").hidden = true; });
-document.getElementById("drawerStop").addEventListener("click", async () => { if (drawerJob) { await api("/api/jobs/stop", {id: drawerJob.id}); } });
+document.getElementById("drawerStop").addEventListener("click", () => stopJob().catch(problem));
 document.getElementById("jobPill").addEventListener("click", () => { document.getElementById("drawer").hidden = false; });
 
+const decided = () => JSON.stringify(["approved_at", "passed_at", "proposal_approved", "current", "items"].map(k => S.overview[k]));
+/* The owner answers in another window. This page watches the record and goes on by itself; it decides nothing. */
 async function secureWindow(actionId, values) {
-  try {
-    await api("/api/secure-window", {action: actionId, values});
-    await modal(done => [el("h2", {}, icon("lock"), " ", t("open_window")), el("p", {}, t("window_opened")),
-      el("div", {class: "row"}, el("button", {class: "btn primary", on: () => done(true)}, "OK"))]);
-  } catch (e) { toast(e.message, "bad"); }
+  const r = await api("/api/secure-window", {action: actionId, values}), before = decided();
+  let waiting = true, close = null;
+  const watch = async () => { if (!waiting) return; try { await refreshOverview(); } catch (e) { return; } if (decided() !== before) close(); else if (waiting) setTimeout(watch, 2500); };
+  setTimeout(watch, 2500);
+  await modal(done => { close = done; return [el("h2", {}, icon("lock"), " ", t("open_window")), el("p", {}, t("window_opened")),
+    S.overview.owner_key ? null : el("div", {class: "callout warn"}, t("key_first")),
+    el("p", {class: "row left-row"}, el("span", {class: "spin"}), t("win_wait")),
+    el("details", {class: "about"}, el("summary", {}, t("win_none")), el("div", {class: "row left-row"}, el("code", {}, r.command), copyBtn(r.command))),
+    el("div", {class: "row"}, el("button", {class: "btn primary", on: () => done()}, t("win_done")))]; });
+  waiting = false;
+  await afterDecision(before);
+}
+async function afterDecision(before) {
+  await refreshOverview(true);
+  if (decided() === before) return;
+  if (S.overview.next_step === "record" && S.page !== "home") { S.page = "home"; location.hash = "home"; renderNav(); }
+  await show();
+  if (S.overview.next_step === "record") { const b = document.querySelector("#view [data-record]"); if (b) b.click(); }  // no decision is left: only the check that opens the next step
 }
 
 // ------------------------------------------------------------------ shared pieces
@@ -531,12 +651,12 @@ function issueGroups(items, kind, limitGroups) {
   const groups = groupItems(items);
   groups.slice(0, limitGroups || 999).forEach(([fix, list], i) => {
     const task = `Fix these problems found by the Q1 Research OS check (${fix}):\n` + list.map(x => "- " + x.text).join("\n") +
-      "\nThen run the stage check again and report. Never approve and never edit ledgers by hand.";
+      myNote() + "\nThen run the stage check again and report. Never approve and never edit ledgers by hand.";
     out.push(el("details", {class: "issue-group", open: i < 2 && kind !== "warn" ? true : null},
       el("summary", {}, el("span", {class: "sev " + (kind === "warn" ? "warn" : "")}), el("span", {class: "t"}, fix),
         el("span", {class: "chip " + (kind === "warn" ? "warn" : "bad")}, list.length)),
-      el("ul", {}, list.slice(0, 30).map(x => el("li", {}, easy(x.text))), list.length > 30 ? el("li", {class: "muted"}, `… +${list.length - 30}`) : null),
-      kind !== "warn" ? el("div", {class: "foot"}, el("button", {class: "btn small", on: (e) => copyText(task, e.currentTarget)}, icon("copy"), t("copy_task"))) : null));
+      el("ul", {}, list.slice(0, 30).map(itemLine), list.length > 30 ? el("li", {class: "muted"}, `… +${list.length - 30}`) : null),
+      el("div", {class: "foot"}, kind !== "warn" ? copyBtn(task, "copy_task") : copyBtn(list.map(x => x.text).join("\n")))));
   });
   if (limitGroups && groups.length > limitGroups) out.push(el("p", {class: "muted small"}, `… +${groups.length - limitGroups}`));
   return out;
@@ -590,12 +710,15 @@ function checkpointBanner(cp, agents, reload) {
   const title = {paused_quota: t("cp_paused"), stopped_error: t("cp_stopped"), running: t("cp_running"), open_in_window: t("cp_window")}[cp.status] || cp.status;
   const usable = agents.filter(a => a.installed);
   const pick = el("select", {}, usable.filter(a => a.id !== cp.agent).map(a => el("option", {value: a.id}, a.name)));
-  const resume = async (agent) => { try { const r = await api("/api/agents/resume", {agent});
-    if (r.job) openDrawer(r.job); else toast(t("opened") + ": " + r.agent, "ok"); reload(); } catch (e) { toast(e.message, "bad"); } };
+  const resume = async (agent) => { const r = await api("/api/agents/resume", {agent});
+    if (r.job) openDrawer(r.job); else await opened(r, r.prompt); reload(); };
   const box = el("div", {class: "callout " + kind + " cp"},
     el("div", {class: "row"}, el("b", {style: "flex:1;font-size:15px"}, title),
       el("span", {class: "muted small"}, `${t("cp_stage")}: ${stageTitle(cp.stage)} · ${cp.agent_name} · ${t("cp_when")} ${ago(new Date(cp.updated * 1000).toISOString())}`)),
     cp.reason ? el("div", {class: "small", style: "margin-top:6px"}, el("b", {}, t("cp_reason") + ": "), el("code", {}, cp.reason)) : null);
+  if (cp.status === "running") box.append(el("div", {class: "row", style: "margin-top:8px"}, el("button", {class: "btn small", on: async () => {
+    const j = (await api("/api/jobs")).jobs.find(x => x.running && x.kind === "agent"); if (j) openDrawer(j); else reload(); }}, t("show_out"))));
+  if (cp.status === "open_in_window") box.append(el("div", {class: "row", style: "margin-top:8px"}, el("button", {class: "btn ghost small", on: async () => { await api("/api/agents/checkpoint/clear", {}); reload(); }}, t("cp_clear"))));
   if (cp.status === "paused_quota" || cp.status === "stopped_error") {
     box.append(el("p", {class: "small", style: "margin:8px 0"}, t("cp_intro")),
       el("div", {class: "row"}, el("button", {class: "btn primary small", on: () => resume(cp.agent)}, icon("play"), t("cp_resume")),
@@ -605,25 +728,53 @@ function checkpointBanner(cp, agents, reload) {
   return box;
 }
 const inMyLanguage = () => lang === "bn" ? " Write to me in simple Bangla." : "";
-const PASTE_KEY = navigator.platform.startsWith("Mac") ? "⌘V" : "Ctrl+V";
+const MAC = navigator.platform.startsWith("Mac"), PASTE_KEY = MAC ? "⌘V" : "Ctrl+V", COPY_KEY = MAC ? "⌘C" : "Ctrl+C";
+const noteKey = () => `ros_note:${S.overview.project}:${S.overview.current}:${S.overview.items.length ? S.overview.blocked_at : ""}`;  // a new check: a new note
+const myNote = () => { const n = (localStorage.getItem(noteKey()) || "").trim(); return n ? `\n\nFrom me, the researcher:\n${n}\n` : ""; };
+/* The researcher's own words, kept per step and copied together with the task or the problems. */
+function noteBox(label, hint) {
+  const area = el("textarea", {class: "note", rows: 2, maxlength: 8000, placeholder: hint, "aria-label": label, "on:input": () => localStorage.setItem(noteKey(), area.value)});
+  area.value = localStorage.getItem(noteKey()) || "";
+  return el("label", {class: "field"}, el("span", {class: "small"}, el("b", {}, label)), area);
+}
+/* The AI was opened. An app that takes no task from outside gets it by paste: say so only when the copy really worked. */
+async function opened(r, prompt) {
+  if (r.paste && !r.copied) await copyText(prompt); else toast(r.paste ? t("ide_copied") : t("opened"), "ok");
+}
+/* One open item, with the file it names one click away. */
+function itemLine(x) {
+  const file = (x.text.match(/^([\w.-]+\/)*[\w.-]+\.(md|csv|bib|json|txt|py)(?=[:\s])/) || [])[0];
+  return el("li", {}, easy(x.text), file ? [" ", el("button", {class: "link", "aria-label": `${t("open")} ${file}`, on: () => openRel(file)}, t("open"))] : null);
+}
+function ownerButton(you, main) {
+  const a = S.catalog.human.find(h => h.id === you.id), ask = a.fields.some(f => f.required && !(f.name in you.values));
+  return el("button", {class: main ? "btn you big" : "btn you small", on: () => { if (ask) { S.openHuman = a.id; go("approvals"); } else return secureWindow(a.id, you.values); }}, icon("lock"),
+    you.values.stage === "proposal" ? t("prop_need") : L(a, "label"));
+}
+function ownerPart(mine, alone) {
+  const acts = [...new Map(mine.filter(x => x.you.id).map(x => [JSON.stringify(x.you), x.you])).values()];
+  return el("div", {class: "yours"}, el("h4", {}, "👤 ", t("yours_n", {n: mine.length})), el("ul", {}, mine.map(itemLine)),
+    acts.length ? el("div", {class: "row"}, acts.map((y, i) => ownerButton(y, alone && !i))) : null);
+}
 const givenKey = () => `ros_given:${S.overview.project}:${S.overview.current}`;
 function fixMessage(ov) {
-  return `The check of the stage "${ov.current}" still finds ${ov.blocked_count} open item(s). Work in small steps: run \`rosctl next\`, ` +
+  const items = ov.items.filter(x => !x.you), more = ov.blocked_count - ov.items.length + Math.max(0, items.length - 25);
+  return `The check of the stage "${ov.current}" still finds ${items.length + ov.blocked_count - ov.items.length} open item(s) for you. Work in small steps: run \`rosctl next\`, ` +
     "fix only the first item, then run it again.\n\nOpen items:\n" +
-    ov.items.slice(0, 25).map(x => "- " + x.text + (x.fix ? `\n  How: ${x.fix}` : "")).join("\n") +
-    (ov.blocked_count > 25 ? `\n- and ${ov.blocked_count - 25} more (\`rosctl next\` lists them)` : "") +
+    items.slice(0, 25).map(x => "- " + x.text + (x.fix ? `\n  How: ${x.fix}` : "")).join("\n") +
+    (more > 0 ? `\n- and ${more} more (\`rosctl next\` lists them)` : "") + myNote() +
     `\n\nGo on until \`rosctl gate ${ov.current}\` passes. The same item fails twice: stop. Never approve and never edit ledgers by hand. ` +
     "At the end tell me in four short parts: what is done, what is not done and why, what you need from me, and what I should paste next." + inMyLanguage();
 }
 /* One numbered step: only the step that is due is open. */
 function flowStep(n, state, title, body, done) {
   return el("li", {class: "fs " + state}, el("span", {class: "fn", "aria-hidden": "true"}, state === "done" ? "✓" : n),
-    el("div", {class: "fb"}, el("h3", {}, title), state === "now" ? body : state === "done" ? done || null : null));
+    el("div", {class: "fb"}, el("h3", {}, title), state === "now" || state === "open" ? body : state === "done" ? done || null : null));
 }
 function progress(ov) {
   const passed = ov.stages.filter(s => s.passed && !s.stale).length;
   return el("div", {class: "progress"}, el("span", {class: "muted small"}, t("steps_done", {n: passed, total: ov.stages.length})),
-    el("div", {class: "segs"}, ov.stages.map(s => el("button", {class: stageClass(s), title: `${s.position + 1}. ${stageTitle(s.id)}`, "aria-label": `${s.position + 1}. ${stageTitle(s.id)}`,
+    el("div", {class: "segs"}, ov.stages.map(s => el("button", {class: stageClass(s), tabindex: -1, title: `${s.position + 1}. ${stageTitle(s.id)}`, "aria-label": `${s.position + 1}. ${stageTitle(s.id)}`,
       on: () => go("journey", {stage: s.id})}))));
 }
 /* Step 1: pick the AI and hand it the task. */
@@ -631,30 +782,32 @@ function handOver(ov, d) {
   const usable = d.agents.filter(a => a.installed), names = [...usable, {id: "other", name: t("other_ai"), kind: "other"}];
   if (!names.some(a => a.id === S.agentSel)) S.agentSel = names[0].id;
   const box = el("div");
-  const task = async () => (await api("/api/agents/task", {stage: ov.current, extra: inMyLanguage().trim(), handed_over: true})).prompt;
-  const given = () => { localStorage.setItem(givenKey(), Date.now()); show(); };
-  const guard = fn => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn(b); } catch (err) { toast(err.message, "bad"); b.disabled = false; } };
+  const task = async () => (await api("/api/agents/task", {stage: ov.current, extra: ((localStorage.getItem(noteKey()) || "") + inMyLanguage()).trim(), handed_over: true})).prompt;
+  const given = () => { S.again = ""; localStorage.setItem(givenKey(), Date.now()); show(); };
+  const guard = fn => async (e) => { const b = e.currentTarget; b.disabled = true; try { await fn(b); } catch (err) { problem(err); } b.disabled = false; };
   const draw = () => {
     const a = names.find(x => x.id === S.agentSel), other = a.kind === "other";
-    box.replaceChildren(el("div", {}, el("p", {class: "muted"}, t("f1_d")),
+    const idea = ov.current === "intake" && ov.track !== "B";
+    box.replaceChildren(el("div", {}, noteBox(t(idea ? "idea_l" : "note_l"), t(idea ? "idea_p" : "note_task_p")), el("p", {class: "muted"}, t("f1_d")),
       usable.length ? null : el("div", {class: "callout warn"}, t("none_found"), " ", el("button", {class: "btn small", on: () => go("assistant")}, t("get_it"))),
       names.length > 1 ? el("div", {class: "picks", role: "group"}, names.map(x => el("button", {class: "pickb" + (x.id === a.id ? " on" : ""), "aria-pressed": String(x.id === a.id),
         on: () => { S.agentSel = x.id; localStorage.setItem("ros_agent", x.id); draw(); }}, x.name.replace(" (agy)", "")))) : null,
       el("div", {class: "row"},
         el("button", {class: "btn primary big", on: guard(async () => {
-          if (other) await copyText(await task());
-          else { const r = await api("/api/agents/open", {agent: a.id, prompt: await task(), stage: ov.current}); toast(r.copied ? t("ide_copied") : t("opened"), "ok"); }
+          const text = await task();
+          if (other) await copyText(text);
+          else await opened(await api("/api/agents/open", {agent: a.id, prompt: text, stage: ov.current}), text);
           given(); })}, icon(other ? "copy" : "play"), t("f1_" + a.kind, {n: a.name.replace(" (agy)", "")})),
         other ? el("button", {class: "btn ghost", on: (e) => copyText(ov.project, e.currentTarget)}, t("copy_folder"))
           : el("button", {class: "btn ghost", on: guard(async () => { await copyText(await task()); given(); })}, t("copy_only")),
         a.can_background ? el("button", {class: "btn ghost", title: t("bg_note"), on: guard(async () => {
           openDrawer(await api("/api/agents/run", {agent: a.id, prompt: await task(), stage: ov.current})); given(); })}, t("run_bg")) : null),
-      el("p", {class: "muted small"}, t("f1_hint_" + a.kind, {k: PASTE_KEY}))));
+      el("p", {class: "muted small"}, t("f1_hint_" + a.kind, {k: PASTE_KEY}), a.auth && !a.auth.signed_in && a.kind === "cli" ? ` ${t("login_hint")} ${a.auth.hint}` : "")));
   };
   draw();
   return box;
 }
-async function giveToAI(stage) { if (stage === S.overview.current) { localStorage.removeItem(givenKey()); go("home"); } else { S.taskStage = stage; go("assistant"); } }
+async function giveToAI(stage) { if (stage === S.overview.current) { S.again = givenKey(); go("home"); } else { S.taskStage = stage; go("assistant"); } }
 const easy = text => text.replace(/placeholder '<?(.*?)>?'$/, (_, what) => t("to_fill", {what}));
 const ticks = items => el("ul", {class: "ticks"}, (items || []).map(x => el("li", {}, x)));
 function aboutStep(g) {
@@ -672,20 +825,27 @@ function staleCard(ov) {
     el("div", {class: "pick"}, why, el("button", {class: "btn primary", on: () => { if (!why.value.trim()) { why.focus(); return; } startJob("change", {reason: why.value.trim()}); }}, t("ch_btn"))));
 }
 async function quietCheck(btn) {
-  if (btn) btn.disabled = true;
-  const before = S.overview.current;
-  const job = await startJob("gate", {}, {quiet: true, after: () => {
+  const before = S.overview, bar = busyBar(), row = btn.closest(".row") || btn;
+  btn.disabled = true; row.after(bar);
+  const job = await startJob("gate", {}, {quiet: true, after: d => {
     const ov = S.overview;
-    if (ov.current !== before) toast(t("step_ok", {s: ov.current === "DONE" ? t("all_done_t") : stageTitle(ov.current)}), "ok");
+    if (ov.current !== before.current) toast(t("step_ok", {s: ov.current === "DONE" ? t("all_done_t") : stageTitle(ov.current)}), "ok");
     else if (ov.next_step === "approve") toast(t("step_ready"), "ok");
+    else if (d.code !== 0 && !drawerJob.stopped && !(ov.blocked_at && ov.blocked_at !== before.blocked_at)) {  // it ended without a verdict: never silent
+      problem({message: t("check_crashed"), todo: t("err_do")}); document.getElementById("drawer").hidden = false; }
     show();
   }});
-  if (!job && btn) btn.disabled = false;
+  if (!job) { btn.disabled = false; bar.remove(); }
 }
 async function readPacket(stage) {
   const d = await api("/api/approvals"), a = d.approvals.find(x => x.stage === stage);
-  if (a && a.packet_exists) readDoc(a.packet);
-  else startJob("packet", {stage}, {after: async (j) => { if (j.code === 0) { document.getElementById("drawer").hidden = true; readDoc((await api("/api/approvals")).approvals.find(x => x.stage === stage).packet); } }});
+  if (a && a.packet_exists) return readDoc(a.packet);
+  return startJob("packet", {stage}, {after: async (j) => { if (j.code === 0) { document.getElementById("drawer").hidden = true; readDoc((await api("/api/approvals")).approvals.find(x => x.stage === stage).packet); } }});
+}
+async function readBrief() {
+  const rel = "review/HUMAN_REVIEW_BRIEF.md";
+  if ((await api(`/api/doc?rel=${encodeURIComponent(rel)}`)).exists) return readDoc(rel);
+  return startJob("human-review-brief", {}, {after: j => { if (j.code === 0) { document.getElementById("drawer").hidden = true; readDoc(rel); } }});
 }
 
 // ------------------------------------------------------------------ pages
@@ -714,37 +874,50 @@ const VIEWS = {
     if (banner) v.append(banner);
     const idx = ov.stages.findIndex(s => s.id === ov.current), after = ov.stages[idx + 1], list = el("ol", {class: "flow"});
     const nextLine = el("p", {class: "muted small"}, t("f4_auto", {s: after ? stageTitle(after.id) : t("all_done_t")}));
+    const goOn = () => el("button", {class: "btn primary big", "data-record": true, on: e => quietCheck(e.currentTarget)}, t("f4_t"));
     if (ov.current === "human_review") {
+      const due = step === "record" ? 5 : ov.items.length || ov.human_round === "needs_fixes" ? 3 : ov.human_round ? 4 : 1;
+      const st = n => n === due ? "now" : "open", cls = (n, kind) => "btn" + (n === due ? ` ${kind || "primary"} big` : "");
+      const mine = ov.items.filter(x => x.you), rest = ov.items.filter(x => !x.you);
       list.append(
-        flowStep(1, "now", t("h1_t"), el("div", {}, el("p", {class: "muted"}, t("h1_d")), el("div", {class: "row"},
-          el("button", {class: "btn", on: () => readDoc("review/HUMAN_REVIEW_BRIEF.md")}, icon("doc"), t("hr_open_brief")),
-          el("button", {class: "btn", on: () => openRel("manuscript", true)}, icon("open"), t("h1_open"))))),
-        flowStep(2, "now", t("h2_t"), el("div", {}, el("p", {class: "muted"}, t("h2_d")), ov.items.length ? issueGroups(ov.items, null, 3) : null, el("div", {class: "row"},
-          el("button", {class: "btn primary", on: () => startJob("human-review-analyse")}, icon("checks"), t("hr_analyse"))))),
-        flowStep(3, "now", t("h3_t"), el("div", {}, el("p", {class: "muted"}, t("h3_d")), el("div", {class: "row"},
-          el("button", {class: "btn you", on: () => secureWindow("human-review-sign-off", {})}, icon("lock"), t("hr_signoff")),
-          step === "record" ? el("button", {class: "btn primary", on: e => quietCheck(e.currentTarget)}, t("f4_t")) : null))));
+        flowStep(1, st(1), t("h1_t"), el("div", {}, el("p", {class: "muted"}, t("h1_d")), el("div", {class: "row"},
+          el("button", {class: cls(1), on: readBrief}, icon("doc"), t("hr_open_brief")),
+          el("button", {class: "btn", on: () => openRel("manuscript/manuscript.md", true)}, icon("open"), t("h1_open"))))),
+        flowStep(2, st(2), t("ai_t"), el("div", {}, el("p", {class: "muted"}, t("ai_d")), el("div", {class: "row"},
+          el("button", {class: "btn", on: () => secureWindow("declare-ai", {})}, icon("lock"), t("ai_btn"))))),
+        flowStep(3, st(3), t("h2_t"), el("div", {}, el("p", {class: "muted"}, t("h2_d")), mine.length ? ownerPart(mine) : null, rest.length ? issueGroups(rest, null, 3) : null, el("div", {class: "row"},
+          el("button", {class: cls(3), on: () => startJob("human-review-analyse")}, icon("checks"), t("hr_analyse"))))),
+        flowStep(4, st(4), t("h3_t"), el("div", {}, el("p", {class: "muted"}, t("h3_d")), el("div", {class: "row"},
+          el("button", {class: cls(4, "you"), on: () => secureWindow("human-review-sign-off", {})}, icon("lock"), t("hr_signoff"))))));
+      if (due === 5) list.append(flowStep(5, "now", t("f4_t"), el("div", {}, el("p", {class: "muted"}, t("f4_d")), goOn(), nextLine)));
     } else {
-      const at = {fix: 2, approve: 3, record: 4}[step] || (localStorage.getItem(givenKey()) || (cp && cp.status !== "finished" && cp.stage === ov.current) ? 2 : 1);
+      const bring = ov.current === "intake" && ov.track === "B" && ov.proposal_blank && !S.noFile, plus = bring ? 1 : 0;
+      const at = bring ? 0 : S.again === givenKey() ? 1 : {fix: 2, approve: 3, record: 4}[step] || (localStorage.getItem(givenKey()) || (cp && cp.status !== "finished" && cp.stage === ov.current) ? 2 : 1);
       const state = n => n < at ? "done" : n === at ? "now" : "later";
-      list.append(flowStep(1, state(1), t("f1_t"), at === 1 ? handOver(ov, ag) : null,
+      if (bring) list.append(flowStep(1, "now", t("imp_t"), el("div", {}, el("p", {class: "muted"}, t("imp_d")), el("div", {class: "row"},
+        el("button", {class: "btn primary big", on: async () => { const f = await api("/api/pick", {kind: "file"}); if (f.path) await startJob("import-proposal", {file: f.path}); }}, icon("doc"), t("imp_btn")),
+        el("button", {class: "btn ghost", on: () => { S.noFile = true; show(); }}, t("imp_skip"))))));
+      list.append(flowStep(1 + plus, state(1), t("f1_t"), at === 1 ? handOver(ov, ag) : null,
         at === 2 ? el("button", {class: "link", on: () => giveToAI(ov.current)}, step === "fix" ? t("f2_new") : t("redo")) : null));
-      if (step === "fix") {
-        const rest = el("div", {hidden: true}, issueGroups(ov.items));
-        list.append(flowStep(2, "now", t("f2_left", {n: ov.blocked_count}), el("div", {}, el("p", {class: "muted"}, t("f2_left_d")),
-          el("ul", {class: "left"}, ov.items.slice(0, 3).map(x => el("li", {}, easy(x.text)))),
-          el("div", {class: "row"}, el("button", {class: "btn primary big", on: e => copyText(fixMessage(ov), e.currentTarget)}, icon("copy"), t("f2_copy")),
-            el("button", {class: "btn", on: e => quietCheck(e.currentTarget)}, icon("checks"), t("f2_again")),
-            ov.items.length > 3 ? el("button", {class: "btn ghost", on: e => { rest.hidden = !rest.hidden; e.currentTarget.textContent = rest.hidden ? t("f2_all", {n: ov.items.length}) : t("hide"); }}, t("f2_all", {n: ov.items.length})) : null), rest)));
+      if (step === "fix" && at === 2) {
+        const mine = ov.items.filter(x => x.you), ai = ov.items.filter(x => !x.you);
+        const rest = el("div", {hidden: true}, issueGroups(ai)), said = el("p", {class: "muted small", role: "status"});
+        const again = el("button", {class: ai.length || mine.some(x => x.you.id) ? "btn" : "btn primary big", on: e => quietCheck(e.currentTarget)}, icon("checks"), t("f2_again"));
+        const give = el("button", {class: "btn primary big", on: async e => { if (await copyText(fixMessage(ov), e.currentTarget)) { said.textContent = t("f2_pasted"); again.className = "btn primary big"; give.className = "btn"; } }}, icon("copy"), t("f2_copy"));
+        list.append(flowStep(2, "now", t("f2_left", {n: ov.blocked_count}), ai.length ? el("div", {}, el("p", {class: "muted"}, t("f2_left_d")),
+          el("ul", {class: "left"}, ai.slice(0, 3).map(itemLine)), noteBox(t("note_l"), t("note_p")),
+          el("div", {class: "row"}, give, again,
+            ai.length > 3 ? el("button", {class: "btn ghost", on: e => { rest.hidden = !rest.hidden; e.currentTarget.textContent = rest.hidden ? t("f2_all", {n: ai.length}) : t("hide"); }}, t("f2_all", {n: ai.length})) : null), said, rest,
+          mine.length ? ownerPart(mine) : null)
+          : el("div", {}, el("p", {class: "muted"}, t("yours_all")), ownerPart(mine, true), el("div", {class: "row", style: "margin-top:12px"}, again))));
       } else {
-        list.append(flowStep(2, state(2), t("f2_t"), el("div", {}, el("p", {class: "muted"}, t("f2_d")),
+        list.append(flowStep(2 + plus, state(2), t("f2_t"), el("div", {}, el("p", {class: "muted"}, t("f2_d")),
           el("div", {class: "row"}, el("button", {class: "btn primary big", on: e => quietCheck(e.currentTarget)}, icon("checks"), t("f2_btn"))), ov.needs_approval ? null : nextLine)));
       }
-      if (ov.needs_approval || at === 4) list.append(flowStep(3, state(3), t("f3_t"), el("div", {}, el("p", {class: "muted"}, t("f3_d")), el("div", {class: "row"},
+      if (ov.needs_approval || at === 4) list.append(flowStep(3, state(3), t("f3_t"), el("div", {}, el("p", {class: "muted"}, t("f3_d")), ov.owner_key ? null : el("div", {class: "callout warn", style: "margin-bottom:12px"}, t("key_first")), el("div", {class: "row"},
         el("button", {class: "btn", on: () => readPacket(ov.current)}, icon("doc"), t("f3_read")),
         el("button", {class: "btn you big", on: () => secureWindow("approve", {stage: ov.current})}, icon("lock"), t("f3_ok"))))));
-      if (at === 4) list.append(flowStep(4, "now", t("f4_t"), el("div", {}, el("p", {class: "muted"}, t("f4_d")),
-        el("button", {class: "btn primary big", on: e => quietCheck(e.currentTarget)}, t("f4_t")), nextLine)));
+      if (at === 4) list.append(flowStep(4, "now", t("f4_t"), el("div", {}, el("p", {class: "muted"}, t("f4_d")), goOn(), nextLine)));
     }
     v.append(el("div", {class: "card now"}, el("span", {class: "eyebrow"}, t("stage_of", {n: idx + 1, total: ov.stages.length})),
       el("h2", {class: "big"}, g.title || ov.current), el("p", {class: "lead"}, g.plain || ""), list,
@@ -776,12 +949,12 @@ const VIEWS = {
       el("span", {class: "muted small"}, f.exists ? (f.pattern.includes("*") ? t("items_n", {n: f.count}) : t("found")) : t("missing")),
       f.exists ? el("button", {class: "btn small", on: () => !f.pattern.includes("*") && f.first.endsWith(".md") ? readDoc(f.first) : openRel(f.first, f.pattern.includes("*"))}, t(f.pattern.includes("*") ? "show_folder" : "open")) : null)))));
     const pb = el("div", {class: "doc", hidden: true});
-    const pbBtn = el("button", {class: "btn small"}, t("view"));
+    const pbBtn = el("button", {class: "btn small"}, t("view")), pbCopy = copyBtn(() => pb.textContent); pbCopy.hidden = true;
     pbBtn.addEventListener("click", async () => {
-      if (pb.hidden) { const r = await api(`/api/doc?playbook=${encodeURIComponent(d.playbook.split("/").pop())}`); pb.textContent = r.text; pb.hidden = false; pbBtn.textContent = t("hide"); }
-      else { pb.hidden = true; pbBtn.textContent = t("view"); }
+      if (pb.hidden) { const r = await api(`/api/doc?playbook=${encodeURIComponent(d.playbook.split("/").pop())}`); pb.textContent = r.text; pb.hidden = pbCopy.hidden = false; pbBtn.textContent = t("hide"); }
+      else { pb.hidden = pbCopy.hidden = true; pbBtn.textContent = t("view"); }
     });
-    detail.append(el("div", {class: "card"}, el("div", {class: "row"}, el("h2", {style: "margin:0;flex:1"}, t("playbook")), pbBtn), el("div", {style: "height:10px"}), pb));
+    detail.append(el("div", {class: "card"}, el("div", {class: "row"}, el("h2", {style: "margin:0;flex:1"}, t("playbook")), pbCopy, pbBtn), el("div", {style: "height:10px"}), pb));
     v.append(el("div", {class: "journey"}, list, detail));
   },
 
@@ -805,7 +978,7 @@ const VIEWS = {
       const files = Object.entries(a.rule_files);
       return el("div", {class: "card agent" + (a.id === S.agentSel ? " sel" : ""), on: () => { S.agentSel = a.id; localStorage.setItem("ros_agent", a.id); drawCards(); }},
         el("div", {class: "head"}, el("div", {class: "av", style: `background:${colors[a.id]}`}, a.name[0]),
-          el("div", {}, el("div", {class: "nm"}, a.name), el("div", {class: "mk"}, a.maker))),
+          el("div", {}, el("button", {class: "nm pick-agent", "aria-pressed": String(a.id === S.agentSel)}, a.name), el("div", {class: "mk"}, a.maker))),
         el("div", {class: "row chips"}, el("span", {class: "chip " + (a.installed ? "ok" : "")}, a.installed ? "✓ " + t("installed") : t("not_installed")),
           a.installed && a.auth && a.auth.signed_in ? el("span", {class: "chip ok"}, "✓ " + t("signed_in")) : null),
         a.installed && a.auth && !a.auth.signed_in && a.auth.hint ? el("div", {class: "small muted"}, t("login_hint"), " ", a.auth.hint) : null,
@@ -813,11 +986,11 @@ const VIEWS = {
         el("div", {class: "small"}, t("reads") + ": ", files.map(([f, ok], i) => [i ? ", " : "", el("span", {class: ok ? "" : "muted", title: ok ? t("rules_ok") : t("rules_missing")}, (ok ? "✓ " : "✗ ") + f)]),
           " · ", el("span", {class: a.skills_installed ? "" : "muted"}, a.skills_installed ? "✓ " + t("skills_ok") : "✗ " + t("skills_missing"))),
         el("div", {class: "row"},
-          a.installed ? el("button", {class: "btn primary small", on: async (e) => { e.stopPropagation(); try {
-            const r = await api("/api/agents/open", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}); toast(r.copied ? t("ide_copied") : t("opened"), "ok"); } catch (err) { toast(err.message, "bad"); } }},
+          a.installed ? el("button", {class: "btn small" + (a.id === S.agentSel ? " primary" : ""), on: async (e) => { e.stopPropagation();
+            await opened(await api("/api/agents/open", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}), taskArea.value); }},
             icon("open"), t("open_project")) : el("a", {class: "btn small", href: a.url, target: "_blank", rel: "noopener noreferrer"}, t("get_it")),
-          a.can_background ? el("button", {class: "btn small", title: t("bg_note"), on: async (e) => { e.stopPropagation(); try {
-            const job = await api("/api/agents/run", {agent: a.id, prompt: taskArea.value, stage: stageSel.value}); openDrawer(job); } catch (err) { toast(err.message, "bad"); } }},
+          a.can_background ? el("button", {class: "btn small", title: t("bg_note"), on: async (e) => { e.stopPropagation();
+            openDrawer(await api("/api/agents/run", {agent: a.id, prompt: taskArea.value, stage: stageSel.value})); }},
             icon("play"), t("run_bg")) : null));
     }));
     drawCards();
@@ -838,13 +1011,14 @@ const VIEWS = {
     v.append(el("div", {class: "card"}, el("div", {class: "row"},
       el("div", {style: "flex:1"}, el("h2", {style: "margin:0"}, `${t("checks_saved")}: ${stageTitle(ov.current)}`),
         el("div", {class: "muted small"}, ov.blocked_at ? ago(ov.blocked_at) : t("never_checked"))),
-      el("button", {class: "btn primary", on: () => checkStage()}, icon("checks"), t("run_full")),
+      el("button", {class: ov.items.length ? "btn" : "btn primary", on: () => checkStage()}, icon("checks"), t("run_full")),
       el("button", {class: "btn", on: async () => { const box = document.getElementById("liveBox"); box.replaceChildren(el("div", {class: "empty"}, el("div", {class: "spin", style: "margin:0 auto 10px"}), t("checking")));
-        try { const r = await api("/api/next"); box.replaceChildren(...reportView(r.report)); } catch (e) { box.replaceChildren(el("div", {class: "callout bad"}, e.message)); } }}, t("run_live"))),
+        try { const r = await api("/api/next"); box.replaceChildren(...reportView(r.report)); } catch (e) { box.replaceChildren(el("div", {class: "callout bad"}, errorParts(e))); } }}, t("run_live"))),
+      ov.items.length ? el("div", {style: "margin-top:14px"}, noteBox(t("note_l"), t("note_p")), el("button", {class: "btn primary", on: e => copyText(fixMessage(ov), e.currentTarget)}, icon("copy"), t("copy_all_ai"))) : null,
       el("div", {id: "liveBox"}, ov.items.length ? issueGroups(ov.items) : el("p", {class: "muted"}, ov.blocked_at ? t("no_problems") : t("never_checked")))));
     const readerBox = el("div");
     v.append(el("div", {class: "card"}, el("div", {class: "row"}, el("div", {style: "flex:1"}, el("h2", {style: "margin:0"}, t("reader")), el("div", {class: "muted small"}, t("reader_d"))),
-      el("button", {class: "btn", on: async () => { readerBox.replaceChildren(el("div", {class: "spin"})); try { readerBox.replaceChildren(...reportView(await api("/api/reader"))); } catch (e) { readerBox.replaceChildren(el("div", {class: "callout bad"}, e.message)); } }}, icon("play"), t("run"))), readerBox));
+      el("button", {class: "btn", on: async () => { readerBox.replaceChildren(el("div", {class: "spin"})); try { readerBox.replaceChildren(...reportView(await api("/api/reader"))); } catch (e) { readerBox.replaceChildren(el("div", {class: "callout bad"}, errorParts(e))); } }}, icon("play"), t("run"))), readerBox));
     const checkAction = S.catalog.actions.find(a => a.id === "check");
     const sel = el("select", {}, checkAction.fields[0].choices.map(c => el("option", {value: c}, c)));
     v.append(el("div", {class: "card"}, el("h2", {}, t("one_verifier")), el("p", {class: "muted small"}, L(checkAction, "help")),
@@ -861,7 +1035,7 @@ const VIEWS = {
       const ready = a.stale || a.stage === "proposal" || ov.next_step === "approve" || a.stage === "human_review";
       const card = el("div", {class: "card now"}, el("h2", {class: "big"}, title(a)), a.stale ? el("div", {class: "callout warn"}, t("stale")) : null,
         a.stage === "proposal" ? el("p", {class: "muted"}, t("proposal_note")) : null);
-      if (ready) card.append(el("p", {class: "muted"}, t("ap_intro")), el("div", {class: "row"},
+      if (ready) card.append(el("p", {class: "muted"}, t("ap_intro")), ov.owner_key ? "" : el("div", {class: "callout warn", style: "margin-bottom:12px"}, t("key_first")), el("div", {class: "row"},
         a.packet ? el("button", {class: "btn", on: () => readPacket(a.stage)}, icon("doc"), t("f3_read")) : null,
         a.packet ? el("button", {class: "btn ghost", on: () => startJob("packet", {stage: a.stage}, {after: () => show()})}, t("make_packet")) : null,
         el("button", {class: "btn you big", on: () => secureWindow(a.stage === "human_review" ? "human-review-sign-off" : "approve", a.stage === "human_review" ? {} : {stage: a.stage})}, icon("lock"), t("f3_ok"))));
@@ -871,8 +1045,9 @@ const VIEWS = {
     }
     const names = (list, mark) => el("ul", {class: "clean plain"}, list.map(a => el("li", {}, el("span", {class: "mark"}, mark), title(a), a.approved_at && mark === "✓" ? el("span", {class: "muted small"}, ago(a.approved_at)) : null)));
     v.append(el("div", {class: "grid2", style: "margin-top:16px"}, done.length ? el("div", {class: "card"}, el("h2", {}, t("ap_done")), names(done, "✓")) : null, later.length ? el("div", {class: "card"}, el("h2", {}, t("ap_later")), names(later, "·")) : null));
-    v.append(el("details", {class: "card fold", style: "margin-top:16px"}, el("summary", {}, t("other_decisions")),
-      el("div", {class: "tools"}, S.catalog.human.filter(h => h.id !== "approve").map(h => actionCard(h, true)))));
+    const cards = S.catalog.human.filter(h => h.id !== "approve").map(h => [h.id, actionCard(h, true)]), want = cards.find(([id]) => id === S.openHuman);
+    v.append(el("details", {class: "card fold", style: "margin-top:16px", open: !!want}, el("summary", {}, t("other_decisions")), el("div", {class: "tools"}, cards.map(c => c[1]))));
+    if (want) { want[1].open = true; setTimeout(() => { want[1].scrollIntoView({block: "center"}); want[1].querySelector("summary").focus(); }, 60); S.openHuman = null; }
   },
 
   async tools(v) {
@@ -898,11 +1073,11 @@ const VIEWS = {
 
   async activity(v) {
     const [j, r] = await Promise.all([api("/api/jobs"), api("/api/runs")]);
-    v.append(el("div", {class: "card"}, el("h2", {}, t("jobs")), j.jobs.length ? el("ul", {class: "clean jobs"}, j.jobs.map(x => el("li", {on: () => openDrawer(x)},
+    v.append(el("div", {class: "card"}, el("h2", {}, t("jobs")), j.jobs.length ? el("ul", {class: "clean jobs"}, j.jobs.map(x => el("li", {}, el("button", {class: "jobrow", on: () => openDrawer(x)},
       x.running ? el("span", {class: "spin"}) : el("span", {class: "chip " + (x.code === 0 ? "ok" : "bad")}, x.code === 0 ? "✓" : x.code),
-      el("div", {class: "jl"}, el("b", {}, jobName(x)), el("code", {}, x.command)), el("span", {class: "muted small"}, ago(new Date(x.started * 1000).toISOString()))))) : el("p", {class: "muted"}, t("no_jobs"))));
+      el("div", {class: "jl"}, el("b", {}, jobName(x)), el("code", {}, x.command)), el("span", {class: "muted small"}, ago(new Date(x.started * 1000).toISOString())))))) : el("p", {class: "muted"}, t("no_jobs"))));
     const when = iso => { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString(lang === "bn" ? "bn-BD" : "en-GB", {dateStyle: "medium", timeStyle: "short"}); };
-    v.append(el("div", {class: "card"}, el("h2", {}, t("runs")), r.runs.length ? el("div", {style: "overflow:auto;max-height:560px"}, el("table", {class: "runs"},
+    v.append(el("div", {class: "card"}, el("div", {class: "row"}, el("h2", {class: "grow"}, t("runs")), r.runs.length ? copyBtn(r.runs.map(x => [x.timestamp_utc, x.exit_code, x.duration_s, x.command, x.notes].join("\t")).join("\n")) : null), r.runs.length ? el("div", {style: "overflow:auto;max-height:560px"}, el("table", {class: "runs"},
       el("tr", {}, el("th", {style: "width:170px"}, t("col_when")), el("th", {}, t("col_cmd")), el("th", {style: "width:90px"}, t("col_result")), el("th", {style: "width:90px"}, t("col_secs"))),
       r.runs.map(row => el("tr", {}, el("td", {style: "white-space:nowrap"}, when(row.timestamp_utc)), el("td", {class: "mono"}, row.command || "", row.notes ? el("div", {class: "muted small"}, row.notes) : null),
         el("td", {}, el("span", {class: "chip " + (row.exit_code === "0" ? "ok" : "bad")}, row.exit_code === "0" ? "✓ 0" : row.exit_code)),
@@ -911,32 +1086,37 @@ const VIEWS = {
 
   async projects(v) {
     const d = await api("/api/projects");
-    v.append(el("div", {class: "card"}, el("h2", {}, t("recent")), d.projects.length ? el("div", {class: "projects"}, d.projects.map(p => el("div", {class: "card proj" + (p.current ? " cur" : ""),
-      on: async () => { if (!p.exists) return; await api("/api/projects/open", {path: p.path}); S.stageSel = null; await refreshOverview(true); go("home"); }},
-      el("div", {class: "row"}, el("b", {style: "flex:1"}, p.name), p.current ? el("span", {class: "chip accent"}, t("current")) : null, !p.exists ? el("span", {class: "chip bad"}, t("missing")) : null),
-      el("div", {class: "p"}, p.path), p.exists ? el("div", {class: "small muted"}, t("stage_now", {s: p.stage === "DONE" ? "✓" : stageTitle(p.stage)}), ` · ${p.passed}/${(S.catalog && S.catalog.stages.length) || 13}`) : null,
-      el("div", {}, el("button", {class: "btn small ghost", on: async (e) => { e.stopPropagation(); await api("/api/projects/forget", {path: p.path}); show(); }}, t("forget")))))) : el("p", {class: "muted"}, t("no_recent"))));
+    const open = async path => { await api("/api/projects/open", {path}); S.stageSel = null; S.noFile = false; await refreshOverview(true); go("home"); };
+    const recent = el("div", {class: "card"}, el("h2", {}, t("recent")), el("div", {class: "projects"}, d.projects.map(p => el("div", {class: "card proj" + (p.current ? " cur" : "")},
+      el("div", {class: "row"}, el("b", {style: "flex:1"}, p.name), p.current ? el("span", {class: "chip accent"}, t("current")) : null, !p.exists || p.damaged ? el("span", {class: "chip bad"}, t(p.exists ? "damaged" : "missing")) : null),
+      el("div", {class: "p"}, p.path), p.exists && p.stage ? el("div", {class: "small muted"}, p.needs_migration ? t("up_t") : t("stage_now", {s: p.stage === "DONE" ? "✓" : stageTitle(p.stage)}), ` · ${p.passed}/${(S.catalog && S.catalog.stages.length) || 13}`) : null,
+      el("div", {class: "row"}, p.exists ? el("button", {class: "btn small", "aria-label": `${t("open_btn")} ${p.name}`, on: () => open(p.path)}, t("open_btn")) : null,
+        el("button", {class: "btn small ghost", "aria-label": `${t("forget")}: ${p.name}`, on: async () => { await api("/api/projects/forget", {path: p.path}); show(); }}, t("forget")))))));
+    const enter = go_ => ({"on:keydown": e => { if (e.key === "Enter" && !e.isComposing) go_.click(); }});
     // open existing
-    const openPath = el("input", {type: "text", placeholder: d.home + "/research/my-project"});
-    v.append(el("div", {class: "card"}, el("h2", {}, t("open_existing")), el("div", {class: "field"}, el("label", {}, t("path")),
-      el("div", {class: "pick"}, openPath, el("button", {class: "btn", on: async () => { const r = await api("/api/pick", {kind: "folder"}); if (r.path) openPath.value = r.path; }}, t("browse")),
-        el("button", {class: "btn primary", on: async () => { try { await api("/api/projects/open", {path: openPath.value}); await refreshOverview(true); go("home"); } catch (e) { toast(e.message, "bad"); } }}, t("open_btn"))))));
+    const openBtn = el("button", {class: "btn", on: () => open(openPath.value)}, t("open_btn"));
+    const openPath = el("input", {type: "text", "aria-label": t("path"), placeholder: d.home + "/research/my-project", ...enter(openBtn)});
+    const existing = el("div", {class: "card"}, el("h2", {}, t("open_existing")), el("div", {class: "field"}, el("label", {}, t("path")),
+      el("div", {class: "pick"}, openPath, el("button", {class: "btn", on: async () => { const r = await api("/api/pick", {kind: "folder"}); if (r.path) { openPath.value = r.path; await open(r.path); } }}, t("browse")), openBtn)));
     // create new
-    const name = el("input", {type: "text", placeholder: "my-first-study"});
-    const parent = el("input", {type: "text", value: d.home + "/research"});
-    const domain = el("select", {}, d.domains.map(x => el("option", {value: x}, x === "_template" ? "general (no domain pack)" : x)));
+    const create = el("button", {class: "btn primary big", on: async () => {
+      if (!name.value.trim()) { problem({message: t("need_name"), todo: ""}); name.focus(); return; }
+      create.disabled = true;
+      try { await api("/api/projects/create", {parent: parent.value, name: name.value, track: trackB.checked ? "B" : "A", domain: domain.value});
+        S.noFile = false; toast("✓ " + name.value, "ok"); await refreshOverview(true); go("home"); } finally { create.disabled = false; } }}, t("create"));
+    const name = el("input", {type: "text", placeholder: "my-first-study", "data-first": true, "aria-label": t("name"), ...enter(create)});
+    const parent = el("input", {type: "text", value: d.home + "/research", "aria-label": t("location")});
+    const domain = el("select", {"aria-label": t("domain")}, d.domains.map(x => el("option", {value: x}, x === "_template" ? t("dom_general") : x)));
     const trackA = el("input", {type: "radio", name: "track", value: "A", checked: true}), trackB = el("input", {type: "radio", name: "track", value: "B"});
-    v.append(el("div", {class: "card"}, el("h2", {}, t("new_project")),
-      el("div", {class: "grid2"}, el("div", {class: "field"}, el("label", {}, t("name")), name),
-        el("div", {class: "field"}, el("label", {}, t("location")), el("div", {class: "pick"}, parent,
-          el("button", {class: "btn", on: async () => { const r = await api("/api/pick", {kind: "folder"}); if (r.path) parent.value = r.path; }}, t("browse"))))),
+    const fresh = el("div", {class: "card"}, el("h2", {}, t(d.projects.length ? "new_project" : "new_first")),
+      el("div", {class: "field"}, el("label", {}, t("name")), name),
       el("div", {class: "field"}, el("label", {}, t("track_t")), el("div", {class: "choice"},
         el("label", {}, trackA, el("b", {}, t("track_a")), el("span", {class: "small muted"}, t("track_a_d"))),
         el("label", {}, trackB, el("b", {}, t("track_b")), el("span", {class: "small muted"}, t("track_b_d"))))),
-      el("div", {class: "field"}, el("label", {}, t("domain")), domain),
-      el("button", {class: "btn primary", on: async (e) => { e.currentTarget.disabled = true; try {
-        await api("/api/projects/create", {parent: parent.value, name: name.value, track: trackB.checked ? "B" : "A", domain: domain.value});
-        toast("✓ " + name.value, "ok"); await refreshOverview(true); go("home"); } catch (err) { toast(err.message, "bad"); e.currentTarget.disabled = false; } }}, t("create"))));
+      el("div", {class: "grid2"}, el("div", {class: "field"}, el("label", {}, t("location")), el("div", {class: "pick"}, parent,
+          el("button", {class: "btn", on: async () => { const r = await api("/api/pick", {kind: "folder"}); if (r.path) parent.value = r.path; }}, t("browse")))),
+        el("div", {class: "field"}, el("label", {}, t("domain")), domain, el("span", {class: "hint"}, t("dom_hint")))), create);
+    v.append(...(d.projects.length ? [recent, fresh, existing] : [fresh, existing]));
   },
 
   async settings(v) {
@@ -951,24 +1131,25 @@ const VIEWS = {
     const own = tools.tools.filter(x => !x.service), gone = own.filter(x => !x.found && x.group !== "large");
     const row = x => el("li", {}, el("span", {class: "mark " + (x.found ? "ok" : x.group === "large" ? "" : "bad")}, x.found ? "✓" : x.group === "large" ? "·" : "!"),
       el("div", {class: "tl"}, el("b", {}, x.id), x.group === "large" && !x.found ? el("span", {class: "chip"}, t("tl_opt")) : null, el("div", {class: "small muted"}, x.purpose),
-        !x.found && x.step && !x.auto ? el("div", {class: "small"}, t("tl_by_hand"), " ", el("code", {}, x.step), " ", el("button", {class: "link", on: e => copyText(x.step, e.currentTarget)}, t("copy"))) : null));
+        !x.found && x.last ? el("div", {class: "small reason"}, el("b", {}, t("tl_reason") + " "), x.last === "installed" ? t("tl_done_restart") : x.last, " ", el("button", {class: "link", on: e => copyText(`${x.id}: ${x.last}`, e.currentTarget)}, t("copy"))) : null,
+        !x.found && x.step && (!x.auto || x.last) ? el("div", {class: "small"}, t("tl_by_hand"), " ", x.step.startsWith("http") ? el("a", {href: x.step, target: "_blank", rel: "noopener noreferrer"}, x.step) : el("code", {}, x.step), " ", el("button", {class: "link", on: e => copyText(x.step, e.currentTarget)}, t("copy"))) : null));
     v.append(el("div", {class: "card", style: "margin-top:16px"}, el("div", {class: "row"}, el("h2", {style: "margin:0;flex:1"}, t("s_tools")),
         el("span", {class: "chip " + (gone.length ? "warn" : "ok")}, gone.length ? t("tl_missing", {n: gone.length}) : "✓ " + t("tl_all"))),
-      gone.length ? el("div", {}, el("div", {class: "row", style: "margin:12px 0 4px"}, el("button", {class: "btn primary", on: () => startJob("setup-install")}, t("tl_install"))), el("p", {class: "small muted"}, t("tl_after"))) : null,
+      gone.length ? el("div", {}, el("div", {class: "row", style: "margin:12px 0 4px"}, el("button", {class: "btn primary", on: () => startJob("setup-install")}, t(gone.some(x => x.last) ? "try_again" : "tl_install"))), el("p", {class: "small muted"}, t("tl_after"))) : null,
       el("ul", {class: "clean toolrows"}, [...own].sort((a, b) => a.found - b.found).map(row)),
       el("details", {class: "about"}, el("summary", {}, t("tl_services")), el("ul", {class: "clean toolrows"}, tools.tools.filter(x => x.service).map(x => el("li", {}, el("span", {class: "mark"}, "·"), el("div", {class: "tl"}, el("b", {}, x.id), el("div", {class: "small muted"}, x.purpose))))))));
     const keys = el("details", {class: "card fold"}, el("summary", {}, t("s_keys")), el("p", {class: "muted small"}, t("s_keys_d")));
     for (const k of s.keys) {
       const input = el("input", {type: k.secret ? "password" : "text", placeholder: k.set ? k.shown : "", autocomplete: "off"});
       keys.append(el("div", {class: "field"}, el("label", {}, k.key, k.set ? el("span", {class: "chip ok", style: "margin-left:8px"}, "✓") : null),
-        el("div", {class: "pick"}, input, el("button", {class: "btn", on: async () => { try { await api("/api/settings", {key: k.key, value: input.value}); toast(t("saved"), "ok"); show(); } catch (e) { toast(e.message, "bad"); } }}, t("save"))),
+        el("div", {class: "pick"}, input, el("button", {class: "btn", on: async () => { await api("/api/settings", {key: k.key, value: input.value}); toast(t("saved"), "ok"); show(); }}, t("save"))),
         el("span", {class: "hint"}, k.what, k.from_env ? ` (env ${k.env})` : "")));
     }
     v.append(keys);
     v.append(el("div", {class: "grid2"},
       el("div", {class: "card"}, el("h2", {}, t("s_shortcut")), el("p", {class: "muted small"}, t("s_shortcut_d")),
         el("button", {class: "btn", on: async () => { const r = await api("/api/shortcut", {}); toast("✓ " + r.path, "ok"); }}, t("make_shortcut"))),
-      el("div", {class: "card"}, el("h2", {}, t("s_about")), el("div", {class: "small"}, `rosctl ${s.version} · Python ${s.python} · ${s.platform}`),
+      el("div", {class: "card"}, el("h2", {}, t("s_about")), el("div", {class: "small"}, el("b", {}, `Q1 Research Studio ${s.version}`), ` · Python ${s.python} · ${s.platform} `, copyBtn(`Q1 Research Studio ${s.version} · Python ${s.python} · ${s.platform}`)),
         el("div", {class: "small muted mono", style: "margin-top:6px"}, s.framework))));
   },
 
@@ -991,7 +1172,7 @@ const VIEWS = {
     d.bundles.forEach((b, i) => {
       const msg = el("span", {class: "muted small"});
       const btn = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { btn.disabled = true; try { const r = await api("/api/hermes/save", {id: b.id}); msg.textContent = "✓ " + r.saved; } catch (e) { btn.disabled = false; msg.textContent = e.message; } }}, t("save"));
-      blocked.append(el("pre", {class: "doc"}, d.bytes[i]), el("div", {class: "row", style: "margin-top:8px"}, btn, msg));
+      blocked.append(el("pre", {class: "doc"}, d.bytes[i]), el("div", {class: "row", style: "margin-top:8px"}, btn, copyBtn(d.bytes[i]), msg));
     });
     v.append(blocked);
     const m = el("textarea", {rows: 5, style: "font-family:var(--font);font-size:14px"}), c = el("input", {type: "text"});
@@ -1002,7 +1183,7 @@ const VIEWS = {
         const r = await api("/api/hermes/describe", {message: m.value, command: c.value});
         const note = el("span", {class: "muted small"});
         const save = el("button", {class: "btn primary small", disabled: !d.enabled || null, on: async () => { save.disabled = true; try { const s = await api("/api/hermes/describe", {message: m.value, command: c.value, id: r.bundle.id, save: true}); note.textContent = "✓ " + s.saved; } catch (e) { save.disabled = false; note.textContent = e.message; } }}, t("save"));
-        out.replaceChildren(el("pre", {class: "doc", style: "margin-top:12px"}, r.bytes), el("div", {class: "row", style: "margin-top:8px"}, save, note));
+        out.replaceChildren(el("pre", {class: "doc", style: "margin-top:12px"}, r.bytes), el("div", {class: "row", style: "margin-top:8px"}, save, copyBtn(r.bytes), note));
       }}, t("preview")), out));
     try {
       const hl = await api("/api/hermes/learning");
@@ -1046,10 +1227,10 @@ function actionCard(a, human, ic) {
     } else {
       if (f.type === "select" || f.type === "stage") {
         const choices = f.type === "stage" ? S.catalog.stages : f.choices;
-        input = el("select", {}, f.required ? null : el("option", {value: ""}, "—"), choices.map(c => el("option", {value: c}, f.type === "stage" ? stageTitle(c) : c)));
+        input = el("select", {"aria-label": L(f, "label")}, f.required ? null : el("option", {value: ""}, "—"), choices.map(c => el("option", {value: c}, f.type === "stage" ? stageTitle(c) : c)));
         input.style.width = "100%";
-      } else if (f.type === "longtext") input = el("textarea", {rows: 3, style: "font-family:var(--font);font-size:14px"});
-      else input = el("input", {type: "text"});
+      } else if (f.type === "longtext") input = el("textarea", {rows: 3, "aria-label": L(f, "label"), style: "font-family:var(--font);font-size:14px"});
+      else input = el("input", {type: "text", "aria-label": L(f, "label")});
       const pick = (f.type === "file" || f.type === "folder") ? el("button", {class: "btn small", on: async () => { const r = await api("/api/pick", {kind: f.type}); if (r.path) input.value = r.path; }}, t("browse")) : null;
       body.append(el("div", {class: "field"}, el("label", {}, L(f, "label"), f.required ? " *" : ""), pick ? el("div", {class: "pick"}, input, pick) : input,
         f.help ? el("span", {class: "hint"}, L(f, "help")) : null));
@@ -1094,9 +1275,9 @@ async function readDoc(rel) {
       el("button", {class: "btn ghost", on: () => openRel(rel)}, t("other_app")), el("button", {class: "btn", on: e => copyText(d.text, e.currentTarget)}, t("copy_out")),
       el("button", {class: "btn primary", on: () => done()}, t("close")))]);
     box.classList.remove("wide");
-  } catch (e) { toast(e.message, "bad"); }
+  } catch (e) { problem(e); }
 }
-async function openRel(rel, reveal) { try { await api("/api/open", {rel, reveal: !!reveal}); } catch (e) { toast(e.message, "bad"); } }
+const openRel = (rel, reveal) => api("/api/open", {rel, reveal: !!reveal});
 function checkStage() { toast(t("check_started")); return startJob("gate", {}); }
 
 // ------------------------------------------------------------------ boot
@@ -1109,7 +1290,7 @@ document.addEventListener("keydown", e => {
 });
 document.getElementById("lang").value = lang;
 document.getElementById("lang").addEventListener("change", e => setLang(e.target.value));
-document.getElementById("refresh").addEventListener("click", async () => { await refreshOverview(true); show(); });
+document.getElementById("refresh").addEventListener("click", () => refreshOverview(true).then(show).catch(problem));
 document.getElementById("projectSwitch").addEventListener("click", () => go("projects"));
 window.addEventListener("hashchange", () => {
   const p = location.hash.slice(1);
@@ -1119,11 +1300,13 @@ window.addEventListener("hashchange", () => {
   if (S.ready) { renderNav(); show(); }
 });
 window.addEventListener("focus", async () => {
+  if (!document.getElementById("modal").hidden) return;
   if (!S.ready || !S.overview || !S.overview.project || !["home", "approvals"].includes(S.page)) return;
-  const was = JSON.stringify(S.overview);
+  const was = JSON.stringify(S.overview), before = decided();
   try { await refreshOverview(true); } catch (e) { return; }
-  if (JSON.stringify(S.overview) !== was) show();
+  if (decided() !== before) await afterDecision(before); else if (JSON.stringify(S.overview) !== was) show();
 });
+document.getElementById("skip").addEventListener("click", () => document.getElementById("view").focus());
 (async () => {
   document.getElementById("view").replaceChildren(el("div", {class: "empty"}, el("div", {class: "spin", style: "margin:0 auto 10px"}), t("loading_project")));
   try {
@@ -1132,5 +1315,7 @@ window.addEventListener("focus", async () => {
     const p = location.hash.slice(1);
     S.page = VIEWS[p] ? p : (S.overview.project ? "home" : "projects");
     renderNav(); show();
-  } catch (e) { document.getElementById("view").replaceChildren(el("div", {class: "callout bad"}, String(e.message || e))); }
+    const job = (await api("/api/jobs")).jobs.find(j => j.running);  // a reload must not lose a running job
+    if (job) openDrawer(job, {quiet: true});
+  } catch (e) { document.getElementById("view").replaceChildren(errorCard(e)); }
 })();

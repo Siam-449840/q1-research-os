@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -99,6 +102,21 @@ class TestCopy(ProjectCase):
         with mock.patch.object(rosstudio, "copy_text", return_value=False) as copy:
             self.assertEqual(studio.clipboard({}, {"text": text})[1], {"copied": False})
         self.assertEqual(copy.call_args[0][0], text)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_refused_copy_never_says_copied_and_shows_the_text_selected(self):
+        body = JS[JS.index("async function copyText("):JS.index("const copyBtn")]
+        run = """const COPY_KEY = "K", t = x => x, area = {focus() {}, select() { area.selected = true; }};
+const el = tag => tag === "textarea" ? area : {}, toast = x => log.push(x), modal = async build => { log.push("by hand"); build(() => 0); };
+let log = [], browser, computer; const navigator = {clipboard: {writeText: async () => { if (!browser) throw 1; }}};
+const api = async () => { if (computer === null) throw 1; return {copied: computer}; };
+""" + body + """
+(async () => { const out = []; for ([browser, computer] of [[true, false], [false, true], [false, false], [false, null]]) {
+  log = []; const ok = await copyText("\u09ac\u09be\u0982\u09b2\u09be"); out.push([ok, log.join()]); }
+  await new Promise(r => setTimeout(r, 5)); console.log(JSON.stringify([out, area.value, area.selected])); })();"""
+        done = subprocess.run(["node", "-e", run], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(json.loads(done.stdout or "0"), [
+            [[True, "copied"], [True, "copied"], [False, "by hand"], [False, "by hand"]], "বাংলা", True], done.stderr)
 
     def test_a_long_task_keeps_its_last_rules(self):
         studio = rosstudio.Studio(rosctl, self.proj, launcher=lambda c: None, which=lambda c: "/bin/x" if c == "agy" else None)

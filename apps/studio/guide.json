@@ -6,8 +6,8 @@
     "title": "Proposal intake",
     "plain": "Write down what you want to study, in your own words, so the AI assistant works in the right direction.",
     "you": [
-     "Choose the track: A if you have only an idea, B if you already have a written proposal.",
-     "Fill in the brief (Track A) or import your proposal file (Track B).",
+     "Only an idea (Track A): write it in the box above, a few sentences are enough.",
+     "A written proposal (Track B): press 'Choose my proposal file'.",
      "Answer the AI's questions about topic, data, setting and target journal."
     ],
     "ai": [
@@ -28,8 +28,8 @@
     "title": "প্রস্তাব গ্রহণ",
     "plain": "আপনি কী নিয়ে গবেষণা করতে চান, তা নিজের ভাষায় লিখে রাখুন, যাতে AI সহকারী সঠিক দিকে কাজ করে।",
     "you": [
-     "Track বেছে নিন: শুধু একটা আইডিয়া থাকলে A, লেখা প্রস্তাব থাকলে B।",
-     "Brief পূরণ করুন (Track A) অথবা আপনার প্রস্তাবের ফাইল আনুন (Track B)।",
+     "শুধু আইডিয়া থাকলে (Track A): উপরের বক্সে লিখুন, কয়েকটা বাক্যই যথেষ্ট।",
+     "লেখা প্রস্তাব থাকলে (Track B): 'আমার প্রস্তাবের ফাইল বাছুন' চাপুন।",
      "বিষয়, ডেটা, প্রেক্ষাপট আর লক্ষ্য জার্নাল নিয়ে AI-এর প্রশ্নের উত্তর দিন।"
     ],
     "ai": [
@@ -484,11 +484,11 @@
   "human_review": {
    "en": {
     "title": "Human review and sign-off",
-    "plain": "Only you edit the manuscript directly now. After each round of your edits, the OS diffs your changes, teaches Hermes locally, re-runs every check, and lets the AI write suggestions only until you sign off.",
+    "plain": "Only you edit the paper now. After each round of your changes the app runs every check again. The AI may only suggest, until you sign off.",
     "you": [
      "Read review/HUMAN_REVIEW_BRIEF.md and inspect every output folder.",
      "Edit manuscript/*.md and captions directly in your own editor.",
-     "Run `rosctl human-review analyse`, decide on each AI suggestion yourself, and repeat as many rounds as you want.",
+     "Press 'Check my changes', decide on each AI suggestion yourself, and repeat as many rounds as you want.",
      "Press Sign off and type `I ACCEPT FINAL MANUSCRIPT` in the secure window."
     ],
     "ai": [
@@ -509,11 +509,11 @@
    },
    "bn": {
     "title": "হিউম্যান রিভিউ ও চূড়ান্ত সাইন-অফ",
-    "plain": "এখন শুধু আপনি সরাসরি পাণ্ডুলিপি সম্পাদনা করবেন। আপনার প্রতিটি রাউন্ডের সম্পাদনার পর OS পরিবর্তনগুলো diff করে, Hermes-কে শেখায়, সব gate আবার চালায়, আর AI শুধু পরামর্শ লেখে—যতক্ষণ না আপনি চূড়ান্ত সাইন-অফ করেন।",
+    "plain": "এখন শুধু আপনিই পেপারটা বদলাবেন। প্রতিবার বদলানোর পর অ্যাপ সব যাচাই আবার চালায়। সাইন-অফ পর্যন্ত AI শুধু পরামর্শ দিতে পারে।",
     "you": [
      "review/HUMAN_REVIEW_BRIEF.md পড়ুন এবং প্রতিটি আউটপুট ফোল্ডার যাচাই করুন।",
      "নিজের এডিটরে manuscript/*.md এবং ছবির ক্যাপশন সরাসরি সম্পাদনা করুন।",
-     "`rosctl human-review analyse` চালিয়ে AI-এর পরামর্শগুলো নিজে গ্রহণ বা বাতিল করুন।",
+     "'আমার পরিবর্তন যাচাই করুন' চাপুন, AI-এর পরামর্শগুলো নিজে গ্রহণ বা বাতিল করুন, যতবার দরকার।",
      "সাইন-অফ চাপুন, নিরাপদ জানালায় `I ACCEPT FINAL MANUSCRIPT` লিখুন।"
     ],
     "ai": [
