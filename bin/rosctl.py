@@ -981,7 +981,8 @@ def send_back(root: Path, stage: str, cid: str) -> None:
             print("  Not taken: say it in at least three words.")
             continue
         points.append(why)
-    if points and input(f"  Save these {len(points)} point(s) for the AI? (type yes or no): ").strip().lower() == "yes":
+    if points and input(f"  Save these {len(points)} line(s) for the AI, readable by everyone who opens the project? If one of them is your passphrase, "
+                        f"type no. (type yes or no): ").strip().lower() == "yes":
         for why in points:
             rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
         print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
