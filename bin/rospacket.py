@@ -196,6 +196,11 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
     if stage in {"review", "human_review", "submission"}:
         lines += ["", "Who wrote the reviews (H20) / কে review লিখেছে:", ""]
         lines += [f"- {x}" for x in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0]))]
+        lines += ["", "What a cold reader understood (C146) / নতুন পাঠক কী বুঝেছে:", ""]
+        cold = latest_cold_read(root)[1]
+        lines += [f"> {x}" for x in read_text(cold).splitlines() if x.strip()] if cold else ["- Nobody has read it yet."]
+        lines += ["", "Is this your study? Where the reader is wrong, the title, abstract or Introduction is unclear. / "
+                  "এটি কি আপনারই গবেষণা? পাঠক যেখানে ভুল বুঝেছে, সেখানে লেখা অস্পষ্ট।"]
     if stage in {"human_review", "submission"}:
         lines += ["", "The AI declaration: only you write it / AI declaration: শুধু আপনি লিখবেন", ""]
         lines += [f"- {x}" for x in ai_declaration_brief(root)]

@@ -15,6 +15,7 @@ from typing import Callable, Dict, List, Optional, Set, Tuple
 from rosbase import read_csv, read_text, sha256_file
 
 EVENT = "review-run"
+COLD_READER = "cold-reader"
 UNVERIFIED = "independence NOT verified / স্বাধীনতা যাচাই হয়নি"
 SIMILAR_WARN, SIMILAR_BLOCK = 0.3, 0.6  # real panels share at most 0.15 of their five-word runs (measured 2026-12-23)
 REVIEW_SECONDS = 1200
@@ -158,7 +159,7 @@ def run_review(root: Path, role: str, brain: str, model: str, prompt: str, which
         raise ValueError(f"`{COMMANDS[brain][0]}` is not installed on this computer")
     argv = [exe, *COMMANDS[brain][1:], *(["--model", model] if model else [])]
     with tempfile.TemporaryDirectory(prefix="ros-review-") as tmp:
-        for rel in BLIND_FILES:
+        for rel in [] if role == COLD_READER else BLIND_FILES:  # the cold reader's text stands in the prompt
             src, dst = root / rel, Path(tmp) / rel
             if src.is_dir():
                 shutil.copytree(src, dst)

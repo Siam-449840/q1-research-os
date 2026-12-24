@@ -39,7 +39,11 @@ def lint_proposal(path: Path) -> Report:
         rep.block(f"placeholder text left: {ph!r}")
     _lint_contribution(sections, rep, path=path)
     _lint_gap(sections, rep)
-    _lint_hypotheses(sections, rep)
+    # a proposal the owner locked before these rules existed is shown the finding, not reopened
+    locked = (path.parent / STATE_FILE).is_file() and load_state(path.parent).get("proposal_approval")
+    newer = rep.warn if locked else rep.block
+    _lint_hypotheses(sections, rep, newer)
+    _lint_equipment(sections, newer)
     _lint_paths(sections, rep)
     _lint_data(sections, rep)
     _lint_plan(sections, rep)
@@ -88,7 +92,17 @@ def _lint_gap(sections: Dict[str, str], rep: Report) -> None:
         rep.block("classify the gap: evidence gap | method gap | data/coverage gap | contradiction | transferability gap [C67]")
 
 
-def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
+DECIDES_RE = re.compile(r"[\d<>=≤≥]|\b(?:exceed|exclud|includ|contain|overlap|above|below|at least|at most|greater|less|smaller|"
+                        r"larger|higher|lower|more than|differ|significant|positive|negative)", re.I)
+
+
+def field_values(body: str, field: str) -> List[str]:
+    """What stands after each '<field> ...:' label, on its line and the lines that continue it."""
+    return [re.sub(r"[*_`]", "", v).strip() for v in re.findall(
+        rf"{field}[^:\n|]{{0,40}}[:|]([^\n|]*(?:\n(?![ \t]*(?:[-*#|]|\d+[.)]|\n|$))[^\n]*)*)", body, re.I)]
+
+
+def _lint_hypotheses(sections: Dict[str, str], rep: Report, newer: Callable[[str], None]) -> None:
     body = find_section(sections, "research questions") or ""
     rqs = set(re.findall(r"\bRQ\s?(\d+)\b", body))
     hyps = set(re.findall(r"\bH\s?(\d+)\b", body))
@@ -105,6 +119,13 @@ def _lint_hypotheses(sections: Dict[str, str], rep: Report) -> None:
         n = low.count(field)
         if n < len(hyps):
             rep.block(f"each hypothesis needs a '{field}' line ({n} found for {len(hyps)} hypotheses)")
+            continue
+        full = [v for v in field_values(body, field) if len(re.findall(r"\w+", v)) >= 3]
+        if len(full) < len(hyps):  # the word alone, also inside another line, is no answer
+            newer(f"only {len(full)} of {len(hyps)} hypotheses say something after '{field} ...:'; a hypothesis that nothing "
+                  f"could contradict is not testable [C21,E22]")
+        elif field == "decision rule" and not all(DECIDES_RE.search(v) for v in full):
+            rep.warn("a decision rule names no threshold or comparison: say which value would reject the hypothesis [C21,E22]")
     if low.count("smallest effect") < len(hyps):
         rep.block("each hypothesis needs a 'Smallest effect size of interest' line with a justification [C67]")
 
@@ -150,6 +171,19 @@ def _lint_plan(sections: Dict[str, str], rep: Report) -> None:
         rep.block("Risk Register needs a table with likelihood, impact and mitigation columns [C85]")
     elif len(rows) - 1 < MIN_RISKS:
         rep.block(f"Risk Register lists {len(rows) - 1} risks (need >= {MIN_RISKS}) [C85]")
+
+
+EQUIPMENT_RE = re.compile(r"\b(?:[KMGT]B|RAM|CPUs?|GPUs?|TPUs?|laptops?|MacBook|desktops?|workstations?|computers?|servers?|clusters?|"
+                          r"supercomput\w*|HPC|Colab|cloud (?:comput\w+|servers?|instances?|platforms?)|Earth Engine|"
+                          r"equipment|instruments?|apparatus|laborator(?:y|ies)|field (?:sites?|plots?|stations?))\b", re.I)
+
+
+def _lint_equipment(sections: Dict[str, str], newer: Callable[[str], None]) -> None:
+    """Feasible in equipment too: the machine or instruments the study runs on. [C85]"""
+    said = " ".join(find_section(sections, key) or "" for key in ("methods", "constraints", "timeline"))
+    if not EQUIPMENT_RE.search(said):
+        newer("say what the study runs on and that it is enough: computer (e.g. laptop with 16 GB RAM), instruments or "
+              "field sites, in Methods, Constraints or Feasibility [C85]")
 
 
 def _lint_data(sections: Dict[str, str], rep: Report) -> None:

@@ -92,6 +92,7 @@ MIN_SEARCH_SOURCES = 3
 MIN_CLOSEST_WORK = 10
 MIN_VERDICT_WORDS = 150
 MAX_ABSTRACT_WORDS = 300
+ARGUMENT_MAP = "manuscript/ARGUMENT_MAP.md"  # the writer's plan: an OS file beside the paper, never part of it [C144]
 SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
 PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|"
                             r"<(?!https?:|/?(?:sub|sup|br|hr|i|b|u|em|strong|small|span|p|td|tr|th)\b)[A-Za-z][^<>\n]{1,200}>")

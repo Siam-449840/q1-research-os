@@ -2366,6 +2366,69 @@ def cmd_review_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_argument_map(args: argparse.Namespace) -> int:
+    """Write the form of manuscript/ARGUMENT_MAP.md with the protocol's questions; never over a map that exists. [C144]"""
+    root = find_root(Path.cwd())
+    path = root / ARGUMENT_MAP
+    if path.exists():
+        print(f"{ARGUMENT_MAP} exists and was not changed:")
+        rep = check_argument_map(root)
+        rep.print()
+        return 0 if rep.ok else 1
+    core = protocol_core(root)
+    if not rosmanu.map_ids(core):
+        print("BLOCKED: protocol/PROTOCOL.md names no hypothesis (H1 ...): finish the protocol stage first")
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rosio.atomic_write_text(path, rosmanu.map_form(core))
+    print(f"wrote {ARGUMENT_MAP}: fill every <part>, then `rosctl check argument-map`. Write the paper after that.")
+    return 0
+
+
+def cmd_cold_reader(args: argparse.Namespace) -> int:
+    """Title, abstract and the Introduction's last paragraph go to a reader who knows nothing else; the answer is kept
+    with the digest of exactly that text. [C146]"""
+    root = find_root(Path.cwd())
+    main = main_manuscript(root)
+    text, missing = rosmanu.cold_text(read_text(main) if main else "")
+    if missing:
+        print(f"BLOCKED: the paper has no {', '.join(missing)} yet")
+        return 1
+    prompt = rosmanu.COLD_PROMPT + text
+    if not (args.brain or args.answer):
+        rel = "review/COLD_READER_PACKET.md"
+        rosio.atomic_write_text(root / rel, prompt)
+        print(f"wrote {rel}: paste all of it into a NEW chat, or give it to a person who does not know the study. Save the "
+              f"answer to a file, then: rosctl cold-reader --answer <file> --reader \"<model id or human: name>\"")
+        return 0
+    if args.answer:
+        if args.brain or args.reader.strip().lower() in SELF_REVIEWERS or not read_text(Path(args.answer)).strip():
+            print("REFUSED: --answer needs a file with the reader's words and --reader with who read it (a model id, or "
+                  "'human: name'), and no --brain")
+            return 1
+        got = {"text": read_text(Path(args.answer)), "model": args.reader.strip(), "session": "", "command": "answer brought in"}
+    else:
+        print(f"Running {args.brain} as cold reader (fresh session, sees only this text). This uses your {args.brain} plan.", flush=True)
+        try:
+            got = rosreview.run_review(root, rosreview.COLD_READER, args.brain, args.model, prompt, rossetup.find_tool)
+        except ValueError as exc:
+            print(f"BLOCKED: {exc}. Nothing was written.")
+            return 1
+    rel = f"review/COLD_READER_v{latest_cold_read(root)[0] + 1}.md"
+    body = rosreview.REVIEWER_RE.sub("", got["text"], count=1).strip()
+    rosio.atomic_write_text(root / rel, f"Reviewer: {got['model']}\n\nRead only the title, the abstract and the last "
+                                        f"paragraph of the Introduction.\n\n{body}\n")
+    append_manifest(root, rosreview.EVENT, "review", file=rel, sha256=sha256_file(root / rel), brain=args.brain,
+                    model=got["model"], session=got["session"], command=got["command"], text_sha256=rosmanu.cold_digest(text))
+    if not rosreview.is_human(got["model"]):
+        log_ai_use(root, {"timestamp_utc": now_utc(), "tool": args.brain or "chat", "model": got["model"], "model_version": "",
+                          "purpose": "independent review (cold reader)", "prompt_ref": "rosctl cold-reader", "output_ref": rel})
+    print(f"Wrote {rel}. Compare its answers with what you meant to say; where they differ, the text is unclear.")
+    rep = check_cold_reader(root)
+    rep.print()
+    return 0 if rep.ok else 1
+
+
 def cmd_log_ai(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     if not (args.tool.strip() and args.model.strip() and args.purpose.strip()):
@@ -2624,6 +2687,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "extracted-figures": check_extracted_figures,
     "graph-sync": check_graph_sync,
     "eval-integrity": check_eval_integrity,
+    "argument-map": check_argument_map, "abstract": check_abstract, "cold-reader": check_cold_reader,
     "bridge": check_bridge,
 }
 
@@ -3596,6 +3660,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--brain", required=True, choices=sorted(rosreview.COMMANDS))
     s.add_argument("--model", default="", help="model id; default: what the brain uses")
     s.set_defaults(fn=cmd_review_run)
+    sub.add_parser("argument-map", help="write the form of manuscript/ARGUMENT_MAP.md (gap, question, method, result, meaning, "
+                   "limit) before the paper is written [C144]").set_defaults(fn=cmd_argument_map)
+    s = sub.add_parser("cold-reader", help="a fresh reader sees only title, abstract and the Introduction's last paragraph and "
+                       "says what the study is about; without options it writes the text to paste elsewhere [C146]")
+    s.add_argument("--brain", default="", choices=sorted(rosreview.COMMANDS))
+    s.add_argument("--model", default="", help="model id; default: what the brain uses")
+    s.add_argument("--answer", default="", help="file with the answer of a new chat or a person")
+    s.add_argument("--reader", default="", help="who gave that answer: a model id, or 'human: name'")
+    s.set_defaults(fn=cmd_cold_reader)
     s = sub.add_parser("log-ai", help="append an AI usage record")
     s.add_argument("--tool", required=True)
     s.add_argument("--model", required=True)

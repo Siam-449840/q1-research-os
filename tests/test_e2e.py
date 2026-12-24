@@ -128,6 +128,39 @@ SUGGESTIONS_CSV = ("id,severity,area,suggestion,why,evidence_citekey,quote,label
                    "S2,MINOR,impact,Name the end users,Editors ask who benefits,,,HYPOTHESIS,,\n")
 
 
+ARGUMENT_MAP = """# Argument map
+
+## H1
+
+- Gap: The size of the bias is unknown for a model moved to a new site. Evidence: @work00; @work01
+- Question: How much does random cross-validation overstate skill at a new site? Evidence: protocol/PROTOCOL.md
+- Method: Compare leave-site-out with random five-fold error of the same model. Evidence: protocol/PROTOCOL.md; analysis/model.py
+- Result: Leave-site-out error was higher, but the paired difference was uncertain. Evidence: group_cv_rmse; random_cv_rmse; p
+- Meaning: Random validation may look better than transfer to a new site. Evidence: results/metrics.json; @work01
+- Limit: Five synthetic sites say nothing about real farms. Evidence: data/DATA_CARD.md
+
+## Contributions
+
+- One paired estimate of the difference between the two validation designs. Results part: 3. Results
+"""
+
+COLD_ANSWER = """## 1. Problem
+Models are often checked in a way that may flatter them when they are used at a new site.
+
+## 2. Why it matters
+Somebody who trusts the flattering number would expect too much of the model at a new site.
+
+## 3. What was done
+The same model was checked with random folds and with whole sites left out, on five synthetic sites.
+
+## 4. What was found, with which numbers
+The error was {random_cv_rmse} with random folds and {group_cv_rmse} with sites left out; the difference was uncertain, p = {p}.
+
+## 5. What is not claimed
+The text says that the result cannot be extended to real farms because the sites are synthetic.
+"""
+
+
 def doi_of(key):
     i = int(key[4:])
     return GAP_DOIS[i] if i < len(GAP_DOIS) else f"10.5555/{key}"
@@ -190,7 +223,7 @@ class TestEndToEnd(ProjectCase):
         with rosctl.sealed(self.proj, rosctl.rosrefs.LEDGER.as_posix(), rewrite=True):  # as `rosctl verify-refs` does
             rosctl.rosrefs.write_ledger(self.proj, rows)
         self.write("literature/NOVELTY_VERDICT.md", "# Novelty verdict\n\nRecommendation: proceed.\n\n" + PROSE * 8
-                   + "\n## Contrary evidence\n\n" + PROSE + "\n## Search limitations\n\n" + PROSE)
+                   + "\n## Contrary evidence\n\nOne study reports transfer across sites without loss of skill [@work05]. " + PROSE + "\n## Search limitations\n\n" + PROSE)
         self.pre_review("literature")
         self.gap_hunt("literature")
 
@@ -294,14 +327,14 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         text = textwrap.dedent(f"""\
             # Leave-site-out validation of a toy yield model
             ## Abstract
-            Random cross-validation gave RMSE {vals['random_cv_rmse']} whereas leave-site-out gave {vals['group_cv_rmse']} [Source: results/metrics.json].
+            How far does random cross-validation overstate the skill of a yield model at a new site? Random cross-validation gave RMSE {vals['random_cv_rmse']} whereas leave-site-out gave {vals['group_cv_rmse']} [Source: results/metrics.json]. The paired difference was uncertain (p = {vals['p']}). The five sites are synthetic, so the result cannot be extended to real farms.
             ## 1. Introduction
-            Spatial structure biases random validation [@work00].
+            Spatial structure biases random validation [@work00]. How large that bias is for a model that is moved to a new site has not been measured on data whose site effects are known. This study therefore asks how much random cross-validation overstates skill, and compares it with leave-site-out validation on the same five synthetic sites. It contributes one paired estimate of that difference.
 
             ![Study flowchart: data, validation designs, analysis, verification and outputs.](figures/fig1_cv_gap.svg)
 
             ## 2. Methods
-            Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`.
+            Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`. Skill is the root mean square error (RMSE).
             ## 3. Results
             Leave-site-out RMSE was {vals['group_cv_rmse']} versus {vals['random_cv_rmse']}, t(4) = {vals['t']}, p = {vals['p']}.
 
@@ -321,6 +354,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             ## References
             """)
         self.write("manuscript/manuscript.md", text)
+        self.write(rosctl.ARGUMENT_MAP, ARGUMENT_MAP)
         self.write("ledgers/PROTOCOL_EXECUTION.csv", "analysis_id,description,status,results_file,locator,notes\n"
                    "A1,leave-site-out OLS RMSE,done,results/metrics.json,$.group_cv_rmse,\n"
                    "A2,random five-fold arm,done,results/metrics.json,$.random_cv_rmse,\n")
@@ -351,6 +385,15 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.write("review/ISSUES.csv", "issue_id,reviewer,severity,location,issue,action,status,resolution_note\n"
                    "I1,methods,major,Sec 3,no uncertainty,added t-test,resolved,done\n")
         self.gap_hunt("review")
+        self.cold_read()
+
+    def cold_read(self):
+        """A person who saw only the packet answers; `rosctl` records which text they read."""
+        m = json.loads((self.proj / "results/metrics.json").read_text(encoding="utf-8"))
+        answer = self.proj.parent / "cold_answer.md"
+        answer.write_text(COLD_ANSWER.format(**{k: f"{m[k]:.3f}" for k in ("random_cv_rmse", "group_cv_rmse", "p")}), encoding="utf-8")
+        code, out = quiet(rosctl.main, ["cold-reader", "--answer", str(answer), "--reader", "human: colleague"])
+        self.assertEqual(code, 0, out)
 
     def s10_declaration(self):
         """The researcher writes the AI declaration in human_review; before that the paper holds nothing about it."""

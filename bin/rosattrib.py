@@ -41,7 +41,7 @@ CREDIT = re.compile(
 QUOTED = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)")
 
 INTERNAL_DIRS = {".claude", ".agents", ".agent", ".ros", "ledgers", "prompts", "review", "notes", ".git"}
-INTERNAL_FILES = re.compile(r"^(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.mcp\.json|^(?:REVIEW_|PACKET_|PRE_REVIEW|HUMAN_REVIEW|GAP_HUNT)"
+INTERNAL_FILES = re.compile(r"^(?:AGENTS|CLAUDE|GEMINI)\.md$|^\.mcp\.json|^(?:REVIEW_|PACKET_|PRE_REVIEW|HUMAN_REVIEW|GAP_HUNT|ARGUMENT_MAP|COLD_READER)"
                             r"|SCORECARD|AI_USAGE_LOG|STAGE_MANIFEST|OUTPUT_MANIFEST|^HUMAN_SUBMISSION_PLAYBOOK|^RENDER_REPORT"
                             r"|^AI_DECLARATION|^PROPOSAL\.md$|\.prompt(?:\.md|\.txt)?$", re.I)
 TEXT = {".md", ".txt", ".tex", ".bib", ".bbl", ".sty", ".cls", ".bst", ".csv", ".tsv", ".html", ".htm", ".xml", ".rels",

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from rosbase import (
+    ARGUMENT_MAP,
     CITE_RE,
     Report,
     find_section,
@@ -34,7 +35,8 @@ def _manuscript_files(root: Path) -> List[Path]:
     mdir = root / "manuscript"
     if not mdir.is_dir():
         return []
-    return sorted(p for p in mdir.glob("*.md") if p.is_file() and not p.name.startswith("_"))
+    return sorted(p for p in mdir.glob("*.md") if p.is_file() and not p.name.startswith("_")
+                  and p.name.lower() != Path(ARGUMENT_MAP).name.lower())
 
 REQUIRED_PROFILE_FIELDS = (
     "author_count",

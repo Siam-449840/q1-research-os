@@ -59,7 +59,8 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
                "context", "scope-creep", "analysis-hygiene", "output-hygiene",
                "academic-language", "writing-profile", "screening", "stats-math", "blind-review",
-               "quick-leak", "extracted-figures", "graph-sync", "eval-integrity", "ai-declaration", "attribution", "bridge"]
+               "quick-leak", "extracted-figures", "graph-sync", "eval-integrity", "ai-declaration", "attribution", "bridge",
+               "argument-map", "abstract", "cold-reader"]
 
 ACTIONS: List[dict] = [
     # ---- everyday

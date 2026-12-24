@@ -24,8 +24,9 @@ from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- chec
 # --------------------------------------------------------------------------- manuscript checks
 
 def manuscript_files(root: Path) -> List[Path]:
-    d = root / "manuscript"
-    return sorted(p for p in d.glob("*.md") if not p.name.startswith("_")) if d.exists() else []
+    """The paper's own files; the argument map lies beside them and is never paper text. [C144]"""
+    d, plan = root / "manuscript", Path(ARGUMENT_MAP).name.lower()
+    return sorted(p for p in d.glob("*.md") if not p.name.startswith("_") and p.name.lower() != plan) if d.exists() else []
 
 
 def body_without_references(text: str) -> str:

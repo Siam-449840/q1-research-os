@@ -199,6 +199,16 @@ def stage_literature(root: Path, state: dict) -> Report:
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():
             rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
+    # a verdict the owner approved before this rule existed is shown, not reopened
+    newer = rep.warn if "literature" in state.get("approvals", {}) else rep.block
+    unknown = sorted(cited_refs(verdict, bib)[1])
+    if unknown:
+        newer(f"NOVELTY_VERDICT.md rests on {', '.join(unknown[:5])}, not in refs/refs.bib: `rosctl add-ref <DOI>`, or drop "
+              f"the claim [C20,E17]")
+    contrary = heading_body(verdict, "contrary evidence")
+    if contrary.strip() and not any(cited_refs(contrary, bib)) and rosloop.NONE_FOUND not in contrary.lower():
+        newer(f"NOVELTY_VERDICT.md: 'Contrary evidence' names no source: cite the work that speaks against the gap "
+              f"([@citekey]), or write '{rosloop.NONE_FOUND}' and the queries that looked for it [C20,E86]")
     _check_search_log(root, log, rep)
     rep.extend(check_screening(root))
     rep.extend(check_quick_leak(root))
@@ -462,6 +472,7 @@ def check_readability(root: Path) -> Report:
         rep.extend(_wrap(rel, rosqa.check_readability(rel, body, limit)))
         rep.extend(_wrap(rel, rosmanu.check_repetition(rel, body)))
         rep.extend(_wrap(rel, rosmanu.check_id_key(rel, body, supplement_key(root))))
+        rep.extend(_wrap(rel, rosmanu.check_abbreviations(rel, body)))
     for p in manuscript_files(root):
         rel = p.relative_to(root).as_posix()
         rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(body_without_references(read_text(p))))))
@@ -473,6 +484,181 @@ def check_readability(root: Path) -> Report:
     return rep
 
 
+
+
+def _evidence_problem(root: Path, token: str, numbers: Dict[str, str]) -> str:
+    """'' when a pointer of the argument map leads to a number_id, a verified source or a project file. [C144]"""
+    if token in numbers:
+        return ""
+    token = token.split()[0] if token.startswith("@") else re.split(r"#| \[", token)[0]
+    if token.lower().endswith(".md") and token.lower().startswith("manuscript/"):
+        return f"{token} is the paper itself, which cannot prove its own claims"
+    err = lesson_evidence_error(root, token)
+    return f"{err}, and no number_id in ledgers/NUMBER_PROVENANCE.csv" if err and not re.search(r"[@/]", token) else err
+
+
+def check_argument_map(root: Path) -> Report:
+    """The chain gap -> question -> method -> result -> meaning -> limit exists for every hypothesis and research question
+    of the frozen protocol, every claim points to evidence that exists, and the paper still says those numbers. [C144]"""
+    rep = Report("argument map")
+    text = read_text(root / ARGUMENT_MAP)
+    if not text.strip():
+        rep.block(f"{ARGUMENT_MAP} missing: run `rosctl argument-map`, which writes the form with your protocol's questions, "
+                  f"and fill it before writing the paper [C144]")
+        return rep
+    open_parts = placeholders(text)
+    if open_parts:
+        rep.block(f"{ARGUMENT_MAP}: {len(open_parts)} part(s) not filled in, e.g. {open_parts[0]!r} [C144]")
+        return rep
+    chains, gives = rosmanu.read_map(text)
+    main = main_manuscript(root)
+    paper = strip_code(body_without_references(read_text(main))) if main else ""
+    said = [tok for _, tok in manuscript_numbers(paper)]
+    numbers = {r["number_id"]: r.get("value", "") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv") if r.get("number_id")}
+    missing = [i for i in rosmanu.map_ids(protocol_core(root)) if not any(i in c["ids"] for c in chains)]
+    if missing:
+        rep.block(f"{ARGUMENT_MAP}: no '## ...' heading names {', '.join(missing)} of the frozen protocol [C144]")
+    for chain in chains:
+        where = f"{ARGUMENT_MAP} ({chain['title']})"
+        for item in chain["loose"]:
+            rep.block(f"{where}: '{item[:60]}' has no step: begin it with {', '.join(rosmanu.MAP_STEPS)} and a colon [C144]")
+        have = {step for step, _, _ in chain["steps"]}
+        for step in rosmanu.MAP_STEPS:
+            if step not in have:
+                rep.block(f"{where}: the step '{step}' is missing [C144]")
+        for step, claim, proof in chain["steps"]:
+            if words(claim) < rosmanu.MIN_CLAIM_WORDS:
+                rep.block(f"{where}: '{step}' states no claim (at least {rosmanu.MIN_CLAIM_WORDS} words) [C144]")
+            if not proof:
+                rep.block(f"{where}: '{step}: {claim[:60]}' has no evidence: end the line with 'Evidence: <pointer>' [C144]")
+            for token in proof:
+                problem = _evidence_problem(root, token, numbers)
+                if problem:
+                    rep.block(f"{where}: {step}: {problem} [C144]")
+            if step == "Gap" and proof and not any(CITE_RE.search(t) or extract_dois(t) for t in proof):
+                rep.block(f"{where}: Gap needs a @citekey: a gap is a claim about the literature [C144]")
+            if step == "Result" and proof and not any(t in numbers or t.startswith("results/") for t in proof):
+                rep.block(f"{where}: Result needs a number_id or a results/ file [C144]")
+            for token in proof if step == "Result" and paper else []:
+                if token in numbers and not any(number_matches(tok, numbers[token]) for tok in said):
+                    rep.block(f"{where}: the paper no longer gives {numbers[token]} ({token}), on which this result rests: put "
+                              f"the number back, or change the map [C144]")
+    if not 1 <= len(gives) <= rosmanu.MAX_CONTRIBUTIONS:
+        rep.block(f"{ARGUMENT_MAP}: '## Contributions' needs 1 to {rosmanu.MAX_CONTRIBUTIONS} lines '- <what the paper adds> "
+                  f"Results part: <heading>' (found {len(gives)}) [C144]")
+    results = rosmanu.sections_about(rosmanu.split_abstract(paper)[1], RESULTS_HEAD)
+    heads = [h for title, body in results for h in [title, *re.findall(r"^#{2,6}\s+(.+?)\s*$", body, re.M)]]
+    known = set().union(*(rosmanu.heading_names(h) for h in heads))
+    for claim, part in gives:
+        if words(claim) < rosmanu.MIN_CLAIM_WORDS or not part:
+            rep.block(f"{ARGUMENT_MAP}: contribution '{(claim or part)[:60]}' needs a sentence and 'Results part: <heading>' [C144]")
+        elif paper and not rosmanu.heading_names(part) & known:
+            rep.block(f"{ARGUMENT_MAP}: contribution '{claim[:60]}' points to '{part}', which is no heading under Results "
+                      f"({'; '.join(heads[:6]) or 'none found'}) [C144]")
+    return rep
+
+
+RESULTS_HEAD = r"\bresults?\b|\bfindings\b"
+METHODS_HEAD = r"\bmethod|\bmaterials?\b|\bdata\b|\bdesign\b|\bexperiment|\bset-?up\b"
+
+
+def check_abstract(root: Path) -> Report:
+    """The abstract reports no number that Results does not have. A number only in Methods is a size or a setting; one only
+    in the background or discussion is shown to the researcher. [C145]"""
+    rep = Report("abstract")
+    main = main_manuscript(root)
+    if main is None:
+        return rep
+    rel = main.relative_to(root).as_posix()
+    paper = body_without_references(read_text(main))
+    abstract, rest = rosmanu.split_abstract(paper)
+    if not abstract.strip():
+        return rep  # check_manuscript_structure names the missing abstract
+    tables = root / "manuscript/tables"
+    tabled = "\n".join(read_text(p) for p in sorted(tables.glob("*"))
+                       if p.suffix.lower() in {".md", ".csv", ".tsv"}) if tables.is_dir() else ""
+
+    def numbers_of(text: str) -> List[str]:  # 'fell by 12%' and '-12%' are one result
+        return [re.sub(r"[-−](?=[\d.])", "", tok, count=1) for _, tok in manuscript_numbers(text)]
+
+    def under(pattern: str) -> List[str]:
+        return numbers_of("\n".join(body for _, body in rosmanu.sections_about(rest, pattern)))
+    found, sizes, anywhere = under(RESULTS_HEAD) + numbers_of(tabled), under(METHODS_HEAD), numbers_of(rest)
+
+    def has(tok: str, among: List[str]) -> bool:
+        return any(number_matches(tok, t) or value_matches_cell(tok, t) for t in among)
+    for tok in dict.fromkeys(numbers_of(abstract)):
+        if has(tok, found) or has(tok, sizes):
+            continue
+        if has(tok, anywhere):
+            rep.warn(f"{rel}: the abstract gives {tok}, which stands in the text but not in Results or Methods: is it a finding "
+                     f"of this study? [C145]")
+        else:
+            rep.block(f"{rel}: the abstract gives {tok}, which the paper itself never reports: report it in Results or take it "
+                      f"out of the abstract [C145]")
+    rep.extend(_wrap(rel, rosmanu.check_abstract_content(rel, abstract, rosmanu.last_intro_paragraph(paper))))
+    return rep
+
+
+COLD_READER_FIX = ("`rosctl cold-reader --brain <claude|codex|opencode>` runs one; `rosctl cold-reader` alone writes a text to "
+                   "paste into a new chat or give to a person")
+
+
+def latest_cold_read(root: Path) -> Tuple[int, Optional[Path]]:
+    found = [(int(m.group(1)), p) for p in (root / "review").glob("COLD_READER_v*.md")
+             if (m := re.fullmatch(r"COLD_READER_v(\d+)\.md", p.name))]
+    return max(found, default=(0, None))
+
+
+def check_cold_reader(root: Path) -> Report:
+    """Somebody in a fresh session who saw only the title, the abstract and the Introduction's last paragraph could say what
+    the study is about. The report belongs to exactly this text. [C146]"""
+    rep = Report("cold reader")
+    main = main_manuscript(root)
+    text, missing = rosmanu.cold_text(read_text(main) if main else "")
+    if missing:
+        rep.block(f"a cold reader needs the paper's {', '.join(missing)}, which {'is' if len(missing) == 1 else 'are'} missing "
+                  f"[C146]")
+        return rep
+    path = latest_cold_read(root)[1]
+    if path is None:
+        rep.block(f"nobody outside this work has read the title, abstract and last paragraph of the Introduction yet: "
+                  f"{COLD_READER_FIX} [C146]")
+        return rep
+    rel, report = path.relative_to(root).as_posix(), read_text(path)
+    runs = {e.get("file"): e for e in read_manifest(root)[0] if e.get("event") == rosreview.EVENT}
+    run = runs.get(rel)
+    if run is None or run.get("sha256") != sha256_file(path):
+        rep.block(f"{rel} is not what a recorded reading wrote ({'changed since' if run else 'no record'}): {COLD_READER_FIX} "
+                  f"[C146]")
+        return rep
+    if run.get("text_sha256") != rosmanu.cold_digest(text):
+        rep.block(f"the title, abstract or last paragraph of the Introduction changed after {rel}: a new reader reads the present "
+                  f"text. {COLD_READER_FIX} [C146]")
+        return rep
+    if not run.get("session"):
+        rep.warn(f"{rel}: read by {run.get('model')}; {rosreview.UNVERIFIED}: only you know whether this was a fresh reader [C146]")
+    elif any(e.get("session") == run["session"] for f, e in runs.items() if f != rel):
+        rep.block(f"{rel} comes from the session that also wrote another review: a cold reader needs a fresh one [C146]")
+    answers = rosmanu.cold_answers(report)
+    for n, question in enumerate(rosmanu.COLD_QUESTIONS, 1):
+        answer = answers.get(n, "")
+        if rosmanu.NOT_STATED in answer:
+            rep.block(f"{rel}: the reader could not tell '{question}' ({' '.join(answer.split())[:120]}): rewrite the text so that "
+                      f"it says this, then ask a new reader [C146]")
+        elif words(answer) < MIN_COLD_WORDS:
+            rep.block(f"{rel}: no answer to '## {n}. {question}' (at least {MIN_COLD_WORDS} words) [C146]")
+    shown = [tok for _, tok in manuscript_numbers(text)]
+    told = [tok for _, tok in manuscript_numbers(answers.get(4, ""))]
+    strange = [tok for tok in told if not any(number_matches(tok, s) or value_matches_cell(tok, s) for s in shown)]
+    if shown and answers.get(4) and not [tok for tok in told if tok not in strange]:
+        rep.block(f"{rel}: the reader names no number of the abstract under 4: the main result is not clear enough [C146]")
+    if strange:
+        rep.warn(f"{rel}: the reader reports {', '.join(strange[:5])}, which the text does not say: was it misread? [C146]")
+    return rep
+
+
+MIN_COLD_WORDS = 6
 
 
 def supplement_files(root: Path) -> List[Path]:
@@ -966,6 +1152,8 @@ def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) ->
 def stage_manuscript(root: Path, state: dict) -> Report:
     rep = check_manuscript_structure(root)
     rep.title = "manuscript"
+    rep.extend(check_argument_map(root))
+    rep.extend(check_abstract(root))
     rep.extend(check_numbers(root))
     rep.extend(check_metric_split(root))
     rep.extend(check_execution(root, state))
@@ -1110,6 +1298,7 @@ def check_metric_split(root: Path) -> Report:
 def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
+    rep.extend(check_cold_reader(root))
     rep.extend(check_gap_hunt(root, "review"))
     rep.extend(check_eval_integrity(root))
     return rep

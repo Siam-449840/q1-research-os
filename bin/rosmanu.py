@@ -9,7 +9,9 @@ Each function takes text (testable without a project); the stage checks in rosst
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import itertools
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -154,13 +156,30 @@ def check_scope(abstract: str, others: Dict[str, str], groups: List[Tuple[str, .
     return blockers, warnings
 
 
-def abstract_of(manuscript: str) -> str:
-    m = re.search(r"^#{1,3}\s*abstract\b.*$", manuscript, re.I | re.M)
+def split_abstract(manuscript: str) -> Tuple[str, str]:
+    """(abstract, everything after it). A structured abstract keeps its sub-headings."""
+    m = re.search(r"^(#{1,3})\s*abstract\b.*$", manuscript, re.I | re.M)
     if not m:
-        return ""
+        return "", manuscript
     rest = manuscript[m.end():]
-    nxt = re.search(r"^#{1,3}\s+\S", rest, re.M)
-    return rest[: nxt.start()] if nxt else rest
+    nxt = re.search(rf"^#{{1,{len(m.group(1))}}}\s+\S", rest, re.M)
+    return (rest[: nxt.start()], rest[nxt.start():]) if nxt else (rest, "")
+
+
+def abstract_of(manuscript: str) -> str:
+    return split_abstract(manuscript)[0]
+
+
+def sections_about(text: str, pattern: str) -> List[Tuple[str, str]]:
+    """(heading, body with its subsections) of every section whose heading matches; a matching subsection counts once."""
+    heads = list(re.finditer(r"^(#{1,6})\s+(.+?)\s*$", text, re.M))
+    out, end = [], 0
+    for i, m in enumerate(heads):
+        if m.start() < end or not re.search(pattern, m.group(2), re.I):
+            continue
+        end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= len(m.group(1))), len(text))
+        out.append((m.group(2), text[m.end():end]))
+    return out
 
 
 # ----------------------------------------------------------------------------- C116 study flowchart before Methods
@@ -390,6 +409,187 @@ def check_separation(root: Path, main_rel: Optional[str], supplements: List[str]
             warnings.append(f"submission/out/{p.relative_to(out).as_posix()}: a combined build must be named INTERNAL_... so it "
                             f"is never uploaded as the manuscript [C118]")
     return blockers, warnings
+
+
+# ----------------------------------------------------------------------------- C144 argument map
+
+MAP_STEPS = ("Gap", "Question", "Method", "Result", "Meaning", "Limit")
+MAP_ID = re.compile(r"\b(?:RQ|H)\d+\b")
+MAP_ITEM = re.compile(r"(?m)^\s*[-*]\s+")
+MAP_STEP = re.compile(rf"({'|'.join(MAP_STEPS)})s?\s*:\s*(.*)$", re.I | re.S)
+MIN_CLAIM_WORDS = 4
+MAX_CONTRIBUTIONS = 5
+
+
+def map_ids(protocol: str) -> List[str]:
+    """RQ1, RQ2 ..., H1, H2 ... as the frozen protocol names them."""
+    return sorted(set(MAP_ID.findall(protocol)), key=lambda i: (i[0] != "R", int(re.sub(r"\D", "", i))))
+
+
+def read_map(text: str) -> Tuple[List[dict], List[Tuple[str, str]]]:
+    """(chains, contributions): a chain is {"title", "ids", "steps": [(step, claim, [evidence])], "loose": [item]}; a
+    contribution is (what the paper adds, the Results part that shows it)."""
+    text = re.sub(r"<!--.*?-->|^#\s[^\n]*", "", text, flags=re.S | re.M)
+    chains, gives = [], []
+    for title, body in sections_about(text, r"\b(?:RQ|H)\d+\b|contribution"):
+        items = [" ".join(i.replace("**", "").split()) for i in MAP_ITEM.split(body)[1:]]
+        if not MAP_ID.search(title):
+            for item in items:
+                claim, _, part = item.partition("Results part:")
+                gives.append((claim.strip(" |.;"), part.strip(" .`")))
+            continue
+        chain = {"title": title, "ids": MAP_ID.findall(title), "steps": [], "loose": []}
+        for item in items:
+            m = MAP_STEP.match(item)
+            if not m:
+                chain["loose"].append(item)
+                continue
+            claim, _, proof = m.group(2).partition("Evidence:")
+            chain["steps"].append((m.group(1).capitalize(), claim.strip(" |"),
+                                   [t.strip(" `.") for t in re.split(r"[;,]\s", proof + " ") if t.strip(" `.")]))
+        chains.append(chain)
+    return chains, gives
+
+
+def map_form(protocol: str) -> str:
+    """The empty form, one chain per hypothesis of the protocol (its research question in the same heading)."""
+    ids = map_ids(protocol)
+    rqs, hyps = [i for i in ids if i[0] == "R"], [i for i in ids if i[0] == "H"]
+    pairs = [", ".join(filter(None, p)) for p in itertools.zip_longest(rqs, hyps)] or ["H1"]
+    out = ["# Argument map", "",
+           "<!-- Fill this in BEFORE writing the paper. It is a working file: it is never part of the paper or the package.",
+           "One claim per line. Every line ends with `Evidence:` and one or more pointers, separated by `;`:",
+           "  @citekey (in refs/refs.bib) | a number_id of ledgers/NUMBER_PROVENANCE.csv | a project file, e.g. results/x.json",
+           "Gap needs a @citekey. Result needs a number_id or a results/ file. The manuscript is never its own evidence.",
+           "Add lines with the same label when a step has two claims. Move an RQ to the heading where it belongs.",
+           "Check it with `rosctl check argument-map`. -->", ""]
+    hints = {"Gap": "<what earlier work leaves open> Evidence: <@citekey>",
+             "Question": "<what this study asks> Evidence: protocol/PROTOCOL.md",
+             "Method": "<how the question is tested> Evidence: protocol/PROTOCOL.md",
+             "Result": "<what was found, with its uncertainty> Evidence: <number_id or results file>",
+             "Meaning": "<what a reader may conclude, and no more> Evidence: <number_id, file or @citekey>",
+             "Limit": "<what this result cannot show, and why> Evidence: <file or @citekey>"}
+    for title in pairs:
+        out += [f"## {title}", "", *(f"- {step}: {hints[step]}" for step in MAP_STEPS), ""]
+    return "\n".join(out + ["## Contributions", "", "<!-- One to five, as the last paragraph of the Introduction states "
+                            "them; each names the heading under Results that shows it. -->",
+                            "- <what this paper adds> Results part: <heading under Results>", ""])
+
+
+def heading_names(heading: str) -> set:
+    """Ways to point to '3.1 Transfer error': the whole heading, its words, its number."""
+    m = re.match(r"\s*((?:\d+\.?)*)\s*(.*)$", heading)
+    return {_norm(x) for x in (heading, m.group(2), m.group(1).rstrip("."))} - {""}
+
+
+# ----------------------------------------------------------------------------- C145 abstract and last paragraph
+
+SAYS_QUESTION = re.compile(r"\?|\b(?:whether|aims?|aimed|objectives?|questions?|hypothes\w+|how (?:much|far|well|many|often)|"
+                           r"to (?:test|determine|assess|quantify|evaluate|compare|estimate|examine|measure|identify)|"
+                           r"(?:tests?|tested|asks?|asked|examines?|examined|investigates?|investigated|compares?|compared))\b", re.I)
+SAYS_UNCERTAINTY = re.compile(r"±|\b(?:CI|CrI|SE|SD|SEM|IQR|intervals?|standard (?:errors?|deviations?)|uncertain\w*|range[ds]?)\b|"
+                              r"\bp\s*[<>=≤≥]", re.I)
+SAYS_LIMIT = re.compile(r"\b(?:limit\w*|caveats?|cannot|could not|only|restricted|confined|not (?:show|establish|test|prove|"
+                        r"generali[sz]\w*|extend|mean|imply)|no (?:claim|evidence)|(?:un|not )(?:tested|known|clear))\b", re.I)
+ROADMAP = re.compile(r"\b(?:rest|remainder|structure) of (?:this|the) (?:paper|article|study|work)\b|"
+                     r"\b(?:paper|article|study) is (?:organi[sz]ed|structured)\b", re.I)
+MIN_LAST_PARAGRAPH_WORDS = 30
+
+
+def last_intro_paragraph(manuscript: str) -> str:
+    """The Introduction's closing paragraph, with the list of contributions that belongs to it. Figures, tables and an
+    outline of the sections are not that paragraph."""
+    found = sections_about(split_abstract(manuscript)[1], r"\bintroduction\b")
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", found[0][1] if found else "")]
+    blocks = [b for b in blocks if b and not re.match(r"[#|!>]", b) and not ROADMAP.search(b)]
+    out: List[str] = []
+    while blocks:
+        out.insert(0, blocks.pop())
+        if not re.match(r"(?:[-*]|\d+[.)])\s", out[0]):
+            break
+    return "\n\n".join(out)
+
+
+def check_abstract_content(name: str, abstract: str, paragraph: str) -> Findings:
+    """What only a reader can judge is a warning: does the abstract ask, give uncertainty and admit a limit? [C145]"""
+    warnings = []
+    if re.search(r"[\u0980-\u09ff]", abstract):  # these words are English; the cold reader judges a Bangla abstract
+        return [], []
+    if not SAYS_QUESTION.search(abstract):
+        warnings.append(f"{name}: the abstract does not seem to say what the study asks [C145]")
+    if re.search(r"\d\.\d|\d\s?%", abstract) and not SAYS_UNCERTAINTY.search(abstract):
+        warnings.append(f"{name}: the abstract gives a result without its uncertainty (interval, error or p-value) [C145]")
+    if not SAYS_LIMIT.search(abstract):
+        warnings.append(f"{name}: the abstract names no main limitation [C145]")
+    n = len(re.findall(r"\w+", paragraph))
+    if n < MIN_LAST_PARAGRAPH_WORDS:
+        warnings.append(f"{name}: the last paragraph of the Introduction has {n} words: it should give the gap, the question, "
+                        f"what this study did and its few contributions [C145]")
+    return [], warnings
+
+
+# ----------------------------------------------------------------------------- C119 abbreviations
+
+ABBREVIATION = re.compile(r"(?<![\w./-])[A-Z]{2,6}s?(?![\w-])")
+KNOWN_SHORT = {"DNA", "RNA", "USA", "US", "UK", "EU", "UN", "CPU", "GPU", "RAM", "API", "URL", "PDF", "CSV", "JSON", "SQL", "GPS",
+               "CI", "SD", "SE", "SEM", "AM", "PM", "UTC", "DOI", "ID", "OK", "NOT", "AND", "OR"}
+
+
+def check_abbreviations(name: str, prose: str) -> Findings:
+    """An abbreviation used more than once is written out where it first appears; a reader's judgement, so a warning. [C119]"""
+    text = "\n".join(ln for ln in split_abstract(prose)[1].splitlines() if not ln.lstrip().startswith(("#", "|", "!")))
+    text = re.sub(r"\[[^\]\n]*@[^\]\n]*\]", " ", text)
+    first: Dict[str, List[str]] = {}
+    for m in ABBREVIATION.finditer(text):
+        first.setdefault(m.group(0).rstrip("s"), []).append(m.group(0))
+    loose = [short for short, uses in first.items() if len(uses) > 1 and short not in KNOWN_SHORT
+             and not re.fullmatch(r"[IVXLC]+", short) and not defined_at_first_use(text, uses[0])]
+    return [], ([f"{name}: {', '.join(loose[:8])}: write the words out where the abbreviation first appears after the "
+                 f"abstract, 'root mean square error (RMSE)' [C119]"] if loose else [])
+
+
+# ----------------------------------------------------------------------------- C146 cold reader
+
+COLD_QUESTIONS = ("Problem", "Why it matters", "What was done", "What was found, with which numbers", "What is not claimed")
+NOT_STATED = "NOT STATED"
+COLD_PROMPT = f"""You are a reader who has never seen this study. Below are its title, its abstract and the last paragraph of
+its Introduction. Use nothing else: open no file, search nothing, and do not guess from what you know of the field.
+
+Answer in this exact form, each answer one to four full sentences in your own words:
+
+""" + "\n".join(f"## {i}. {q}\n<answer>\n" for i, q in enumerate(COLD_QUESTIONS, 1)) + f"""
+Rules:
+- Under 4, give the main numbers exactly as the text gives them, with what they measure and their uncertainty if it is there.
+- Under 5, give the limit the text itself sets: what it says it does not show, or where its result does not apply.
+- When the text does not let you answer, write {NOT_STATED}: and what is missing. That answer is useful; a guess is not.
+- Your final answer is only these five parts.
+
+---
+
+"""
+
+
+def cold_text(manuscript: str) -> Tuple[str, List[str]]:
+    """(what the cold reader sees, parts that are missing)."""
+    clean = re.sub(r"<!--.*?-->|\[Source:[^\]]*\]", "", manuscript, flags=re.S)
+    title = re.search(r"^#\s+(.+)$", clean, re.M)
+    abstract = "\n".join(ln for ln in abstract_of(clean).splitlines() if not re.match(r"\W*keywords?\b", ln, re.I)).strip()
+    parts = {"title": title.group(1).strip() if title else "", "abstract": abstract,
+             "last paragraph of the Introduction": last_intro_paragraph(clean)}
+    return (f"Title: {parts['title']}\n\nAbstract:\n\n{abstract}\n\nLast paragraph of the Introduction:\n\n"
+            f"{parts['last paragraph of the Introduction']}\n"), [k for k, v in parts.items() if not v]
+
+
+def cold_digest(text: str) -> str:
+    """Line breaks do not change what a reader reads."""
+    return hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
+
+
+def cold_answers(report: str) -> Dict[int, str]:
+    """{question number: answer} from '## 1. Problem' or '**1. Problem:** ...'."""
+    heads = list(re.finditer(r"^\s*(?:#{1,6}\s*([1-5])[.):]?[^\n]*|\*\*\s*([1-5])[.)][^*\n]*\*\*:?)", report, re.M))
+    return {int(m.group(1) or m.group(2)): report[m.end(): n.start() if n else len(report)].strip()
+            for m, n in itertools.zip_longest(heads, heads[1:])}
 
 
 if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`, so the figure is a logged output
