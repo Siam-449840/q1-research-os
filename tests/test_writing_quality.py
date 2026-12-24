@@ -251,7 +251,8 @@ class TestAbstract(WritingCase):
                 ("1.2 (95% CI 1.1 to 1.3)", "1.2, 1.1 to 1.3"), ("1.2 (90 % bootstrap confidence interval 1.1–1.3)", "1.2 [1.1, 1.3]"),
                 ("−0.52", "-0.52"), ("a drop of 0.52", "−0.52"), ("3.4 × 10^-5", "3.4e-5"), ("3.4×10⁻⁵", "0.000034"),
                 ("p < 0.001", "p = 0.0004"), ("p = 0.630", "p = 0.63"), ("1.2 million ha", "1,234,567 ha"), ("15 thousand", "15,000"),
-                ("12.4%", "![Loss was 12.4%.](figures/a.png)"), ("12.4%", "**Figure 1.** Loss was 12.4%.")):
+                ("12.4%", "![Loss was 12.4%.](figures/a.png)"), ("12.4%", "**Figure 1.** Loss was 12.4%."),
+                ("24 plots", "Twenty-four plots failed."), ("13 sites", "thirteen sites"), ("60 sites", "sixty sites")):
             text = PAPER.replace("Yield fell by 12.4% (95% CI 9.1 to 15.7) per degree in 640 plots.", f"It was {abstract}.")
             self.write("manuscript/manuscript.md", text.replace("Yield changed by -12.4% per degree (95% CI -15.7 to -9.1).", results))
             self.assertEqual(rosctl.check_abstract(self.proj).blockers, [], (abstract, results))
@@ -260,7 +261,8 @@ class TestAbstract(WritingCase):
     def test_a_different_number_is_still_blocked(self):
         for abstract, results in (("21.4%", "12.4%"), ("0.98", "0.89"), ("45%", "4.5"), ("0.45", "4.5%"), ("1.2 million", "120,000"),
                                   ("a loss of 95% here", "12.4%"), ("1 234 kg", "1,243 kg"), ("n = 1850", "n = 1805"),
-                                  ("3.4e-5", "3.4e-4"), ("p < 0.001", "p = 0.04"), ("12.45%", "12.4%")):
+                                  ("3.4e-5", "3.4e-4"), ("p < 0.001", "p = 0.04"), ("12.45%", "12.4%"),
+                                  ("42 plots", "Twenty-four plots"), ("24 plots", "twenty plots in four rows"), ("31 plots", "thirty plots and one")):
             text = PAPER.replace("Yield fell by 12.4% (95% CI 9.1 to 15.7) per degree in 640 plots.", f"It was {abstract}.")
             self.write("manuscript/manuscript.md", text.replace("Yield changed by -12.4% per degree (95% CI -15.7 to -9.1).", results))
             self.assertTrue(rosctl.check_abstract(self.proj).blockers, (abstract, results))

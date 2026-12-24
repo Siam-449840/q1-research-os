@@ -634,6 +634,19 @@ def result_numbers(text: str, spaced: bool = False) -> List[str]:
     return [re.sub(r"[-−](?=[\d.])", "", tok, count=1) for _, tok in manuscript_numbers(text)]
 
 
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen "
+        "nineteen").split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+NUMBER_WORD = re.compile(rf"\b(?:({'|'.join(TENS)})(?:[- ]({'|'.join(ONES[1:10])}))?|({'|'.join(ONES[2:])}))\b(?![- ]hundred)", re.I)
+
+
+def number_words(text: str) -> List[str]:
+    """'Twenty-four plots' -> ['24']: a sentence may not begin with a figure. Below one hundred only, and
+    not 'one', which is an ordinary word."""
+    return [str(ONES.index(m[3].lower()) if m[3] else 20 + 10 * TENS.index(m[1].lower()) + (ONES.index(m[2].lower()) if m[2] else 0))
+            for m in NUMBER_WORD.finditer(text)]
+
+
 def says_number(tok: str, among: List[str], context: str = "") -> bool:
     """`tok` is one of these numbers, correctly rounded; a share may stand as 0.45 or 45%, a size as '1.2 million'."""
     scale = re.search(rf"(?<![\d.]){re.escape(tok)}\s+({'|'.join(SCALES)})\b", context, re.I)
@@ -660,7 +673,7 @@ def check_abstract(root: Path) -> Report:
                        if p.suffix.lower() in {".md", ".csv", ".tsv"}) if tables.is_dir() else ""
 
     def numbers_of(text: str) -> List[str]:  # '1 234' may be one number or two
-        return result_numbers(text) + result_numbers(text, spaced=True)
+        return result_numbers(text) + result_numbers(text, spaced=True) + number_words(text)
 
     def under(pattern: str) -> List[str]:
         return numbers_of("\n".join(body for _, body in rosmanu.sections_about(rest, pattern)))

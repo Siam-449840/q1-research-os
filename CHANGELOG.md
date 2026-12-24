@@ -100,6 +100,7 @@ button was pressed. What broke was fixed at its cause.
   `rosctl next` then asks for that work first.
 - The stage brief shows the proposal's question while the protocol is still the template; "how much better is A" is a leading question;
   a fixed test sequence counts as control of multiple tests.
+- "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.
 - Track A: `rosctl next` tells the AI to ask for the researcher's idea, and the reading list holds the brief. Europe PMC is searched in
