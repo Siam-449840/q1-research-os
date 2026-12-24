@@ -95,6 +95,7 @@ button was pressed. What broke was fixed at its cause.
   consent, data from people without an origin, a manuscript in another language than the writing profile says, a replaced key.
 - Two commands at once, or a command stopped by force: an approval taken back by `rosctl change` does not return, a run whose row was
   written but not yet recorded is no longer called tampering, a lost change row is written back, and no checklist item is lost.
+- The literature gate names close works nobody has read and records excluded on their title alone.
 - Track A: the brief needs all its parts, an open question and no early reference or gap claim. An OpenAlex key can be saved
   (`rosctl config set openalex_api_key`); a longer wait a service asks for is kept and shown; Crossref figures no longer count as papers.
 - A "no" can carry its reason: it is kept in `review/RETURNED.md` and `rosctl next` shows it to the AI. The understanding gate

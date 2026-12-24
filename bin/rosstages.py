@@ -252,6 +252,9 @@ SEARCH_MAX_AGE_DAYS = 365
 def _check_closest_numbers(root: Path, closest: List[Dict[str, str]], rep: Report) -> None:
     for r in closest:
         text = read_text(root / "literature/text" / f"{r.get('citekey')}.txt").replace(",", "")
+        if not text and r.get("overlap_with_us") in {"partial", "direct"}:
+            rep.warn(f"CLOSEST_WORK '{r.get('citekey')}' overlaps with this study and nobody has read it here (no literature/text/"
+                     f"{r.get('citekey')}.txt): get its text, or what you call new stays provisional, in the paper too [E17]")
         odd = [n for n in re.findall(r"\d+\.\d+|\d{2,}", r.get("key_result", "").replace(",", ""))
                if text and not re.search(rf"(?<![\d.]){re.escape(n)}(?!\d)", text)]
         if odd:

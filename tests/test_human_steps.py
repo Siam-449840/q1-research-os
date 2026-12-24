@@ -280,6 +280,18 @@ class TestHumanSteps(ProjectCase):
         self.write("review/PRE_REVIEW_literature.md", text + "\n## What must change\n1. The search.\n")
         self.assertEqual(len(said()), 1)
 
+    def test_an_unread_close_work_and_title_only_exclusions_are_named(self):
+        rep = rosstages.Report("x")
+        rows = [{"citekey": "near1", "overlap_with_us": "partial"}, {"citekey": "near2", "overlap_with_us": "direct"},
+                {"citekey": "far", "overlap_with_us": "none"}]
+        self.write("literature/text/near2.txt", "ACCESS: abstract-only\n\nWhat they found.\n")
+        rosstages._check_closest_numbers(self.proj, rows, rep)
+        self.assertEqual([w.split("'")[1] for w in rep.warnings], ["near1"])
+        head = ",".join(rosstages.rosscreen.SCREENING_HEADER) + "\n"
+        for reason, named in (("Title: another crop", True), ("another crop in the abstract", False)):
+            self.write("ledgers/SCREENING_LOG.csv", head + f"R00001,X,10.1/x,2020,openalex,title_abstract,exclude,{reason},,\n")
+            self.assertEqual(any("on the title alone" in w for w in rosstages.rosscreen.check_screening(self.proj).warnings), named)
+
     def test_migrate_names_a_damaged_state_file(self):
         (self.proj / rosctl.STATE_FILE).write_text('{"version": 3, "passed": {', encoding="utf-8")
         with contextlib.redirect_stderr(io.StringIO()) as err:

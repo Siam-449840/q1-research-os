@@ -1056,6 +1056,8 @@ PHASES = {'v1.5': {'tests': None,
               ('bin/rosloop.py', '    if leading:\n        rep.block(f"{BRIEF}', '    if False:\n        rep.block(f"{BRIEF}'),
               ('bin/rosrefs.py', 'if url.startswith("https://api.openalex.org/") else ""', 'if True else ""'),
               ('bin/rossearch.py', ' or it.get("type") == "component"', ''),
+              ('bin/rosstages.py', '        if not text and r.get("overlap_with_us") in', '        if r.get("overlap_with_us") in'),
+              ('bin/rosscreen.py', '    if titles:\n', '    if False:\n'),
               ]},
  'interrupted': {'tests': ['tests.test_human_steps', 'tests.test_protected_files'],
                  'mutants': [

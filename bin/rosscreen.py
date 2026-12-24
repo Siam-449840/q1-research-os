@@ -387,6 +387,12 @@ def check_screening(root: Path) -> Report:
         rep.block(f"{SCREENING_LEDGER}: {len(pending)} record(s) still pending ({shown}); decide include/exclude/duplicate "
                   "before closing screening: rosctl screen decide --id R00001,R00010-R00025 --decision exclude --reason \"...\" [C133, E151]")
 
+    titles = [r.get("record_id", "") for r in rows if r.get("decision", "").lower() == "exclude"
+              and r.get("stage_screened", "").lower() == "title_abstract" and re.match(r"titles?\b", r.get("exclusion_reason", "").strip(), re.I)]
+    if titles:
+        rep.warn(f"{SCREENING_LEDGER}: {len(titles)} record(s) excluded on the title alone ({', '.join(titles[:3])}...): read the abstract of "
+                 f"every one that comes near your question, and say in the methods that the others were judged by title [C133]")
+
     counts = prisma_counts(root)
     if counts["screened"] != counts["included"] + counts["excluded_total"] + counts["pending"]:
         rep.block(f"{SCREENING_LEDGER}: PRISMA arithmetic mismatch (screened != included + excluded + pending) [C133, E151]")
