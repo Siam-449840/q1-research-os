@@ -66,8 +66,11 @@ class TestFirstReading(SmallContextCase):
     def test_a_small_file_is_not_pushed_out_by_a_big_one(self):
         self.grow()
         self.write("literature/CLOSEST_WORK.csv", "citekey,overlap\nkey1,the same crop and method\n")
+        self.write(".ros/domain/LOCAL_RULE.md", "# One short rule of this field\n")
         m = ctx.build_reading_manifest(self.proj, "literature", rosctl.load_state(self.proj))
-        self.assertIn("literature/CLOSEST_WORK.csv", [f["path"] for f in m["files"] if not f.get("read")])
+        whole = [f["path"] for f in m["files"] if not f.get("read")]
+        self.assertIn("literature/CLOSEST_WORK.csv", whole)
+        self.assertIn(".ros/domain/LOCAL_RULE.md", whole)
 
     def test_read_prints_the_first_reading_with_headers_that_can_be_copied(self):
         self.grow()
@@ -129,6 +132,7 @@ class TestOneNextAction(SmallContextCase):
         self.assertEqual(ctx.locate(self.proj, "[data] data/DATA_CARD.md: placeholder '<dataset name>'"), ("data/DATA_CARD.md", 3))
         self.assertEqual(ctx.locate(self.proj, "[data] data/DATA_CARD.md:2: something"), ("data/DATA_CARD.md", 2))
         self.assertEqual(ctx.locate(self.proj, "[data] data/DATA_CARD.md: placeholder '<not there>'"), ("data/DATA_CARD.md", 0))
+        self.assertEqual(ctx.locate(self.proj, "[data] data/DATA_CARD.md differs from PROPOSAL.md:5"), ("PROPOSAL.md", 5))  # the exact line wins
         self.assertEqual(ctx.locate(self.proj, "[analysis] something without a file"), ("", 0))
 
 
