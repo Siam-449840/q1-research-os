@@ -261,8 +261,8 @@ def suggest_requirements(root: Path) -> Tuple[int, int, int]:
         absent = not quote and not _absence_problem(element, terms, guides, [], exemplars)
         counts[0 if quote else 1 if absent else 2] += 1
         rosauto.append_row(path, REQ_HEADER, {
-            "rule_id": f"R{n:02d}", "element": element, "status": NOT_APPLICABLE if absent else "", "source": source,
-            "quote": quote, "evidence": ABSENT if absent else "", "checked_by": ""})
+            "rule_id": f"R{n:02d}", "element": element, "status": "", "source": source, "quote": quote, "evidence": "",
+            "checked_by": ""})
     return counts[0], counts[1], counts[2]
 
 
@@ -434,7 +434,7 @@ def _exemplar_row(w: dict) -> Dict[str, str]:
 
 
 def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "article", years: int = 2,
-             today: Optional[date] = None) -> Tuple[Dict[str, str], List[Dict[str, str]]]:
+             today: Optional[date] = None, topic: str = "") -> Tuple[Dict[str, str], List[Dict[str, str]]]:
     """ISSN, publisher and homepage from OpenAlex, plus recent open-access exemplars of one article type. Raw answers
     are kept under submission/discovery_raw/ and exemplars written to submission/EXEMPLARS.csv. [C107]"""
     if article_type not in ARTICLE_TYPES:
@@ -449,7 +449,8 @@ def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "articl
     sid = str(src.get("id", "")).rsplit("/", 1)[-1]
     since = ((today or date.today()) - timedelta(days=365 * years)).isoformat()
     works_url = "https://api.openalex.org/works?" + urllib.parse.urlencode({
-        "filter": f"primary_location.source.id:{sid},is_oa:true,type:{article_type},from_publication_date:{since}",
+        "filter": f"primary_location.source.id:{sid},is_oa:true,type:{article_type},from_publication_date:{since}"
+                  + (f",title.search:{re.sub(r'[,|:]', ' ', topic)}" if topic.strip() else ""),
         "sort": "publication_date:desc", "per-page": "25"})
     works = _get_json(works_url, fetch)
     raw_works = _keep_raw(root, stamp, "works", works)

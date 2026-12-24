@@ -8,7 +8,6 @@ import contextvars
 import copy
 import csv
 import fnmatch
-import getpass
 import hashlib
 import json
 import os
@@ -209,7 +208,8 @@ def stage_literature(root: Path, state: dict) -> Report:
     if contrary.strip() and not any(cited_refs(contrary, bib)) and rosloop.NONE_FOUND not in contrary.lower():
         newer(f"NOVELTY_VERDICT.md: 'Contrary evidence' names no source: cite the work that speaks against the gap "
               f"([@citekey]), or write '{rosloop.NONE_FOUND}' and the queries that looked for it [C20,E86]")
-    _check_search_log(root, log, rep)
+    _check_search_log(root, log, rep, newer)
+    _check_closest_numbers(root, closest, rep)
     rep.extend(check_screening(root))
     rep.extend(check_quick_leak(root))
     rep.extend(check_extracted_figures(root))
@@ -223,7 +223,17 @@ def stage_literature(root: Path, state: dict) -> Report:
 SEARCH_MAX_AGE_DAYS = 365
 
 
-def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> None:
+def _check_closest_numbers(root: Path, closest: List[Dict[str, str]], rep: Report) -> None:
+    for r in closest:
+        text = read_text(root / "literature/text" / f"{r.get('citekey')}.txt").replace(",", "")
+        odd = [n for n in re.findall(r"\d+\.\d+|\d{2,}", r.get("key_result", "").replace(",", ""))
+               if text and not re.search(rf"(?<![\d.]){re.escape(n)}(?!\d)", text)]
+        if odd:
+            rep.warn(f"CLOSEST_WORK '{r.get('citekey')}': {', '.join(odd[:4])} in key_result is not in the saved text of that paper: "
+                     f"open it and copy the number, or say how it was computed [E4]")
+
+
+def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report, newer: Callable[[str], None]) -> None:
     newest = max((r.get("date", "")[:10] for r in log), default="")
     if newest and newest < rosauto.days_ago(SEARCH_MAX_AGE_DAYS):
         rep.warn(f"the newest literature search is from {newest}, more than {SEARCH_MAX_AGE_DAYS} days ago: repeat the "
@@ -235,6 +245,11 @@ def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> Non
     if not grey_ok and words(heading_body(read_text(root / "literature/SEARCH_PROTOCOL.md"), "grey")) < 40:
         rep.block("search grey/regional literature (purpose 'grey' or 'regional') or justify its omission under a "
                   "'Grey literature' heading in SEARCH_PROTOCOL.md [E15]")
+    raws = {p.relative_to(root).as_posix() for p in (root / "literature/search_raw").glob("*.json")}
+    unlogged = sorted(raws - {r.get("raw_output", "") for r in log})
+    if unlogged:
+        newer(f"{len(unlogged)} search output(s) have no row in ledgers/SEARCH_LOG.csv ({', '.join(unlogged[:3])}): every search that "
+              f"was run stays in the log; restore the row from git [E81]")
     for i, r in enumerate(log, 2):
         raw = root / r.get("raw_output", "")
         if not r.get("raw_output") or not raw.is_file() or raw.stat().st_size == 0:
@@ -1947,13 +1962,14 @@ def _append_manifest_locked(root: Path, event: str, stage: str, **fields) -> str
     entries, problems = read_manifest(root)
     if problems:
         raise SystemExit(f"error: {problems[0]}. Nothing was recorded; restore the file from git before continuing.")
-    entry = {"seq": len(entries) + 1, "at": now_utc(), "event": event, "stage": stage, "by": getpass.getuser(),
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "event": event, "stage": stage, "by": "rosctl",
              "commit": git_commit(root), "playbook": _playbook_hash(root, stage),
              "rules": {rel: sha256_file(root / rel) for rel in RULE_FILES if (root / rel).is_file()},
              "run_log": sha256_file(root / "ledgers/RUN_LOG.csv") if (root / "ledgers/RUN_LOG.csv").is_file() else "",
              **fields, "prev": entries[-1]["hash"] if entries else ""}
     human = rosowner.needs_signature(entry, entries)
-    if human:
+    if human:  # never the login name: this ledger is shared with the project and may be read by a blind reviewer
+        entry["by"] = "researcher"
         entry["signer"] = rosowner.public_key()
     entry["hash"] = manifest_entry_hash(entry)
     if human:
@@ -2116,6 +2132,11 @@ def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Repor
                   f"`rosctl ack-injection <file>` [E107]")
     rep.extend(check_seals(root, entries))
     recorded = {e["hash"] for e in entries}
+    logged = {r.get("manifest") for r in read_csv(root / CHANGE_LOG)}
+    lost = [e for e in entries if e.get("event") == "change" and e["hash"] not in logged]
+    if lost:
+        rep.block(f"{CHANGE_LOG} has lost {len(lost)} row(s) (first: {lost[0].get('at', '')[:10]}, {lost[0].get('reason', '')[:60]}): restore the "
+                  f"file from git; every change of the study stays on record")
     for st, done in state.get("passed", {}).items():
         if done.get("manifest") not in recorded:
             rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")

@@ -19,6 +19,8 @@ REQUIRED_KEYS = [
     "highlights", "exemplar papers", "figure widths (mm)", "minimum font size (pt)",
 ]
 LIMIT_KEYS = ["main text word limit", "abstract word limit", "max references", "max display items"]
+LIMIT_WORDS = {"main text word limit": ["word"], "abstract word limit": ["word|character", "abstract|summary"],
+               "max references": ["reference|citation"], "max display items": ["figure|table|display"]}  # near the number
 KEY_RE = re.compile(r"^\s*[-*]?\s*\**\s*([A-Za-z][A-Za-z ()+/-]{2,40}?)\s*\**\s*:\s*\**\s*(.*?)\s*$")
 NONE_RE = re.compile(r"^(none( stated)?|not (stated|required|applicable)|no (limit|requirement)|n/?a)\b", re.I)
 RANGE_RE = re.compile(r"(\d+)\s*(?:-|–|to)\s*(\d+)")
@@ -185,8 +187,10 @@ def limits_missing_from_guide(profile_text: str, guide_text: str) -> List[str]:
             continue
         digits = str(n)
         pat = digits[:-3] + "[,.   ]?" + digits[-3:] if n >= 1000 else digits  # 8000 = 8,000 = 8 000
-        if not re.search(rf"(?<![\d,.]){pat}(?!\d)", flat):
-            missing.append(f"{PROFILE}: {key} {n} does not appear in the saved guide for authors; copy limits from the "
+        near = LIMIT_WORDS[key]
+        if not any(all(re.search(w, flat[max(0, m.start() - 300):m.end() + 300], re.I) for w in near)
+                   for m in re.finditer(rf"(?<![\d,.]){pat}(?!\d|\s?(?:dpi|ppi|px|pixels?|mm|cm|kb|mb)\b)", flat, re.I)):
+            missing.append(f"{PROFILE}: {key} {n} does not appear in the saved guide for authors next to the words it is about; copy limits from the "
                            "guide, never from memory [C72,E72]")
     return missing
 

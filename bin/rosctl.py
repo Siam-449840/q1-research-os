@@ -627,7 +627,7 @@ def cmd_change(args: argparse.Namespace) -> int:
     h = append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
                         approvals_reset=approvals)
     rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
-        now_utc(), getpass.getuser(), reason, ";".join(files), ";".join(passes), ";".join(approvals), h])))
+        now_utc(), "rosctl change", reason, ";".join(files), ";".join(passes), ";".join(approvals), h])))
     save_state(root, state)
     print(f"Changed: {', '.join(files)}")
     print(f"Directly affected stages: {', '.join(affected)}")
@@ -816,7 +816,7 @@ def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List
             rosio.atomic_write_bytes(root / rosloop.SUGGESTIONS, before)
         raise
     rosloop.append_round(root, rnd, "approve", note, report_rel)
-    state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
+    state["proposal_approval"] = {"at": now_utc(), "by": "researcher", "round": rnd, "sha256": proposal,
                                   "suggestions_sha256": suggestions, "note": note, "manifest": h}
     if wp:
         state["writing_profile"] = wp
@@ -912,7 +912,7 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
     fresh = load_state(root)
     state.clear()
     state.update(fresh)
-    record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
+    record = {"at": now_utc(), "by": "researcher", "commit": git_commit(root), "note": note,
               "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
     extra_manifest: Dict[str, object] = {}
     if stage == "human_review":
@@ -990,7 +990,7 @@ def cmd_checklist(args: argparse.Namespace) -> int:
         row = {"action": "remove", "stage": stage, "item_id": args.target, "text": "", "reason": args.reason.strip()}
     row["manifest"] = append_manifest(root, f"checklist-{row['action']}", stage, item_id=row["item_id"],
                                       text=row["text"], reason=row["reason"])
-    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": getpass.getuser(), **row})
+    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": "rosctl" if row["action"] == "add" else "researcher", **row})
     print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}."
           + (f" An approval of {stage} must now confirm the new checklist; regenerate its packet." if row["action"] == "add"
              else " It is not asked any more; every packet and the final report show that you took it off."))
@@ -1135,7 +1135,7 @@ def cmd_relock_tests(args: argparse.Namespace) -> int:
     lock = test_files(root)
     append_manifest(root, "relock-tests", "analysis", tests_lock=tests_lock_digest(lock), reason=args.reason)
     state["tests_lock"] = lock
-    state.setdefault("relocks", []).append({"at": now_utc(), "by": getpass.getuser(), "reason": args.reason})
+    state.setdefault("relocks", []).append({"at": now_utc(), "by": "researcher", "reason": args.reason})
     save_state(root, state)
     print(f"Relocked {len(state['tests_lock'])} files.")
     return 0
@@ -1252,7 +1252,7 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
         print(f"error: no RUN_LOG row starts within {RUN_MATCH_SECONDS} s of the folder stamp; give --run-log "
               f"<timestamp_utc> or --decision <DECISION_LOG timestamp_utc that names {folder}>")
         return 2
-    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": getpass.getuser(), "folder": folder,
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": "rosctl", "folder": folder,
              "reason": args.reason, "run_log": run, "decision": decision, "files": files,
              "prev": entries[-1]["hash"] if entries else ""}
     entry["hash"] = retained_entry_hash(entry)
@@ -1315,7 +1315,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
     if old == new:
         print(f"{args.dataset_id}: recorded hash already matches; nothing to do.")
         return 0
-    note = (f"rehash {now_utc()} by {getpass.getuser()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
+    note = (f"rehash {now_utc()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
             f"{head_sha} verified, no file differs from HEAD (file modes ignored), fsck connected; reason: {args.reason}")
     row["notes"] = (row.get("notes", "") + " | " + note).strip(" |")
     row["sha256"] = new
@@ -1949,11 +1949,14 @@ def cmd_journal(args: argparse.Namespace) -> int:
         if args.action in ("discover", "save") and not args.name:
             raise ValueError("give the journal name (discover) or the page URL (save)")
         if args.action == "discover":
-            info, rows = rosreq.discover(root, args.name, rosrefs.http_fetch, args.type, args.years)
+            info, rows = rosreq.discover(root, args.name, rosrefs.http_fetch, args.type, args.years, topic=args.topic)
+            if not args.topic:
+                print("  the newest articles of any topic; for papers like yours: --topic \"<two or three words of your title>\"")
         elif args.action == "suggest":
             quoted, absent, unsure = rosreq.suggest_requirements(root)
-            print(f"{rosreq.REQUIREMENTS}: {quoted} rows with a sentence copied from the guide, {absent} not named anywhere, "
-                  f"{unsure} without a sentence.\nNow read each row: keep or replace the quote, set status to "
+            print(f"{rosreq.REQUIREMENTS}: {quoted} rows with a sentence copied from the guide, {absent} not named by the "
+                  f"usual words, {unsure} without a sentence. These are guesses by keyword and some are wrong.\nNow read each row: keep or "
+                  f"replace the quote, look for the missing ones in the guide yourself ('not-applicable' only when it really says nothing), set status to "
                   f"{' | '.join(rosreq.STATUSES)} and write your name in checked_by. Then: rosctl gate protocol")
             return 0
         else:
@@ -2653,10 +2656,20 @@ def _blind_review_preview(root: Path) -> Report:
     return out
 
 
+def check_journal(root: Path) -> Report:
+    """The profile and, once somebody has begun to write, the manuscript against it."""
+    rep = check_journal_profile(root)
+    blank = read_text(FRAMEWORK_ROOT / "templates/project/manuscript/manuscript.md")
+    if read_text(root / "manuscript/manuscript.md") == blank:
+        rep.warn("the manuscript is still the empty template: its sections, words and keywords are checked once it is written [C73]")
+        return rep
+    return _merge(rep, check_journal_conformance(root))
+
+
 CHECKS: Dict[str, Callable[[Path], Report]] = {
     "numbers": check_numbers, "citations": check_citations, "recompute": check_recompute,
     "review": check_review, "manuscript": check_manuscript_structure, "stats": check_stats,
-    "splits": check_splits, "refs": check_bib,
+    "splits": check_splits, "refs": lambda root: _merge(check_bib(root), check_seals(root, read_manifest(root)[0])),
     "language": lambda root: _merge(check_language(root), check_academic_language(root, load_state(root))),
     "code": check_code,
     "schema": check_schema, "outputs": check_outputs, "environment": check_environment, "ai-log": check_ai_log,
@@ -2664,7 +2677,7 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "cleaning": check_cleaning_log, "quotes": check_participant_quotes, "metric-split": check_metric_split,
     "reviewers": check_reviewer_diversity, "permissions": check_claude_settings,
     "execution": lambda root: check_execution(root, load_state(root)),
-    "journal": lambda root: _merge(check_journal_profile(root), check_journal_conformance(root)), "style": check_style,
+    "journal": check_journal, "style": check_style,
     "readability": check_readability, "figure-text": check_figure_text,
     "captions": check_captions, "figure-consistency": lambda root: check_figure_consistency(root, supplement_key(root)),
     "stats-rigor": lambda root: check_stats_rigor(root, strict_ci=True),
@@ -2715,6 +2728,7 @@ def cmd_verify_refs(args: argparse.Namespace) -> int:
     if not entries:
         print("refs/refs.bib has no entries")
         return 1
+    print(f"checking {len(entries)} references with the registries, about 5 seconds each ...", flush=True)
     rows = rosrefs.verify_bib(entries)
     kept = rosrefs.keep_known(sealed_rows(root, rosrefs.LEDGER.as_posix()), rows, ("citekey", "doi", "url"))
     with sealed(root, rosrefs.LEDGER.as_posix(), rewrite=True):
@@ -3603,6 +3617,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("name", nargs="?", default="", help="discover: the exact journal name; save: the page URL")
     s.add_argument("--type", choices=rosreq.ARTICLE_TYPES, default="article", help="discover: exemplar article type")
     s.add_argument("--years", type=int, default=2, help="discover: exemplars published in the last N years")
+    s.add_argument("--topic", default="", help="discover: only exemplars with these words in the title")
     s.add_argument("--to", choices=["guide", "exemplar"], default="guide", help="save: submission/guide or exemplars")
     s.add_argument("--name", dest="save_as", default="", help="save: file name, e.g. author-guidelines")
     s.set_defaults(fn=cmd_journal)

@@ -84,6 +84,10 @@ button was pressed. What broke was fixed at its cause.
   `review/DECISION_LETTER.md`, and the revised text needs your own signature (`rosctl approve revision`, H31).
 - Found by the gates now: a deleted checklist row, ledger entries cut off at the end, a consent text that says there was no
   consent, data from people without an origin, a manuscript in another language than the writing profile says, a replaced key.
+- From the first pilot: a journal limit counts only beside the words it is about; `journal suggest` decides nothing as "not
+  applicable" any more; `journal discover --topic`; a slow server is given up after 3 minutes; `check journal` waits for a
+  manuscript; `check refs` sees a hand-typed row; deleted rows of the search log and change log are found; a number quoted from a
+  close paper is looked up in its text; the computer's login name is in no project file.
 - `fetch-text` says on the screen why a free copy was not taken: a broken certificate at the site, or a Zenodo record cited by its
   all-versions DOI. The warning about hidden characters names the line and shows the place. Choosing the track a project already
   has no longer throws every pass and approval away.

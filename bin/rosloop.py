@@ -292,7 +292,7 @@ def append_round(root: Path, rnd: int, event: str, note: str, report: str = "") 
     proposal, suggestions = lock_shas(root)
     rosauto.append_row(root / ROUNDS, ROUNDS_HEADER, {
         "round": str(rnd), "timestamp_utc": now_utc(), "event": event, "proposal_sha256": proposal,
-        "suggestions_sha256": suggestions, "report": report, "by": getpass.getuser(), "note": note})
+        "suggestions_sha256": suggestions, "report": report, "by": "researcher", "note": note})
 
 
 def reopen_if_changed(root: Path, state: dict, note: str) -> Optional[int]:

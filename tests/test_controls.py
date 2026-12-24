@@ -163,7 +163,7 @@ class TestSearchControls(ProjectCase):
     def test_a_search_older_than_a_year_is_named(self):
         for age, warned in ((366, True), (365, False), (0, False)):
             rep = rosctl.Report("s")
-            rosctl._check_search_log(self.proj, [{"date": "2019-01-01"}, {"date": rosctl.rosauto.days_ago(age)}], rep)
+            rosctl._check_search_log(self.proj, [{"date": "2019-01-01"}, {"date": rosctl.rosauto.days_ago(age)}], rep, rep.block)
             self.assertEqual("[E13]" in " ".join(rep.warnings), warned, age)
 
     def test_search_log_requires_counter_evidence_grey_and_raw_outputs(self):
@@ -172,14 +172,14 @@ class TestSearchControls(ProjectCase):
         self.write("ledgers/SEARCH_LOG.csv", rows + "2026,openalex,q,x,main,99,1,0,literature/search_raw/q1.json,\n"
                    "2026,crossref,q,x,main,3,1,0,,\n")
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         text = blockers(rep)
         for tag in ("[E86]", "[E15]", "raw_output file missing", "hits 99 != total 12"):
             self.assertIn(tag, text)
         self.write("ledgers/SEARCH_LOG.csv", rows + "2026,openalex,q,x,counter-evidence,12,1,0,literature/search_raw/q1.json,\n"
                    "2026,crossref,q,x,grey/regional,12,1,0,literature/search_raw/q1.json,\n")
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         self.assertEqual(rep.blockers, [])
 
 

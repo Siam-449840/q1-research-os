@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -76,6 +76,93 @@ class TestHumanSteps(ProjectCase):
         self.assertIn("most of it is in English", self.blockers(check("Bangla", english)))
         self.assertIn("most of it is in Bangla", self.blockers(check("English", bangla)))
         self.assertIn("a person has to check the language", " ".join(check("Klingon", english).warnings))
+
+    def test_a_deleted_change_log_row_is_found(self):
+        self.write("PROPOSAL.md", "x\n")
+        self.assertEqual(quiet(rosctl.main, ["change", "PROPOSAL.md", "--reason", "the question became narrower after reading"])[0], 0)
+        self.assertEqual(self.verify()[0], 0)
+        path = self.proj / rosctl.CHANGE_LOG
+        path.write_text(path.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
+        code, out = self.verify()
+        self.assertEqual((code, "has lost 1 row(s)" in out), (1, True), out)
+
+    def test_a_deleted_search_row_and_a_misquoted_number_are_found(self):
+        self.write("literature/search_raw/a.json", '{"total": 3}')
+        self.write("literature/text/k2015.txt", "Precision fell by 18.4 points on 1,200 projects.")
+        self.write("literature/CLOSEST_WORK.csv", "citekey,overlap_with_us,key_result\nk2015,partial,18.4 on average over 1200 projects\n")
+        rep = rosctl.stage_literature(self.proj, {})
+        self.assertIn("1 search output(s) have no row", self.blockers(rep))
+        self.assertNotIn("key_result", " ".join(rep.warnings))
+        self.write("literature/CLOSEST_WORK.csv", "citekey,overlap_with_us,key_result\nk2015,partial,28.4 on average over 1200 projects\n")
+        rep = rosctl.stage_literature(self.proj, {"approvals": {"literature": {}}})
+        self.assertNotIn("search output(s)", self.blockers(rep))  # approved before this rule: shown, not reopened
+        self.assertIn("28.4 in key_result is not in the saved text", " ".join(rep.warnings))
+
+    def test_a_hand_typed_verified_reference_fails_check_refs(self):
+        self.write(rosctl.rosrefs.LEDGER.as_posix(), "citekey,status\nold,verified\n")  # sealed, as verify-refs does
+        self.assertNotIn("REFERENCE_VERIFICATION", quiet(rosctl.main, ["check", "refs"])[1])
+        (self.proj / rosctl.rosrefs.LEDGER).write_text("citekey,status\nold,verified\nnew,verified\n", encoding="utf-8")
+        self.assertIn("REFERENCE_VERIFICATION", quiet(rosctl.main, ["check", "refs"])[1])
+
+    def test_no_tracked_file_holds_the_login_name(self):
+        with mock.patch("getpass.getuser", return_value="secret-login"):
+            quiet(rosctl.main, ["run", "--", sys.executable, "-c", "print(1)"])
+            quiet(rosctl.main, ["checklist", "add", "protocol", "--text", "confirm that the site maps match the paper"])
+            rosctl.record_approval(self.proj, rosctl.load_state(self.proj), "literature", "t", checklist=[])
+        found = [p.name for p in self.proj.rglob("*") if p.is_file() and "secret-login" in p.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(found, [])
+        entries = rosctl.read_manifest(self.proj)[0]
+        self.assertEqual({e["by"] for e in entries if e.get("sig")}, {"researcher"})
+
+    def test_a_limit_counts_only_beside_the_words_it_is_about(self):
+        def missing(guide, line="Abstract word limit: 300"):
+            return rosctl.rosjournal.limits_missing_from_guide(line, guide)
+        self.assertTrue(missing("The abstract has up to 250 words. " + "Text follows here. " * 40 + "Send line art at 300 dpi or more."))
+        self.assertTrue(missing("The abstract is short; its words are counted. Figures need 300dpi."))
+        self.assertEqual(missing("Abstracts must not exceed 300 words."), [])
+        self.assertEqual(missing("Up to 60 references are allowed.", "Max references: 60"), [])
+        self.assertTrue(missing("The office is open for 60 minutes.", "Max references: 60"))
+
+    def test_the_empty_template_is_not_judged_as_a_manuscript(self):
+        self.assertIn("still the empty template", " ".join(rosctl.check_journal(self.proj).warnings))
+        self.write("manuscript/manuscript.md", "# T\n\nOne line.\n")
+        self.assertNotIn("still the empty template", " ".join(rosctl.check_journal(self.proj).warnings))
+
+    def test_a_method_question_shows_the_words_that_raised_it(self):
+        found = rosctl.rosqa.check_protocol_requirements("We fit a random forest to the plots of every farm in the region.")[0]
+        self.assertIn("asked because of '...we fit a random forest to the plots", " ".join(found))
+
+    def test_a_server_that_only_drips_is_given_up(self):
+        import http.server
+        import threading
+        import rosaccess
+
+        class Drip(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.end_headers()
+                try:
+                    for _ in range(100):
+                        self.wfile.write(b"x")
+                        self.wfile.flush()
+                        time.sleep(0.05)
+                except OSError:
+                    pass
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Drip)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(rosaccess, "MAX_SECONDS", 0.3):
+                start = time.monotonic()
+                self.assertEqual(rosaccess.http_get_bytes(f"http://127.0.0.1:{server.server_port}/", {}), (0, b""))
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertEqual(rosaccess.http_get_bytes(f"http://127.0.0.1:{server.server_port}/", {}), (200, b"x" * 100))
+        finally:
+            server.shutdown()
+            server.server_close()
 
 
 if __name__ == "__main__":

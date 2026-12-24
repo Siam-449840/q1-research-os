@@ -674,7 +674,12 @@ PROTOCOL_RULES = [
 def check_protocol_requirements(protocol: str) -> Findings:
     """Method-dependent demands on the protocol's own text: the template's headings and comments answer nothing. [C24]"""
     low = re.sub(r"(?m)<!--[\s\S]*?-->|^#.*$", "", protocol).lower()
-    blockers = [f"PROTOCOL: {msg}" for trigger, need, msg in PROTOCOL_RULES if re.search(trigger, low) and not re.search(need, low)]
+    blockers = []
+    for trigger, need, msg in PROTOCOL_RULES:
+        hit = re.search(trigger, low)
+        if hit and not re.search(need, low):
+            place = " ".join(low[max(0, hit.start() - 40):hit.end() + 40].split())
+            blockers.append(f"PROTOCOL: {msg} - asked because of '...{place}...'; write the plan itself, a single word is no plan")
     return blockers, []
 
 

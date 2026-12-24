@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -192,6 +193,7 @@ def _sanitize_url(url: str) -> str:
 
 
 BAD_CERTIFICATE = b"bad certificate"
+MAX_SECONDS = 180
 
 
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
@@ -209,7 +211,14 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
         with opener.open(req, timeout=60) as resp:
             if not _is_http(resp.geturl()) or is_blocked(resp.geturl()):
                 return 403, b""
-            data = resp.read(MAX_PDF_BYTES + 1)
+            data, end = b"", time.monotonic() + MAX_SECONDS  # `timeout` is per read: a server that drips would hold us for hours
+            while len(data) <= MAX_PDF_BYTES:
+                part = resp.read1(1 << 20)
+                if not part:
+                    break
+                data += part
+                if time.monotonic() > end:
+                    return 0, b""
             return (resp.status, data) if len(data) <= MAX_PDF_BYTES else (413, b"")
     except urllib.error.HTTPError as exc:
         code = exc.code
