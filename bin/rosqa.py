@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
@@ -594,7 +595,9 @@ def scan_injection(text: str) -> List[str]:
         a = hits[0].start()
         line = body.count("\n", 0, a) + 1
         near = ZERO_WIDTH.sub(lambda m: f"<U+{ord(m.group(0)):04X}>", body[max(body.rfind("\n", 0, a) + 1, a - 40):a + 40].split("\n")[0])
-        found.append(f"zero-width/bidi control characters in {len(hits)} place(s), first in line {line}: '{near}'")
+        rest = Counter(f"U+{ord(ch):04X}" for ch in body if ord(ch) < 32 and ch not in "\t\n\r\f")
+        found.append(f"zero-width/bidi control characters in {len(hits)} place(s), first in line {line}: '{near}'"
+                     + (f"; other control characters: {', '.join(f'{n} x {c}' for c, n in rest.items())}" if rest else ""))
     return found
 
 

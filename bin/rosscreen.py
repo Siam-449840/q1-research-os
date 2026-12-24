@@ -297,7 +297,7 @@ def prisma_counts(root: Path) -> Dict[str, object]:
     excluded_total = ta_excluded + ft_excluded + other_excluded
     included = sum(1 for r in rows if r.get("decision") == "include")
     pending = sum(1 for r in rows if r.get("decision") == "pending")
-    ft_assessed = screened - ta_excluded - pending
+    ft_assessed = sum(1 for r in rows if r.get("decision") in {"include", "exclude"} and r.get("stage_screened") == "full_text")
     reasons = Counter(
         (r.get("exclusion_reason") or "").strip()
         for r in rows if r.get("decision") == "exclude" and (r.get("exclusion_reason") or "").strip()
@@ -308,7 +308,8 @@ def prisma_counts(root: Path) -> Dict[str, object]:
         "duplicates": duplicates,
         "screened": screened,
         "ta_excluded": ta_excluded,
-        "ft_assessed": max(0, ft_assessed),
+        "ft_assessed": ft_assessed,
+        "ta_included": sum(1 for r in rows if r.get("decision") == "include" and r.get("stage_screened") != "full_text"),
         "ft_excluded": ft_excluded,
         "excluded_total": excluded_total,
         "included": included,
@@ -340,6 +341,7 @@ def write_prisma_flow(root: Path) -> Tuple[Path, Dict[str, object]]:
         f"| Eligibility | Full-text assessed | {counts['ft_assessed']} |",
         f"| Eligibility | Full-text excluded | {counts['ft_excluded']} |",
         f"| Included | Studies included | {counts['included']} |",
+        f"| Included | Of these, without a full-text assessment | {counts['ta_included']} |",
         f"| Pending | Unscreened records | {counts['pending']} |",
         "",
         "## Exclusion Reasons",
@@ -355,7 +357,8 @@ def write_prisma_flow(root: Path) -> Tuple[Path, Dict[str, object]]:
         f'  SCR --> TAEX["Title/abstract excluded (n = {counts["ta_excluded"]})"]',
         f'  SCR --> FT["Full-text assessed (n = {counts["ft_assessed"]})"]',
         f'  FT --> FTEX["Full-text excluded (n = {counts["ft_excluded"]})"]',
-        f'  FT --> INC["Studies included (n = {counts["included"]})"]',
+        f'  FT --> INC["Studies included after full text (n = {counts["included"] - counts["ta_included"]})"]',
+        *([f'  SCR --> TAIN["Included without a full-text assessment (n = {counts["ta_included"]})"]'] if counts["ta_included"] else []),
         "```",
         "",
     ]
@@ -433,6 +436,8 @@ def check_screening(root: Path, approved: bool = False) -> Report:
         doi, title = rosrefs.norm_doi(r.get("doi", "")), rosrefs.norm_title(r.get("title", ""))
         for k in filter(None, (doi, f"{title}|{r.get('year', '')}" if title else "")):
             other = first.setdefault(k, r)
+            if k == doi and rosrefs.title_similarity(other.get("title", ""), r.get("title", "")) < DOI_TITLE_COMPAT_MIN:
+                continue  # a supplement or an erratum under the DOI of its paper
             if other is not r and (r["decision"].lower(), other["decision"].lower()) != ("exclude", "exclude"):
                 # an approval given before this rule existed is shown, not reopened
                 (rep.warn if approved else rep.block)(f"{SCREENING_LEDGER}: {other['record_id']} ({other['decision']}) and {r['record_id']} ({r['decision']}) are the same paper: "
@@ -440,6 +445,9 @@ def check_screening(root: Path, approved: bool = False) -> Report:
                 break
 
     counts = prisma_counts(root)
+    if counts["ta_included"]:
+        rep.warn(f"{SCREENING_LEDGER}: {counts['ta_included']} study(ies) are included on title and abstract only. Read the full text, then: rosctl screen "
+                 f"decide --id <id> --decision include --stage-screened full_text; otherwise the paper says how many were not read in full [C133]")
     if counts["screened"] != counts["included"] + counts["excluded_total"] + counts["pending"]:
         rep.block(f"{SCREENING_LEDGER}: PRISMA arithmetic mismatch (screened != included + excluded + pending) [C133, E151]")
 

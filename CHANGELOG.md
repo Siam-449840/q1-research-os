@@ -112,6 +112,7 @@ button was pressed. What broke was fixed at its cause.
 - After an independent code review: a journal letter that holds an e-mail address opens the revision; a `checklist` command killed half-way can be
   repeated; "no interview took place without consent" is no missing consent; an output record left by a stopped run blocks until the command runs again;
   the sign of an exponent and numbers such as "one hundred and twenty-four" are compared in the abstract; the writer's model is known by its dated name too.
+- The PRISMA flow counts as assessed in full only the records judged on their full text.
 - Screening: `rosctl screen show` prints the abstracts; one paper cannot be in and out, or counted twice; a dash in a title hides no duplicate.
 - `verify-deps` reads long registry answers whole (wrapt was called "possible hallucinated"), and a registry that fails accuses no package.
 - `rosctl next` never tells the AI to write the researcher's own part of UNDERSTANDING.md.

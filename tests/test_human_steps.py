@@ -357,6 +357,12 @@ class TestHumanSteps(ProjectCase):
         self.screening(f"{a},include,,,", f"{b},include,,,")
         self.assertIn("are the same paper", " ".join(rosstages.rosscreen.check_screening(self.proj, approved=True).warnings))
 
+    def test_the_flow_counts_as_read_in_full_only_what_was(self):
+        self.screening("A,10.1/a,2020,x,title_abstract,include,,,", "B,10.1/b,2020,x,full_text,include,,,", "C,10.1/c,2020,x,full_text,exclude,no data,,")
+        counts = rosstages.rosscreen.prisma_counts(self.proj)
+        self.assertEqual((counts["included"], counts["ft_assessed"], counts["ta_included"]), (2, 2, 1))
+        self.assertIn("1 study(ies) are included on title and abstract only", " ".join(rosstages.rosscreen.check_screening(self.proj).warnings))
+
     def test_a_range_does_not_turn_duplicates_into_included_papers(self):
         self.screening("A,10.1/a,2020,x,title_abstract,pending,,,", "A,10.1/a,2020,y,dedup,duplicate,of R00001,,")
         code, out = quiet(rosctl.main, ["screen", "decide", "--id", "R00001-R00002", "--decision", "include"])
@@ -427,10 +433,10 @@ class TestHumanSteps(ProjectCase):
         with mock.patch("builtins.input", side_effect=["no", ""]):
             self.assertIn("signed 'Prof. Rahman'. rosctl cannot check", quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))[1])
         self.assertFalse((self.proj / rosctl.RETURNED).exists())
-        self.write("literature/text/k.txt", "see https://doi.org/\u200b10.1/x\n")
+        self.write("literature/text/k.txt", "see https://doi.org/\u200b10.1/x\b\b\n")
         with mock.patch.object(rosctl, "approval_refusal", return_value=""):
             code, out = quiet(rosctl.main, ["ack-injection", "literature/text/k.txt"])
-        self.assertEqual((code, "in 1 place(s), first in line 1" in out, "only data" in out), (0, True, True), out)
+        self.assertEqual((code, "in 1 place(s), first in line 1" in out, "only data" in out, "2 x U+0008" in out), (0, True, True, True), out)
 
     def test_a_run_killed_before_its_row_was_recorded_accuses_nobody(self):
         run = lambda: quiet(rosctl.main, ["run", "--", sys.executable, "-c", "print(1)"])
