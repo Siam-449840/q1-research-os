@@ -482,10 +482,17 @@ def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
 
 # ----------------------------------------------------------------------------- dependency verification [E105]
 
+def constraint_files(root: Path) -> List[Path]:
+    """Files that requirements.txt names with `-c`: the pins of indirect packages."""
+    req = root / "requirements.txt"
+    names = re.findall(r"^\s*(?:-c|--constraint)[ =]\s*([\w.-]+)\s*(?:#.*)?$", req.read_text(encoding="utf-8") if req.is_file() else "", re.M)
+    return [root / n for n in names if (root / n).is_file()]
+
+
 def declared_dependencies(root: Path) -> List[Tuple[str, str]]:
     """Direct dependencies from pyproject.toml, requirements*.txt and DESCRIPTION (R)."""
     deps = set()
-    for req in root.glob("requirements*.txt"):
+    for req in {*root.glob("requirements*.txt"), *constraint_files(root)}:
         for line in req.read_text(encoding="utf-8").splitlines():
             m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line.split("#")[0])
             if m:

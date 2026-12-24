@@ -325,6 +325,25 @@ class TestHumanSteps(ProjectCase):
         out = err.getvalue()
         self.assertEqual((code != 0, "it is damaged" in out, "Traceback" in out), (True, True, False), out)
 
+    def test_pins_of_indirect_packages_have_a_place(self):
+        self.write("requirements.txt", "-c constraints.txt\nnumpy==2.1.0\n")
+        said = lambda: " ".join(rosctl.check_environment(self.proj).blockers)
+        self.assertIn("'-c constraints.txt' is not pinned", said())  # the file is missing
+        self.write("constraints.txt", "joblib==1.4.2\nthreadpoolctl\n")
+        self.assertIn("constraints.txt line 'threadpoolctl' is not pinned", said())
+        self.write("constraints.txt", "joblib==1.4.2\n")
+        self.assertNotIn("not pinned", said())
+        self.assertIn("dependency 'joblib' (pypi) not verified", said())
+
+    def test_rosctl_leaves_no_untracked_lock(self):
+        subprocess.run(["git", "init", "-q"], cwd=self.proj, check=True)
+        with rosctl.file_lock(self.proj / rosctl.STATE_FILE), rosctl.file_lock(self.proj / "ledgers/RUN_LOG.csv"):
+            pass
+        seen = subprocess.run(["git", "status", "--short", "-uall"], cwd=self.proj, capture_output=True, text=True).stdout
+        self.assertNotIn(".lock", seen)
+        ignored = subprocess.run(["git", "check-ignore", "uv.lock", "renv.lock", "poetry.lock"], cwd=self.proj, capture_output=True, text=True)
+        self.assertEqual(ignored.stdout, "")
+
     def test_two_checklist_items_added_at_once_both_stay(self):
         texts = [f"confirm that map number {i} matches the paper" for i in range(6)]
         cmds = [subprocess.Popen([sys.executable, str(Path(rosctl.__file__)), "checklist", "add", "protocol", "--text", t],

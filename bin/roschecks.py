@@ -813,10 +813,12 @@ def check_environment(root: Path) -> Report:
         rep.block("no environment lock file (uv.lock, renv.lock, poetry.lock or pinned requirements.txt) [E57]")
     req = root / "requirements.txt"
     if req.is_file():
-        for line in read_text(req).splitlines():
-            spec = line.split("#")[0].strip()
-            if spec and "==" not in spec:
-                rep.block(f"requirements.txt line '{spec}' is not pinned with '==' [E57]")
+        pins = rosrefs.constraint_files(root)
+        for f in [req, *pins]:
+            for line in read_text(f).splitlines():
+                spec = line.split("#")[0].strip()
+                if spec and "==" not in spec and not (f == req and any(re.fullmatch(rf"(?:-c|--constraint)[ =]\s*{re.escape(p.name)}", spec) for p in pins)):
+                    rep.block(f"{f.name} line '{spec}' is not pinned with '==' [E57]")
     declared = rosrefs.declared_dependencies(root)
     ledger = {(r.get("ecosystem"), r.get("package")): r for r in read_csv(root / rosrefs.DEP_LEDGER)}
     for eco, name in declared:
