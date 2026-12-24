@@ -11,7 +11,8 @@ An installed app does not update to a Beta by itself: you download it here on pu
 - The automated tests run on Linux (Python 3.9, 3.12, 3.13 and 3.14), macOS and Windows (3.12). Each check is also tested by breaking it on
   purpose (mutation tests).
 - The app is built and started once on all three systems by the build itself. On a Mac it was also used by hand.
-- The source install runs on empty Linux, macOS and Windows computers, in a folder with spaces and Bangla letters.
+- The source install runs on empty Linux, macOS and Windows computers, in a folder with spaces and Bangla letters. There
+  `rosctl setup --install` installs every missing tool, and those tools then make a Word file, a LaTeX PDF and page images.
 - Approvals by an AI are refused by the code, and a forged approval is found by the gates.
 
 ### Not verified

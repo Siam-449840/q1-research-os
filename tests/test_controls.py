@@ -440,6 +440,7 @@ class TestReviewAndSubmissionControls(ProjectCase):
         self.assertIn("[E107]", blockers(rosctl.check_injection(self.proj, {})))
         self.write("literature/text/y.txt", "ACCESS: full-text\nnormal​text")
         self.assertIn("zero-width", blockers(rosctl.check_injection(self.proj, {})))
+        self.assertIn("first in line 2: 'normal<U+200B>text'", blockers(rosctl.check_injection(self.proj, {})))  # the owner sees the place
         code, _ = quiet(rosctl.main, ["ack-injection", "literature/text/x.txt"])
         self.assertEqual(code, 3)  # agents cannot acknowledge
 

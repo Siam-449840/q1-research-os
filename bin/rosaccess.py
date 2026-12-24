@@ -137,7 +137,11 @@ def check_extracted_quality(
             if d and d != exp_doi:
                 p1_dois.append(d)
         if p1_dois:
-            return "MISMATCH", f"page-1 DOI '{p1_dois[0]}' disagrees with expected '{exp_doi}'"
+            note = f"page-1 DOI '{p1_dois[0]}' disagrees with expected '{exp_doi}'"
+            if "zenodo." in exp_doi and "zenodo." in p1_dois[0]:
+                note += (f"; a Zenodo record has one DOI for all versions and one for each version: cite the one printed on the "
+                         f"paper: {p1_dois[0]}")
+            return "MISMATCH", note
 
     title_toks = [w for w in re.findall(r"[a-z0-9]{4,}", expected_title.lower()) if w not in _STOPWORDS]
     if len(title_toks) >= 3:
@@ -187,8 +191,12 @@ def _sanitize_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, frag))
 
 
+BAD_CERTIFICATE = b"bad certificate"
+
+
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
-    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403 or shadow redirect."""
+    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure (the body is BAD_CERTIFICATE when
+    the site's certificate is why; the check itself is never switched off). Never retries a 403 or shadow redirect."""
     url = _sanitize_url(url)
     if not _is_http(url) or is_blocked(url):
         return 403, b""
@@ -208,8 +216,8 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
         if getattr(exc, "fp", None) is not None:
             exc.close()
         return code, b""
-    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError):
-        return 0, b""
+    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
+        return 0, BAD_CERTIFICATE if "CERTIFICATE" in repr(exc).upper() else b""
 
 
 def pdf_to_text(data: bytes) -> str:
@@ -359,6 +367,10 @@ class Ladder:
             self.log(route, url, "", "skipped", "no downloader (offline run)")
             return None
         status, data = self.get_bytes(url, {"Accept": "application/pdf"})
+        if data == BAD_CERTIFICATE:
+            self.log(route, url, status, "failed", f"the certificate of {urllib.parse.urlparse(url).hostname} could not be checked: "
+                     f"open this address in your browser, save the PDF, then `rosctl deposit <file> --key {self.key}`")
+            return None
         if status != 200:
             self.log(route, url, status, "failed", "access denied, rate limited or not found" if status else "network error")
             return None

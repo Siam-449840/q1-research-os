@@ -1598,6 +1598,7 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     rc = 0
     before, started_ns = _snapshot_outputs(root), time.time_ns()
     for key in args.keys:
+        tried = len(read_csv(root / rosaccess.ACCESS_LOG))
         try:
             level = rosauto.fetch_text(root, key, rosrefs.http_fetch, rosaccess.http_get_bytes)
             print(f"  {level:<14} literature/text/{key}.txt")
@@ -1606,6 +1607,10 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
         except (RuntimeError, ValueError) as exc:
             print(f"  FAILED {key}: {exc}")
             rc = 1
+            level = ""
+        for r in read_csv(root / rosaccess.ACCESS_LOG)[tried:] if level != "full-text" else []:
+            if r["url"].startswith("http") and r["outcome"] in {"failed", "mismatch", "not-a-pdf"}:
+                print(f"    tried {r['url']}: {r['note']}")
     if (root / rosaccess.ACCESS_LOG).is_file():
         print(f"  every attempt: {rosaccess.ACCESS_LOG}")
     record_outputs(root, ["rosctl", "fetch-text", *args.keys], before, started_ns)  # a hand-written text cannot pass [E8]
@@ -1897,9 +1902,13 @@ def cmd_track(args: argparse.Namespace) -> int:
     if args.track not in rosloop.TRACKS or words(args.reason) < 3:
         print("error: `rosctl track set A|B --reason \"<why, >= 3 words>\"`")
         return 2
+    old = rosloop.project_track(state)
+    logged = [e for e in read_manifest(root)[0] if e.get("event") == rosloop.TRACK_EVENT]
+    if args.track == old and logged and logged[-1].get("track") == old:
+        print(f"This project is already on Track {old}: nothing was changed, no pass or approval was reset.")
+        return 2
     if _human_guard("AI agents: STOP; the proposal track is the owner's decision."):
         return 3
-    old = rosloop.project_track(state)
     reset = sorted(set(state.get("passed", {})) | set(state.get("approvals", {})), key=STAGES.index)
     state["passed"], state["approvals"], state["track"] = {}, {}, args.track
     state.pop("human_review_freeze", None)

@@ -238,7 +238,11 @@ class TestSuggestions(LoopCase):
         self.assertEqual(code, 3, out)  # the test runner has no TTY: agents are refused
         self.round_b()
         self.approve_proposal()
+        before = (self.proj / rosctl.STATE_FILE).read_bytes()
         with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            code, out = quiet(rosctl.main, ["track", "set", "B", "--reason", "the same track again"])
+            self.assertEqual((code, "already" in out), (2, True), out)  # nothing is thrown away for nothing
+            self.assertEqual((self.proj / rosctl.STATE_FILE).read_bytes(), before)
             code, out = quiet(rosctl.main, ["track", "set", "A", "--reason", "no proposal after all"])
         self.assertEqual(code, 0, out)
         state = rosctl.load_state(self.proj)

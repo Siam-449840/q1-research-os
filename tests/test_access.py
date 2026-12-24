@@ -7,9 +7,11 @@ import json
 import os
 import shutil
 import sqlite3
+import ssl
 import stat
 import sys
 import unittest
+import urllib.error
 from contextlib import closing
 from pathlib import Path
 from unittest import mock
@@ -191,6 +193,25 @@ class TestLadder(AccessCase):
         self.assertEqual(code, 0, out)
         self.assertIn("full-text", out)
         self.assertIn(rosaccess.ACCESS_LOG, out)
+
+    def test_the_screen_says_why_a_free_copy_was_not_taken(self):
+        """Seen in a real run: a free PDF behind a broken certificate, and a Zenodo record cited by its all-versions DOI."""
+        broken = "https://uni.example.org/a.pdf"
+        error = urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer certificate"))
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=error):
+            self.assertEqual(rosaccess.http_get_bytes(broken, {}), (0, rosaccess.BAD_CERTIFICATE))
+        zenodo = {"doi": "10.5281/zenodo.100", "best_oa_location": {"pdf_url": "https://zenodo.org/r.pdf"}, **ABSTRACT}
+        for bib, pdf, got, words in (
+                (BIB, broken, (0, rosaccess.BAD_CERTIFICATE), "certificate of uni.example.org"),
+                (BIB.replace(DOI, "10.5281/zenodo.100"), "https://zenodo.org/r.pdf",
+                 (200, fake_pdf("doi: 10.5281/zenodo.101 " + LONG)), "cite the one printed on the paper: 10.5281/zenodo.101")):
+            self.write("refs/refs.bib", bib)
+            work = {**zenodo, "best_oa_location": {"pdf_url": pdf}}
+            with mock.patch.object(rosctl.rosrefs, "http_fetch", api({"api.openalex.org": (200, json.dumps(work))})), \
+                    mock.patch.object(rosaccess, "http_get_bytes", files({pdf: got})):
+                out = quiet(rosctl.main, ["fetch-text", KEY])[1]
+            self.assertIn(pdf, out)
+            self.assertIn(words, out)
 
     def test_owner_pdf_still_wins_and_needs_no_network(self):
         self.write(f"literature/pdfs/{KEY}.pdf", "")

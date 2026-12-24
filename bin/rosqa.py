@@ -589,8 +589,12 @@ ZERO_WIDTH = re.compile("[​‌‍⁠﻿‮]")
 def scan_injection(text: str) -> List[str]:
     found = [m.group(0) for m in INJECTION.finditer(text)][:3]
     body = text[1:] if text.startswith("\ufeff") else text  # leading UTF-8 BOM is standard file encoding, not hidden bidi/zw injection
-    if ZERO_WIDTH.search(body):
-        found.append("zero-width/bidi control characters")
+    hits = list(ZERO_WIDTH.finditer(body))
+    if hits:
+        a = hits[0].start()
+        line = body.count("\n", 0, a) + 1
+        near = ZERO_WIDTH.sub(lambda m: f"<U+{ord(m.group(0)):04X}>", body[max(body.rfind("\n", 0, a) + 1, a - 40):a + 40].split("\n")[0])
+        found.append(f"zero-width/bidi control characters in {len(hits)} place(s), first in line {line}: '{near}'")
     return found
 
 
