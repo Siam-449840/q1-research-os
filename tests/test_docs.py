@@ -45,7 +45,7 @@ class TestCountsInReadme(unittest.TestCase):
         ids = [r["control_id"] for r in rosctl.read_csv(FW / "core/CONTROLS.csv")]
         errors = len({r["error_id"] for r in rosctl.read_csv(FW / "core/ERROR_CONTROLS.csv")})
         auto, human = sum(i[0] == "C" for i in ids), sum(i[0] == "H" for i in ids)
-        for pattern, real in ((r"(\d+)\W+automated(?! tests)", auto), (r"(\d+)\W+(?:mandatory )?human", human), (r"(\d+)\W+controls", auto + human),
+        for pattern, real in ((r"(\d+)\W+automated(?! tests)", auto), (r"\b(\d+) (?:mandatory )?human\b", human), (r"(\d+)\W+controls", auto + human),
                               (r"(\d+)\W+error modes", errors), (r"C01–C(\d+)", auto), (r"H01–H(\d+)", human)):
             found = {int(n) for n in re.findall(pattern, README)}
             self.assertEqual(found, {real}, pattern)
