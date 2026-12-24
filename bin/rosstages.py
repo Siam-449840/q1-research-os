@@ -649,8 +649,8 @@ def check_cold_reader(root: Path) -> Report:
         elif words(answer) < MIN_COLD_WORDS:
             rep.block(f"{rel}: no answer to '## {n}. {question}' (at least {MIN_COLD_WORDS} words) [C146]")
         elif rosmanu.NOT_STATED in answer:
-            rep.warn(f"{rel}: under '{question}' the reader also misses: "
-                     f"{' '.join(answer.split(rosmanu.NOT_STATED, 1)[1].lstrip(": ").split())[:160]} [C146]")
+            also = " ".join(answer.split(rosmanu.NOT_STATED, 1)[1].lstrip(": ").split())[:160]
+            rep.warn(f"{rel}: under '{question}' the reader also misses: {also} [C146]")
     shown = [tok for _, tok in manuscript_numbers(text)]
     told = [tok for _, tok in manuscript_numbers(answers.get(4, ""))]
     strange = [tok for tok in told if not any(number_matches(tok, s) or value_matches_cell(tok, s) for s in shown)]
