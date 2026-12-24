@@ -42,6 +42,15 @@ class TestReferenceVerification(unittest.TestCase):
         row = self.verify("title={Deep learning solves rice yield},\n doi={10.9999/fake.001}", {})
         self.assertEqual(row["status"], "not_found")
 
+    def test_a_real_doi_is_not_called_invented_when_the_metadata_service_fails(self):
+        row = self.verify("title={Any},\n doi={10.5281/zenodo.1}", {"api/handles/10.5281": (200, '{"responseCode": 1}')})
+        self.assertEqual(row["status"], "error_http_404")
+
+    def test_near_names(self):
+        for a, b, near in (("akinbam", "akinbami", True), ("hansen", "hanson", True), ("rahman", "rehman", True), ("akinbami", "akinbam", True),
+                           ("li", "liu", False), ("wang", "wong", False), ("hansen", "hansen", False), ("hansen", "jensen", False), ("rahman", "haque", False)):
+            self.assertIs(rosrefs.near_name(a, b), near, (a, b))
+
     def test_a_title_the_registry_keeps_in_two_fields_is_verified(self):
         """ACM and Springer register 'ApacheJIT' and its subtitle apart; the BibTeX of the same registry joins them."""
         meta = {"title": "ApacheJIT", "subtitle": ["a large dataset for just-in-time defect prediction"],

@@ -107,6 +107,9 @@ button was pressed. What broke was fixed at its cause.
 - The packet of the literature stage lists the closest works with the claimed overlap, what was read and what they found.
 - What is typed after a "no" is shown again and saved only after "yes", so a passphrase typed there by mistake stays out of the files.
 - Before a protocol exists, the stage brief of Track A shows the researcher's own question idea; `add-ref` points at a title that lost a space.
+- References: a metadata service that fails no longer makes a real DOI "not found"; a name the registry misspells passes with a warning when the
+  fetched paper itself prints it; an empty first author is dropped; the message says which field differs.
+- `rosctl search --limit N`; hits that were not saved are named, and a long query without hits is called no evidence of a gap.
 - "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.

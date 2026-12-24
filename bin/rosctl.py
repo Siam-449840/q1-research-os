@@ -1694,7 +1694,7 @@ def _say_failed(prefix: str, exc: object) -> None:
 def cmd_search(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     try:
-        row = rosauto.run_search(root, args.query, args.source, args.purpose, args.year_from, rosrefs.http_fetch)
+        row = rosauto.run_search(root, args.query, args.source, args.purpose, args.year_from, rosrefs.http_fetch, args.limit)
     except (RuntimeError, ValueError) as exc:
         _say_failed("SEARCH FAILED", exc)
         return 1
@@ -1705,6 +1705,10 @@ def cmd_search(args: argparse.Namespace) -> int:
     if papers:
         print(f"  {len(papers)} records saved, the first {min(len(papers), SEARCH_SHOWN)} shown. "
               "Keep a relevant one: rosctl add-ref <DOI>")
+        left = int(row["hits"]) - len(papers)
+        if 0 < left <= 200:
+            print(f"  {left} more match and were NOT saved: nobody will screen them. Repeat with --limit {min(int(row['hits']), 100)}"
+                  + (", or narrow the query" if int(row["hits"]) > 100 else ""))
     else:
         print("  nothing found: search again with fewer, broader words (some sources need every word to match)")
     return 0
@@ -3777,6 +3781,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--purpose", default="main", help="main | counter-evidence | grey/regional | snowball")
     s.add_argument("--year-from", default="")
+    s.add_argument("--limit", type=int, default=25, choices=range(1, 101), metavar="1-100", help="records to save (default 25)")
     s.set_defaults(fn=cmd_search)
     s = sub.add_parser("quick", help="5-minute lightweight exploratory mode outside any project: search|snowball|verify|promote [C138]")
     s.add_argument("action", choices=["search", "snowball", "verify", "promote"])

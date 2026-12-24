@@ -214,6 +214,33 @@ class TestHumanSteps(ProjectCase):
                 self.write("literature/SEARCH_PROTOCOL.md", "# another protocol\n")
                 self.assertIn("NEXT ACTION: rosctl packet literature", quiet(rosctl.main, ["next"])[1])
 
+    def test_a_name_the_registry_misspells_passes_only_with_the_paper_as_proof(self):
+        self.write("refs/refs.bib", "@article{k,\n title={T},\n author={Akinbami, L.},\n year={2022},\n doi={10.1/x}\n}\n")
+
+        def check(name="akinbam", similarity="1.000", year="2022", text="ACCESS: full-text\n\nLara J. Akinbami, MD\n", fetched=True):
+            self.write(rosctl.rosrefs.LEDGER.as_posix(), "citekey,doi,status,title_similarity,bib_year,registered_year,first_author_bib,first_author_registered,"
+                       f"published_doi\nk,10.1/x,metadata_mismatch,{similarity},2022,{year},akinbami,{name},\n")
+            self.write("literature/text/k.txt", text)
+            if fetched:
+                rosctl.record_outputs(self.proj, ["rosctl", "fetch-text", "k"], {})
+            return rosctl.check_bib(self.proj)
+        rep = check()
+        self.assertEqual(rep.blockers, [])
+        self.assertIn("the paper's spelling stands", rep.warnings[0])
+        for wrong in ({"name": "rahman"}, {"similarity": "0.9"}, {"year": "2019"}, {"text": "ACCESS: full-text\n\nNo name.\n"},
+                      {"text": "ACCESS: full-text\n\nLara J. Akinbami, by hand\n", "fetched": False}):
+            self.assertIn("the registry has first author", " ".join(check(**wrong).blockers), wrong)
+
+    def test_a_long_query_without_hits_is_no_gap_and_unsaved_hits_are_named(self):
+        self.write("ledgers/SEARCH_LOG.csv", "date,source,query,hits,purpose\n2026-12-24,pubmed,one two three four five six seven,0,main\n")
+        self.assertIn("a long query found nothing", " ".join(rosctl.stage_literature(self.proj, {}).warnings))
+        row = {"hits": "40", "source": "openalex", "raw_output": "r.json"}
+        papers = [{"year": "2020", "title": "t", "doi": "10.1/x"}] * 25
+        with mock.patch.object(rosctl.rosauto, "run_search", return_value=row) as ran, mock.patch.object(rosctl.rosscreen, "raw_papers", return_value=papers):
+            self.assertIn("15 more match and were NOT saved: nobody will screen them. Repeat with --limit 40", quiet(rosctl.main, ["search", "q"])[1])
+            quiet(rosctl.main, ["search", "q", "--limit", "40"])
+        self.assertEqual(ran.call_args[0][-1], 40)
+
     def test_what_is_typed_after_a_no_by_mistake_is_not_saved(self):
         for typed in (["my secret pass phrase", "I APPROVE literature"], ["my secret pass phrase", "", "no"], ["yes", ""]):
             with mock.patch("builtins.input", side_effect=typed):

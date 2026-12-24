@@ -286,6 +286,10 @@ def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report, newer:
     if newest and newest < rosauto.days_ago(SEARCH_MAX_AGE_DAYS):
         rep.warn(f"the newest literature search is from {newest}, more than {SEARCH_MAX_AGE_DAYS} days ago: repeat the "
                  "main queries, or newer work is missed [E13]")
+    empty = [r for r in log if r.get("hits", "").strip() == "0" and words(r.get("query", "")) > 5]
+    if empty:
+        rep.warn(f"{len(empty)} logged search(es) with a long query found nothing ('{empty[0]['query'][:60]}'): most sources want every word, "
+                 f"so this shows no gap. Repeat with 2 to 4 words [E13,E86]")
     purposes = " ".join(r.get("purpose", "").lower() for r in log)
     if "counter" not in purposes:
         rep.block("SEARCH_LOG needs >= 1 query with purpose 'counter-evidence' (search against your own hypothesis) [E86]")

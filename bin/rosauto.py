@@ -196,7 +196,7 @@ def openalex_search(query: str, fetch: Fetch, year_from: str = "", per_page: int
     raise RuntimeError(f"OpenAlex response stayed truncated after {attempts} attempts; nothing logged")
 
 
-def run_search(root: Path, query: str, source: str, purpose: str, year_from: str, fetch: Fetch) -> Dict[str, str]:
+def run_search(root: Path, query: str, source: str, purpose: str, year_from: str, fetch: Fetch, limit: int = 25) -> Dict[str, str]:
     """Run one search, keep the raw output, and log it. Returns the SEARCH_LOG row (or raises on failure)."""
     import rossearch
 
@@ -215,7 +215,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         raise ValueError(f"refused search output path outside literature/search_raw: {raw}")
     raw.parent.mkdir(parents=True, exist_ok=True)
     if src == "openalex":
-        status, body = openalex_search(query, fetch, year_from)
+        status, body = openalex_search(query, fetch, year_from, limit)
         if status != 200:
             raise RuntimeError(f"OpenAlex returned HTTP {status}; nothing logged")
         data = json.loads(body)
@@ -224,7 +224,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
         data["papers"] = rossearch.normalize_openalex(data)
         rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     elif src in rossearch.PROVIDERS:
-        data = rossearch.PROVIDERS[src](query, fetch, year_from, 25)
+        data = rossearch.PROVIDERS[src](query, fetch, year_from, limit)
         total = int(data.get("total", len(data.get("papers", []))))
         rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     else:
@@ -234,7 +234,7 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
                 f"source '{source}' is not built in ({', '.join(rossearch.BUILTIN_SOURCES)}) and needs "
                 "the optional paper-search CLI (uv tool install paper-search-mcp); nothing logged"
             )
-        cmd = [exe, "search", query, "-n", "25", "-s", src] + (["-y", f"{year_from}-"] if year_from else [])
+        cmd = [exe, "search", query, "-n", str(limit), "-s", src] + (["-y", f"{year_from}-"] if year_from else [])
         out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         start = out.stdout.find("{")
         if out.returncode != 0 or start < 0:
@@ -274,6 +274,7 @@ def clean_bibtex(raw: str) -> str:
     text = re.sub(r"</?(?:i|b|em|strong|sub|sup|scp|mml:\w+)\b[^>]*>", "", raw.strip())
     text = re.sub(r"(?<=[A-Za-z])[ \t]*\n\s+(?=\d)", "", text)
     text = text.replace("&amp;", r"\&").replace("&lt;", "<").replace("&gt;", ">")
+    text = re.sub(r"(\bauthor\s*=\s*[{\"])\s*(?:and\s+)+", r"\1", text)  # a group author without a family name leaves an empty first name
     return re.sub(r"\s*\n\s*", " ", text)
 
 
@@ -360,7 +361,9 @@ def fetch_text(root: Path, key: str, fetch: Fetch, get_bytes=None, env=None) -> 
     if not abstract:
         abstract, origin = abstract_from_crossref(doi, fetch), "Crossref"
     if not abstract:
-        raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}")
+        old = f"literature/text/{key}.txt"
+        stays = f"; {old} from an earlier run stays as it was: read it, and delete it if it is no abstract" if (root / old).is_file() else ""
+        raise RuntimeError(f"no abstract available for '{key}' and no legal full text found; see {rosaccess.ACCESS_LOG}{stays}")
     out = root / "literature/text" / f"{key}.txt"
     out.parent.mkdir(parents=True, exist_ok=True)
     rosio.atomic_write_text(out, f"ACCESS: abstract-only\nSOURCE: {origin} abstract for doi:{doi} ({today()})\nVERSION: unknown\n\n{abstract}\n")

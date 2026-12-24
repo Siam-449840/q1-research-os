@@ -261,7 +261,10 @@ def _pdf_to_text(data: bytes) -> str:
 
 
 def xml_to_text(xml: str) -> str:
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", xml))).strip()
+    """Plain text with one line per paragraph or title, so that a quote can be named by its line."""
+    parts = re.split(r"</(?:p|title|article-title|abstract|td|caption)>", re.sub(r"\s+", " ", xml))
+    lines = (re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", part))).strip() for part in parts)
+    return "\n".join(ln for ln in lines if ln)
 
 
 def zotero_pdf(data_dir: Path, doi: str) -> Optional[Path]:

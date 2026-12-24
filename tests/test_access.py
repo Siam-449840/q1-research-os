@@ -123,6 +123,7 @@ class TestLadder(AccessCase):
         fetch = api({**down, "efetch.fcgi?db=pmc&id=77": (200, f"<article><front/><body><p>{LONG}</p></body></article>")})
         self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "full-text")
         self.assertIn("SOURCE: PubMed Central PMC77 full-text XML", self.text())
+        self.assertEqual(rosaccess.xml_to_text("<title>A</title><p>One\n <i>two</i></p><p>3 &lt; 4</p>").splitlines(), ["A", "One two", "3 < 4"])
 
     def test_a_publisher_s_no_and_a_service_that_is_down_are_not_the_same(self):
         record = json.dumps({"records": [{"pmcid": "PMC77"}]})
@@ -142,6 +143,11 @@ class TestLadder(AccessCase):
         self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "abstract-only")
         self.assertIn("SOURCE: Crossref abstract", self.text())
         self.assertTrue(self.text().endswith("We test & report coverage.\n"))
+
+    def test_an_older_text_that_stays_is_named(self):
+        self.write(f"literature/text/{KEY}.txt", "ACCESS: abstract-only\n\nVol. 8, No. 1, pp. 1-11.\n")
+        with self.assertRaisesRegex(RuntimeError, "from an earlier run stays as it was"):
+            rosauto.fetch_text(self.proj, KEY, api({}), files({}))
 
     def test_unconfigured_optional_routes_are_skipped_and_the_paper_handed_to_a_human(self):
         level = rosauto.fetch_text(self.proj, KEY, api({"api.openalex.org": (200, json.dumps(ABSTRACT))}), files({}))

@@ -360,14 +360,23 @@ def _csl_text(value: object) -> str:
     return " ".join(re.sub(r"<[^>]+>", "", text).split())  # Crossref titles may carry JATS markup
 
 
+def near_name(a: str, b: str) -> bool:
+    """One letter added, lost or changed in a name of six letters or more: a typing error, or another person."""
+    if min(len(a), len(b)) < 6 or a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+
+
 def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
     doi = norm_doi(fields["doi"])
     row = {"citekey": key, "doi": doi, "url": fields.get("url", ""), "bib_year": fields.get("year", ""),
            "source": "doi.org", "published_doi": "", "venue_status": ""}
     status, body = fetch(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}",
                          {"Accept": "application/vnd.citationstyles.csl+json"})
-    if status == 404:
-        return {**row, "status": "not_found"}
+    if status == 404:  # the metadata service also answers 404 when it fails; the DOI system itself knows what exists
+        known, _ = fetch(f"https://doi.org/api/handles/{urllib.parse.quote(doi, safe='/')}", {"Accept": "application/json"})
+        return {**row, "status": "not_found" if known == 404 else "error_http_404"}
     if status != 200:
         return {**row, "status": f"error_http_{status}"}
     try:

@@ -33,6 +33,11 @@ def registry(url, headers):
 
 
 class TestSearchHelper(ProjectCase):
+    def test_an_empty_first_author_is_dropped(self):
+        bib = rosauto.clean_bibtex("@article{x, title={A sample}, author={ and Mindell, Jennifer S. and Tolonen, Hanna}, year={2015} }")
+        self.assertIn("author={Mindell, Jennifer S. and Tolonen", bib)
+        self.assertEqual(rosauto.make_citekey(bib, []), "mindell2015sample")
+
     def test_search_saves_raw_output_and_logs_a_row_the_gate_accepts(self):
         row = rosauto.run_search(self.proj, "spatial cross-validation crop yield", "openalex", "counter-evidence", "2015", registry)
         self.assertEqual(row["hits"], "42")

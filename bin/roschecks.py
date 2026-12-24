@@ -218,6 +218,16 @@ def parse_bib(path: Path) -> Dict[str, str]:
     return {m.group(2): m.group(3) for m in BIB_ENTRY_RE.finditer(read_text(path))}
 
 
+def _misspelt_in_registry(root: Path, key: str, row: Dict[str, str]) -> bool:
+    """Same DOI, title and year, a family name one letter apart, and the fetched paper itself prints the name of refs.bib."""
+    ours, theirs, text = row.get("first_author_bib", ""), row.get("first_author_registered", ""), f"literature/text/{key}.txt"
+    sha = tracked_outputs(root).get(text)
+    fetched = bool(sha) and (output_manifest(root).get(text) or {}).get("sha") == sha
+    first_page = rosrefs.norm_title(read_text(root / text)[:6000]).split() if fetched else []
+    return (rosrefs.near_name(ours, theirs) and (to_float(row.get("title_similarity") or "") or 0) >= 0.98 and not row.get("published_doi")
+            and not rosrefs._year_mismatch(row.get("bib_year", ""), row.get("registered_year", "")) and ours in first_page and theirs not in first_page)
+
+
 def check_bib(root: Path) -> Report:
     """Every entry needs an identifier AND a current registry verification (rosctl verify-refs)."""
     rep = Report("bibliography")
@@ -241,6 +251,13 @@ def check_bib(root: Path) -> Report:
         elif row.get("status") == "openreview_not_accepted":
             rep.block(f"'{key}' links to an OpenReview submission that was not accepted ({row.get('venue_status') or 'rejected/withdrawn'}) "
                       f"while citing a peer-reviewed conference venue - fix or remove it [C134, E152]")
+        elif row.get("status") == "metadata_mismatch" and _misspelt_in_registry(root, key, row):
+            rep.warn(f"'{key}': the registry spells the first author '{row['first_author_registered']}', the paper itself "
+                     f"'{row['first_author_bib']}' (literature/text/{key}.txt): the paper's spelling stands")
+        elif row.get("status") == "metadata_mismatch":
+            rep.block(f"'{key}' failed registry verification: metadata_mismatch: the registry has first author "
+                      f"'{row.get('first_author_registered') or '-'}' and year {row.get('registered_year') or '-'}, refs.bib has "
+                      f"'{row.get('first_author_bib') or '-'}' and {row.get('bib_year') or '-'} - fix or remove it")
         elif row.get("status") not in rosrefs.OK_STATUSES:
             rep.block(f"'{key}' failed registry verification: {row.get('status')} "
                       f"(registered title: {row.get('registered_title') or '-'}) - fix or remove it")
