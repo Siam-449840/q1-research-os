@@ -485,8 +485,10 @@ def cmd_lint_proposal(args: argparse.Namespace) -> int:
 CODE_TAG = re.compile(r"\s*\[((?:[CEH]\d+[a-z]?)(?:\s*,\s*[CEH]\d+[a-z]?)*)\]\s*$")
 
 
-def plain_item(text: str) -> dict:
-    """A blocker or warning split into the reader's sentence, its control codes and the command that fixes it."""
+def plain_item(text: str, root: Optional[Path] = None) -> dict:
+    """A blocker or warning split into the reader's sentence, its control codes, the place (`file:line`, needs the
+    project) and the command that fixes it."""
+    rel, line = roscontext.locate(root, text) if root else ("", 0)
     pre = re.match(r"^(?:\s*\[(?![CEH]\d)[^\]]+\])*\s*", text)  # '[report] [sub-report] ' tags
     text = text[:pre.end()] + canonical_tags(text[pre.end():])  # a leading '[C139, E159]' tag moves to the end
     m = CODE_TAG.search(text)
@@ -496,12 +498,12 @@ def plain_item(text: str) -> dict:
     where = re.findall(r"\[([^\]]+)\]", prefix.group(0)) if prefix else []
     checks = [w for w in where if "/" not in w and "." not in w]  # drop file-name tags
     return {"text": body[prefix.end():] if prefix else body, "codes": codes, "check": (checks or [""])[-1],
-            "fix": next((h for needle, h in NEXT_HINTS if needle in text), "")}
+            "where": f"{rel}:{line}" if line else rel, "fix": next((h for needle, h in NEXT_HINTS if needle in text), "")}
 
 
-def report_dict(rep: Report) -> dict:
-    return {"title": rep.title, "ok": rep.ok, "blockers": [plain_item(b) for b in rep.blockers],
-            "warnings": [plain_item(w) for w in rep.warnings]}
+def report_dict(rep: Report, root: Optional[Path] = None) -> dict:
+    return {"title": rep.title, "ok": rep.ok, "blockers": [plain_item(b, root) for b in rep.blockers],
+            "warnings": [plain_item(w, root) for w in rep.warnings]}
 
 
 def emit_json(obj: dict) -> None:
@@ -518,6 +520,27 @@ def status_dict(root: Path, state: dict) -> dict:
                        "approved": st in state.get("approvals", {})})
     return {"project": str(root), "domain": state.get("domain"), "current": current_stage(state), "stages": stages,
             "blocked": state.get("blocked"), "overrides": override_lines(root)}
+
+
+MAX_STATUS_BLOCKERS = 5
+
+
+def last_work(root: Path) -> List[str]:
+    """Where the previous session stopped: the last logged run and the files written last (a half-written one is there)."""
+    out = []
+    runs = read_csv(root / "ledgers/RUN_LOG.csv")
+    if runs:
+        r = runs[-1]
+        failed = "" if r.get("exit_code") == "0" else " <- FAILED: look at this first"
+        out.append(f"Last run: {r.get('timestamp_utc')} `{r.get('command', '')[:120]}` exit code {r.get('exit_code')}{failed}")
+    found = [p for d in roscontext.PROJECT_DIRS + ("analysis", "results", "notes") for p in (root / d).glob("*")]
+    found += [p for d in ("analysis", "results", "manuscript", "literature") for p in (root / d).glob("*/*")] + [root / "PROPOSAL.md"]
+    files = [p for p in found if p.is_file() and p.suffix not in {".pyc", ".lock"}
+             and p.name not in {"STAGE_MANIFEST.jsonl", "OUTPUT_MANIFEST.jsonl", "RUN_LOG.csv"}]
+    for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:3]:
+        when = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out.append(f"Last changed: {when} {p.relative_to(root).as_posix()}")
+    return out
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -541,9 +564,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     blocked = state.get("blocked")
     if blocked:
         print(f"BLOCKED at {blocked['stage']} since {blocked['at']} ({blocked['count']} blocker(s)):")
-        for b in blocked["blockers"]:
-            print(f"  - {b}")
-        print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` groups them by command).")
+        for b in blocked["blockers"][:MAX_STATUS_BLOCKERS]:
+            print(f"  - {b[:200]}")
+        print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` shows which one to do now, and how).")
+    for line in last_work(root):
+        print(line)
+    if current_stage(state) != "DONE":
+        print("Continue here: rosctl next   (it prints ONE next action first)")
     if stale:
         signed = [st for st in stale if st in state.get("approvals", {})]
         if signed:
@@ -679,7 +706,7 @@ def cmd_gate(args: argparse.Namespace) -> int:
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
     as_json = getattr(args, "json", False)
     if as_json:
-        emit_json({"command": "gate", "stage": stage, "report": report_dict(rep)})
+        emit_json({"command": "gate", "stage": stage, "report": report_dict(rep, root)})
     else:
         print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
         rep.print()
@@ -1356,6 +1383,42 @@ def cmd_verify_deps(args: argparse.Namespace) -> int:
 
 
 NEXT_HINTS = [
+    # who has to act comes first: a missing researcher input or an independent reviewer is never the agent's to invent
+    ("writing_profile missing", "RESEARCHER input: ask for these values, never guess; write their answer under '### Writing Profile' in "
+                                "PROPOSAL.md, then: rosctl writing-profile check"),
+    ("'## In my own words'", "RESEARCHER only: they write this section themselves (you may teach and ask questions), then: rosctl next"),
+    ("'## What I do not know yet'", "RESEARCHER input: ask what they cannot explain yet, write their own answers there (>= 3), then: rosctl next"),
+    ("'## Core concepts'", "add one bullet per concept with its [@citekey] (a new source first: rosctl add-ref <DOI>), then: rosctl next"),
+    ("ISSUES.csv is empty", "one row per point the reviewers raised: issue_id,reviewer,severity,location,issue,action,status,resolution_note, then: rosctl check review"),
+    ("HUMAN_REVIEW_BRIEF.md missing", "rosctl human-review brief"),
+    ("no analysed round yet", "RESEARCHER first reads the brief and edits the manuscript in their own editor; after that: rosctl human-review analyse"),
+    ("is not in PROPOSAL.md; choosing the journal", "RESEARCHER input: ask which journal, then correct the name in submission/JOURNAL_PROFILE.md or PROPOSAL.md"),
+    ("PRE_REVIEW_", "an INDEPENDENT reviewer writes this file, not you: ask the researcher for a person or another AI model in a new session. "
+                    "First lines 'Reviewer: <name or model>' and 'Verdict: proceed | revise', at least 150 words"),
+    ("missing review/REVIEW_", "rosctl review-run editor|methods|domain|reproducibility|stats --brain claude|codex|opencode   (one role per run; at least one reviewer of another model family, or a person)"),
+    ("no reviewer wrote 'SCORE|", "rosctl review-run editor --brain claude|codex|opencode   (scores come only from the reviewers' files; then copy them to review/Q1_SCORECARD.csv)"),
+    ("dimension '", "copy score, evidence and reviewer from the 'SCORE|dimension|score|evidence' lines in review/REVIEW_*.md to "
+                    "review/Q1_SCORECARD.csv, never higher, then: rosctl check review"),
+    ("GAP_HUNT_", "copy review/GAP_HUNT_TEMPLATE.md to the file the blocker names, fill all 7 categories with a label per finding, then: rosctl next"),
+    ("GUIDE_FOR_AUTHORS", "rosctl journal save <guide_url> --to guide --name author-guidelines   (refused or login: the researcher saves the page from the browser)"),
+    ("SEARCH_LOG needs >= 10", "rosctl search \"<query>\" --source openalex --purpose main   (at least 10 queries over 3 sources)"),
+    ("CLOSEST_WORK.csv needs", "add one row per closest paper to literature/CLOSEST_WORK.csv (columns: playbook step), after rosctl fetch-text <citekey>"),
+    ("SCHEMA.csv", "write data/SCHEMA.csv: one row per analysed column (file,column,type,unit,min,max,date_format,coded_numeric,notes), then: rosctl check schema"),
+    ("no successful `rosctl run`", "write the analysis script the protocol plans, then: rosctl run -- python3 analysis/<script>.py"),
+    ("no passing test run", "rosctl run -- python3 -m unittest discover -s analysis/tests"),
+    ("has no test_* files", "write analysis/tests/test_<name>.py with real assertions about your own functions, then: rosctl run -- python3 -m unittest discover -s analysis/tests"),
+    ("results/ is empty", "the analysis script must write its results there: rosctl run -- python3 analysis/<script>.py"),
+    ("no split manifest", "let the analysis script write results/splits/<name>.csv (fold,split,group), then: rosctl run -- python3 analysis/<script>.py"),
+    ("no environment lock", "write requirements.txt with exact pins (package==version, 'pip freeze' shows them), then: rosctl check environment"),
+    ("RECOMPUTATION_AUDIT.csv has no rows", "write analysis/recompute/recompute_all.py (other library, writes the audit file), then: rosctl run -- python3 analysis/recompute/recompute_all.py"),
+    ("has no re-computed statistic", "add this hypothesis to the re-computation script, then: rosctl run -- python3 analysis/recompute/recompute_all.py"),
+    ("manuscript/figures/ has no", "write one script per figure, then: rosctl run -- python3 analysis/<figure_script>.py"),
+    ("study_flowchart", "rosctl flowchart   (writes the study flowchart the manuscript shows)"),
+    ("is never reported in the manuscript", "report this hypothesis in Results with its number, uncertainty and [Source: results/<file>], also when it was not supported"),
+    ("SUBMISSION_CHECKLIST.md has unchecked", "check each open item yourself against the files; tick '- [x]' only what you verified, ask the researcher for the rest"),
+    ("owner_verified=yes", "RESEARCHER only: they check the journal's quartile and write the row in submission/JOURNAL_CHECK.csv"),
+    ("DECISION_LETTER.md", "RESEARCHER only: they paste the journal's decision letter there word for word"),
+    ("claimed change not found", "make the change in manuscript/manuscript.md first, then copy the exact new words into the '**Change**' line"),
     ("[C105]", "rosctl journal discover \"<journal>\"; rosctl journal save <url> --to guide|exemplar --name <name>; then "
                "fill submission/REQUIREMENTS.csv with verbatim guide quotes (stage playbook 03_protocol.md)"),
     ("[C106]", "use the current guideline version listed in core/GUIDELINES.csv in submission/REPORTING_CHECKLIST.md"),
@@ -1364,7 +1427,8 @@ NEXT_HINTS = [
     ("rosctl approve proposal", "OWNER, in your own terminal: rosctl approve proposal   (after deciding every BLOCKER/MAJOR row)"),
     ("[suggestion", "write or fix proposal/SUGGESTION_REPORT_rN.md and proposal/SUGGESTIONS.csv (stage playbook 02_literature.md)"),
     ("[proposal track A]", "quote the source next to every [@citekey] in the gap section (\"verbatim text\")"),
-    ("[proposal]", "edit PROPOSAL.md (docs/PROPOSAL_GUIDE.md) or ask the agent: 'use the q1-proposal skill'; then rosctl lint-proposal"),
+    ("[proposal]", "fill PROPOSAL.md with the researcher's own facts (how: the q1-proposal skill or docs/PROPOSAL_GUIDE.md; ask for what is "
+                   "not known, never invent), then: rosctl lint-proposal"),
     ("[neutral questions]", "rephrase the research question neutrally in PROPOSAL.md"),
     ("run `rosctl verify-refs`", "rosctl verify-refs"),
     ("failed registry verification", "fix or remove the entry, then rosctl verify-refs (or rosctl add-ref <DOI> for a correct one)"),
@@ -1414,14 +1478,71 @@ NEXT_HINTS = [
     ("C140", "rosctl graph; rosctl export-obsidian   (never edit the derived vault), then: rosctl check graph-sync"),
     ("C141", "rosctl eval run --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
     ("C143", "read the code in analysis/<task>/, then: rosctl bridge verify <task>; then rosctl check bridge"),
+    # generic, last: the file still has to be written
+    *((words, "write this file with real content: replace each <...>, enough words, concrete facts from the project's files, no "
+              "filler (a fact you do not have: ask the researcher), then: rosctl next") for words in ("placeholder", "be specific", " words (<")),
+    ("has an unreadable value", "correct that value in submission/JOURNAL_PROFILE.md from the saved guide, then: rosctl check journal"),
+    ("[C72]", "correct submission/JOURNAL_PROFILE.md from the saved guide in submission/guide/, then: rosctl check journal"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("waiting for owner", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("predates the current human checklist", "OWNER: re-run rosctl approve <stage>"),
 ]
 
 
+MANUAL_FIX = "edit the file as the playbook step says"
+FOR_RESEARCHER = re.compile(r"OWNER|RESEARCHER|INDEPENDENT reviewer|owner runs|the owner's own decision|owner (?:must|re-runs|acknowledges)")
+MAX_GROUP = 8
+
+
+def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
+    """The ONE thing to do now: the first blocker an agent can fix, with its neighbours in the same file that need the
+    same fix. Only when nothing is left for the agent: what the researcher has to do."""
+    items = []
+    for b in blockers:
+        rel, line = roscontext.locate(root, b)
+        hint = next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX)
+        items.append({"text": b, "file": rel, "line": line, "fix": hint, "human": bool(FOR_RESEARCHER.search(hint + b))})
+    if not items:
+        return {}
+    head = next((i for i in items if not i["human"]), items[0])
+    same = [i for i in items if (i["fix"], i["file"], i["human"]) == (head["fix"], head["file"], head["human"])]
+    same.sort(key=lambda i: i["line"])
+    shown = [plain_item(i["text"], root) for i in same[:MAX_GROUP]]
+    key = re.search(r"@([\w:-]+)|literature/text/([\w:-]+)\.txt", head["text"])
+    fix = head["fix"].replace("<stage>", stage)
+    if key:
+        fix = fix.replace("<citekey>", key.group(1) or key.group(2))
+    named = re.search(r"rosctl check ([\w-]+)", fix)
+    slug = next((t.lower().replace(" ", "-") for t in reversed(re.findall(r"\[([^\]]+)\]", head["text"]))
+                 if t.lower().replace(" ", "-") in CHECKS), "")
+    recheck = f"rosctl check {named.group(1) if named else slug}" if named or slug else (
+        "rosctl lint-proposal" if head["file"] == "PROPOSAL.md" else "")
+    step = roscontext.playbook_step(root, stage, head["text"], head["file"])
+    brief = f"{roscontext.CONTEXT_DIR}/{stage}{roscontext.BRIEF_SUFFIX}"
+    read = [f"{step} (the playbook step)"] if step else []
+    if head["file"] and head["line"]:
+        read.append(f"{head['file']} from line {max(1, head['line'] - 5)}")
+    read.append(f"{brief} (question, hypotheses, decisions)" if (root / brief).is_file() else
+                f"`rosctl context {stage} --read` once per session (rules, playbook, question, decisions)")
+    return {"who": "researcher" if head["human"] else "ai", "items": shown, "same": len(same), "file": head["file"],
+            "do": fix, "read": read, "recheck": recheck, "open": len(items)}
+
+
+def print_next_action(act: dict, stage: str) -> None:
+    ask = act["who"] == "researcher"
+    print(f"NEXT ACTION: {'STOP and ask the RESEARCHER (you must not do this yourself)' if ask else 'fix this'}"
+          + (f" in {act['file']}" if act["file"] else ""))
+    for i in act["items"]:
+        print(f"  - {i['where'] + ': ' if i['where'] else ''}{i['text'][:220]}")
+    if act["same"] > len(act["items"]):
+        print(f"    (the first {len(act['items'])} of {act['same']} of this kind; `rosctl next` then shows the following ones)")
+    print(f"  Do:       {act['do']}")
+    print(f"  Read:     {'; '.join(act['read'])}")
+    print(f"  Finished: these lines are gone from `rosctl next`" + (f" (quick check: `{act['recheck']}`)" if act["recheck"] else ""))
+
+
 def cmd_next(args: argparse.Namespace) -> int:
-    """Show the current stage's blockers grouped by the command that fixes them. Writes nothing."""
+    """First exactly one next action, then the other blockers grouped by the command that fixes them. Writes nothing."""
     root = find_root(Path.cwd())
     state = load_state(root)
     stage = current_stage(state)
@@ -1431,25 +1552,26 @@ def cmd_next(args: argparse.Namespace) -> int:
             return 0
         return report_done(root, state)
     rep = run_stage_checks(root, state, stage)
+    act = next_action(root, stage, rep.blockers)
     if getattr(args, "json", False):
-        emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "report": report_dict(rep)})
+        emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "next_action": act,
+                   "report": report_dict(rep, root)})
         return 0 if rep.ok else 1
-    print(f"Current stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
-    if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
-        print(f"\n  -> rosctl packet {stage}   (then the OWNER reads review/PACKET_{stage}.md and runs, in their own terminal "
+    if act:
+        print_next_action(act, stage)
+    elif stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
+        print(f"NEXT ACTION: rosctl packet {stage}   (then the OWNER reads review/PACKET_{stage}.md and runs, in their own terminal "
               f"or in Studio: rosctl approve {stage})")
-    elif rep.ok:
-        print(f"\n  -> rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
+    else:
+        print(f"NEXT ACTION: rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
+    print(f"\nCurrent stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:
-        hint = next((h for needle, h in NEXT_HINTS if needle in b), "manual fix (see the blocker text and the stage playbook)")
-        groups.setdefault(hint, []).append(b)
-    for hint, items in sorted(groups.items(), key=lambda kv: -len(kv[1])):
-        print(f"\n  -> {hint}   [{len(items)}]")
-        for b in items[:4]:
-            print(f"     - {b[:150]}")
-        if len(items) > 4:
-            print(f"     ... and {len(items) - 4} more")
+        groups.setdefault(next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX), []).append(b)
+    for hint, items in list(groups.items())[:MAX_GROUP]:
+        print(f"  [{len(items)}] {hint[:110]}{' ...' if len(hint) > 110 else ''}\n      e.g. {items[0][:120]}")
+    if len(groups) > MAX_GROUP:
+        print(f"  ... and {len(groups) - MAX_GROUP} more kinds (all of them: rosctl gate {stage})")
     return 0 if rep.ok else 1
 
 
@@ -3402,6 +3524,9 @@ def cmd_context(args: argparse.Namespace) -> int:
                    "manifest": manifest})
     else:
         print(f"Wrote {mpath.relative_to(root).as_posix()}")
+        if args.read:
+            print(roscontext.first_reading(root, manifest))
+            print()
         print(roscontext.format_manifest_text(manifest))
     return 0
 
@@ -3527,7 +3652,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_check)
     sub.add_parser("verify-refs", help="resolve refs.bib DOIs/URLs against registries (network)").set_defaults(fn=cmd_verify_refs)
     sub.add_parser("verify-deps", help="check declared packages exist and are >= 90 days old (network)").set_defaults(fn=cmd_verify_deps)
-    sub.add_parser("next", help="current blockers grouped by the command that fixes them").set_defaults(fn=cmd_next)
+    sub.add_parser("next", help="ONE next action first (file, line, command, when finished), then the other blockers").set_defaults(fn=cmd_next)
     s = sub.add_parser("search", help="search literature across built-in open APIs, save raw output, log it (network)")
     s.add_argument("query")
     s.add_argument(
@@ -3839,6 +3964,7 @@ def build_parser() -> argparse.ArgumentParser:
         fn=cmd_build_pack)
     s = sub.add_parser("context", help="produce a stage reading manifest, save summary, or verify verbatim reading [C128]")
     s.add_argument("stage", nargs="?", help="stage id (default: current stage)")
+    s.add_argument("--read", action="store_true", help="also print the first reading itself, with line numbers")
     s.add_argument("--check", action="store_true", help="verify .ros/context/<stage>_<run>.md covers the manifest verbatim")
     s.add_argument("--save-from", default="", help="save a markdown summary file (or '-' for stdin) to .ros/context/<stage>_<run>.md")
     s.add_argument("--run", default="", help="optional run id for --save-from")

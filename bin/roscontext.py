@@ -1,7 +1,9 @@
 """Mandatory read-before-work context manifest and verbatim summary gate [C128, E137].
 
-Produces a deterministic reading manifest for any stage (`rosctl context <stage>`),
-snapshots current blockers, `writing_profile`, and accepted Hermes lessons into
+Produces a deterministic reading manifest for any stage (`rosctl context <stage>`) that a small-context AI can really
+read: `files` is the first reading (at most READ_BUDGET tokens, big files as a line range), `later` names what a step or
+a blocker opens when it is needed. Copies the research question, hypotheses, analysis IDs, the owner's decisions, open
+blockers, `writing_profile` and accepted Hermes lessons from their source files into
 `.ros/context/<stage>_brief.md`, and verifies that the brain wrote
 `.ros/context/<stage>_<run>.md` covering every manifest file with valid line
 references and verbatim quotes found in the actual files before editing.
@@ -24,6 +26,8 @@ from rosbase import (
     Report,
     load_state,
     now_utc,
+    placeholders,
+    protocol_core,
     read_csv,
     read_text,
     sha256_file,
@@ -38,6 +42,9 @@ BRIEF_SUFFIX = "_brief.md"
 MANIFEST_SUFFIX = "_manifest.json"
 MAX_LIT_TEXTS = 12
 MIN_QUOTE_CHARS = 12
+READ_BUDGET = 9300  # tokens of first reading; with the task card and `rosctl next` a stage starts under 12k
+SMALL_FILE = 150  # tokens: such a file is read whole before any big one takes the rest of the budget
+MIN_PART = {"csv": 60, "prose": 600}  # a smaller piece of a big file teaches nothing: the file goes to `later`
 
 STAGE_SKILLS: Dict[str, List[str]] = {
     "intake": ["q1-pipeline", "q1-proposal"],
@@ -117,8 +124,87 @@ QUOTE_RE = re.compile(r'"([^"\n]{12,400})"')
 RUN_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
 
 
+PLACE_RE = re.compile(r"(?<![\w/.-])((?:[\w.-]+/)*[\w.-]+\.(?:md|csv|jsonl?|bib|py|R|txt|tex|svg|toml|lock))(?::(\d+)| lines? (\d+))?")
+BARE_FILE_RE = re.compile(r"\b([A-Z][A-Z_]{4,})(?:\.(?:md|csv))?(?::(\d+)| line (\d+))?\b")
+PROJECT_DIRS = ("ledgers", "literature", "protocol", "proposal", "understanding", "data", "review", "submission", "refs", "manuscript")
+# Blockers that name no file: the words that tell which one is meant.
+FILE_OF = (("[proposal", "PROPOSAL.md"), ("Metadata must", "PROPOSAL.md"), ("writing_profile", "PROPOSAL.md"), ("dimension '", "review/Q1_SCORECARD.csv"),
+           ("SCORE|", "review/Q1_SCORECARD.csv"), ("[execution]", "ledgers/PROTOCOL_EXECUTION.csv"),
+           ("in manuscript", "manuscript/manuscript.md"), ("in the manuscript", "manuscript/manuscript.md"), ("Limitations section", "manuscript/manuscript.md"),
+           ("Data section", "PROPOSAL.md"), ("hypothes", "protocol/PROTOCOL.md"))
+
+
+def locate(root: Path, blocker: str) -> Tuple[str, int]:
+    """(file, line) a blocker is about: what it names itself, else the file its words point to and the first line that
+    holds the text it quotes. ("", 0) when nothing says so: never a guess about the content."""
+    text = re.sub(r"\s*\[[CEH]\d+[^\]]*\]\s*$", "", blocker)
+    rel, line = "", 0
+    for m in PLACE_RE.finditer(text):
+        name = m.group(1)
+        hit = next((p for p in (name, *(f"{d}/{name}" for d in PROJECT_DIRS)) if (root / p).is_file()), "")
+        number = int(m.group(2) or m.group(3) or 0)
+        if hit and (not rel or (number and not line)):
+            rel, line = hit, number
+        elif not rel and "/" in name and re.search(re.escape(name) + r"\S* (?:missing|has)\b|(?:missing|needs) " + re.escape(name), text):
+            return name, 0  # the file still has to be written
+    if not rel:
+        for m in BARE_FILE_RE.finditer(text):
+            rel = next((f"{d}/{m.group(1)}{ext}" for d in PROJECT_DIRS for ext in (".csv", ".md")
+                        if (root / d / f"{m.group(1)}{ext}").is_file()), "")
+            if rel:
+                line = int(m.group(2) or m.group(3) or 0)
+                break
+    rel = rel or next((f for words, f in FILE_OF if words in text and (root / f).is_file()), "")
+    if rel and not line:
+        line = _line_of(read_text(root / rel).splitlines(), text)
+    return rel, line
+
+
+def _line_of(lines: List[str], text: str) -> int:
+    """First line (1-based) of a file that holds what a blocker quotes: a heading for a section, else the words."""
+    low = [ln.lower() for ln in lines]
+    heads = [(n, re.sub(r"^#+\s*[\d.]*\s*", "", ln)) for n, ln in enumerate(low, 1) if ln.startswith("##")]
+    quoted = [q for group in re.findall(r"'([^'\n]{3,})'|\"([^\"\n]{3,})\"|`([^`\n]{3,})`|(@[\w:-]{4,})|\b((?:RQ|H|A)\d+)\b", text)
+              for q in group if q]
+    for q in (q.lower() for q in quoted):
+        if q.startswith("##") or f"section '{q}'" in text.lower():
+            hit = next((n for n, title in heads if q.lstrip("# ") in title), 0)
+        else:
+            hit = next((n for n, ln in enumerate(low, 1) if q[:60] in ln), 0) or next(
+                (n for n, ln in enumerate(low, 1) if ":" in q and q.split(":")[0] in ln), 0)
+        if hit:
+            return hit
+    section = re.match(r"(?:\[[^\]]*\]\s*)*(\w+) section\b", text)
+    return next((n for n, title in heads if title in text.lower() or (section and section.group(1).lower() in title)), 0)
+
+
+def playbook_step(root: Path, stage: str, blocker: str, rel: str) -> str:
+    """`<playbook> lines a-b`: the numbered step that names the blocker's control code, else its file."""
+    tag = re.match(r"\[([a-z_]+)\]", blocker)
+    row = next(r for r in STAGE_ROWS if r["id"] == (tag.group(1) if tag and tag.group(1) in STAGE_LEDGERS else stage))
+    found = _pick_skill_file(root, f"q1-pipeline/stages/{row['playbook']}")
+    if not found:
+        return ""
+    lines = read_text(found[1]).splitlines()
+    starts = [n for n, ln in enumerate(lines) if re.match(r"\d+\. ", ln)]
+    ends = starts[1:] + [next((n for n, ln in enumerate(lines) if starts and n > starts[-1] and ln.startswith("## ")), len(lines))]
+    codes = [c for tag in re.findall(r"\[([CEH]\d[^\]]*)\]", blocker) for c in re.findall(r"[CEH]\d+", tag)]
+    for word in (*codes, rel, rel.rsplit("/", 1)[-1]):
+        for a, b in zip(starts, ends):
+            if word and re.search(re.escape(word) + r"(?!\w)", "\n".join(lines[a:b])):
+                return f"{found[0]} lines {a + 1}-{b}"
+    return ""
+
+
 def _norm_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def tokens(text: str, name: str = "") -> int:
+    """Tokens a small model spends on `text`. Measured with the Claude CLI: 2.0-2.2 characters per token for tables,
+    2.4-3.0 for prose; Bangla about one token per character."""
+    wide = sum(ord(c) > 0x2FF and not 0x2000 <= ord(c) <= 0x2BFF for c in text)
+    return round(wide + (len(text) - wide) / (2.05 if name.endswith((".csv", ".bib", ".json", ".jsonl")) else 2.4))
 
 
 def _resolve_manifest_path(root: Path, ref: str) -> Optional[Path]:
@@ -184,6 +270,63 @@ def _select_literature_texts(root: Path) -> List[Path]:
     return chosen[:MAX_LIT_TEXTS]
 
 
+def _cut(text: str, limit: int) -> str:
+    text = _norm_ws(text)
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " ... (more at that line)"
+
+
+def _labelled(root: Path, rel: str, prefix: str) -> Dict[str, str]:
+    """{label: "`file:line` own words"} for the first definition of every RQ1/H1/A1 in a file, copied, not summarised."""
+    text = protocol_core(root) if rel.startswith("protocol/") else read_text(root / rel)
+    out: Dict[str, str] = {}
+    for label in sorted(set(re.findall(rf"\b{prefix}\d+\b", text)), key=lambda x: int(x[len(prefix):])):
+        m = re.search(rf"\b{label}\b\**\s*[:|.(]", text) or re.search(rf"\b{label}\b", text)
+        rest = text[m.start():]
+        end = re.search(rf"\n\s*\n|\n\s*(?:[-*#|]|\d+\.)|(?<=[;.|\s]){prefix}(?!{label[len(prefix):]}\b)\d+\b", rest[len(label):])
+        own = rest[:len(label) + end.start()] if end else rest
+        if not placeholders(own):
+            out[label] = f"`{rel}:{text.count(chr(10), 0, m.start()) + 1}` {_cut(own.replace('**', ''), 260)}"
+        rule = re.search(r"decision rule:?\**:?\s*([^\n]+)", rest[:2500], re.I) if prefix == "H" else None
+        if rule and label in out and "decision rule" not in out[label].lower() and not placeholders(rule.group(1)):
+            line = text.count(chr(10), 0, m.start() + rule.start()) + 1
+            out[label] += f"\n  - decision rule `{rel}:{line}` {_cut(rule.group(1), 220)}"
+    return out
+
+
+def research_memory(root: Path, stage: str, state: dict) -> List[str]:
+    """What a new session must not lose: question, hypotheses, analyses, the owner's decisions. Every line is copied from
+    the file it names. The blind review stage sees the protocol only, never the proposal or the owner's reasons."""
+    blind = stage == "review"
+    lines = ["", "## Question, hypotheses, analyses (copied; the named file is the truth)"]
+    found = 0
+    for prefix in ("RQ", "H", "A"):
+        items = {} if blind or prefix == "A" else _labelled(root, "PROPOSAL.md", prefix)
+        items.update(_labelled(root, "protocol/PROTOCOL.md", prefix))  # the frozen protocol wins over the proposal
+        done = {r.get("analysis_id"): r.get("status", "") for r in read_csv(root / "ledgers/PROTOCOL_EXECUTION.csv")}
+        for label, text in items.items():
+            lines.append(f"- {text}" + (f" [{done[label]}]" if done.get(label) else ""))
+            found += 1
+    if not found:
+        lines.append("- Not written yet (`PROPOSAL.md` section 4, then `protocol/PROTOCOL.md`).")
+    if blind:
+        return lines
+    decided = [f"- {st} approved {a.get('at', '')[:10]}" + (f": {_cut(a['note'], 120)}" if a.get("note") else "")
+               for st, a in [("proposal", state.get("proposal_approval") or {}), *(state.get("approvals") or {}).items()] if a]
+    for n, r in enumerate(read_csv(root / "proposal/SUGGESTIONS.csv"), 2):
+        if r.get("owner_decision") and r.get("severity") != "MINOR":
+            decided.append(f"- `proposal/SUGGESTIONS.csv:{n}` {_cut(r.get('suggestion', ''), 110)} -> {r['owner_decision']}: "
+                           f"{_cut(r.get('owner_note', ''), 110)}")
+    for n, r in enumerate(read_csv(root / "ledgers/DECISION_LOG.csv"), 2):
+        decided.append(f"- `ledgers/DECISION_LOG.csv:{n}` {r.get('stage', '')}: {_cut(r.get('decision', ''), 160)} "
+                       f"(by {r.get('decided_by') or 'unknown'})")
+    changed = read_text(root / "protocol/PROTOCOL.md")[len(protocol_core(root)):]
+    decided += [f"- protocol deviation: {_cut(ln, 160)}" for ln in changed.splitlines()
+                if len(ln) > 20 and not ln.lstrip().startswith(("#", "<", "|"))]
+    lines += ["", "## Decisions already made (do not reopen; ask the researcher)"] + (([f"- ({len(decided) - 8} older ones: `proposal/SUGGESTIONS.csv`, `ledgers/DECISION_LOG.csv`, protocol deviations)"]
+                                                                                                if len(decided) > 8 else []) + decided[-8:] or ["- None yet."])
+    return lines
+
+
 def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] = None) -> Tuple[str, Path, List[dict]]:
     """Snapshot blockers, writing_profile and accepted Hermes lessons into a stable manifest file."""
     rel = f"{CONTEXT_DIR}/{stage}{BRIEF_SUFFIX}"
@@ -220,11 +363,12 @@ def _write_stage_brief(root: Path, stage: str, state: dict, env: Optional[dict] 
             lines.append(f"- guide_url: {wp['guide_url']}")
     else:
         lines.append("- Status: UNKNOWN — needs researcher (fill writing_profile in PROPOSAL.md before writing)")
-    lines += ["", "## Current Blockers"]
+    lines += research_memory(root, stage, state)
+    lines += ["", f"## Current Blockers ({blocked.get('at') or 'no gate yet'}; the live list is `rosctl next`)"]
     blockers = blocked.get("blockers") or []
     if blockers and blocked.get("stage") == stage:
-        for b in blockers[:15]:
-            lines.append(f"- {b}")
+        for b in blockers[:10]:
+            lines.append(f"- {_cut(b, 200)}")
     else:
         lines.append("- No saved blockers for this stage.")
     lines += ["", "## Accepted Hermes Lessons"]
@@ -244,12 +388,12 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
     state = load_state(root) if state is None else state
     row = next(r for r in STAGE_ROWS if r["id"] == stage)
     entries: List[dict] = []
-    seen = set()
+    seen: Dict[str, Path] = {}
 
     def add(ref: str, path: Path, role: str) -> None:
         if ref in seen or not path.is_file():
             return
-        seen.add(ref)
+        seen[ref] = path
         line_count = len(read_text(path).splitlines())
         entries.append({"path": ref, "role": role, "lines": line_count, "sha256": sha256_file(path)})
 
@@ -302,6 +446,7 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
                 continue
             add(rel, p, "literature_text")
 
+    first, later = _within_budget(entries, seen)
     return {
         "stage": stage,
         "label": row["label"],
@@ -310,8 +455,50 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
         "writing_profile": roslang.effective_writing_profile(root, state),
         "hermes_rules_count": len(hermes_lessons),
         "hermes_lessons": hermes_lessons,
-        "files": entries,
+        "tokens": sum(e["tokens"] for e in first),
+        "files": first,
+        "later": later,
     }
+
+
+ALWAYS = ("constitution", "stage_playbook", "context_brief")
+ROLE_ORDER = (*ALWAYS, "project_file", "domain_pack", "skill", "literature_text")
+
+
+def _within_budget(entries: List[dict], paths: Dict[str, Path]) -> Tuple[List[dict], List[dict]]:
+    """Split every relevant file into the first reading (READ_BUDGET tokens) and what is opened later. The rules, the
+    playbook and the brief are always whole. Small files come next, then the project's own files share what is left, big
+    ones as their first lines; then the field's rules, the skills and the papers, whole or later. Nothing is dropped."""
+    first, later, left = [], [], READ_BUDGET
+    sized = [(e, read_text(paths[e["path"]]).splitlines(True)) for e in entries]
+    sized = [({**e, "tokens": tokens("".join(lines), e["path"])}, lines) for e, lines in sized]
+    def small(x: tuple) -> bool:
+        return x[0]["role"] not in ALWAYS and x[0]["tokens"] <= SMALL_FILE
+
+    groups = [[x for x in sized if x[0]["role"] == role and not small(x)] for role in ROLE_ORDER]
+    groups.insert(len(ALWAYS), [x for x in sized if small(x)])
+    for group in groups:
+        group.sort(key=lambda x: x[0]["tokens"])
+        for n, (e, lines) in enumerate(group):
+            role = e["role"]
+            share = max(0, left) // (len(group) - n) if role == "project_file" else left
+            if role in ALWAYS or e["tokens"] <= share:
+                first.append(e)
+                left -= e["tokens"]
+                continue
+            used = stop = 0
+            for ln in lines if role == "project_file" else []:
+                cost = tokens(ln, e["path"])
+                if used + cost > share:
+                    break
+                used, stop = used + cost, stop + 1
+            if stop and used >= MIN_PART["csv" if e["path"].endswith(".csv") else "prose"]:
+                first.append({**e, "read": [1, stop], "tokens": used})
+                left -= used
+                later.append({"path": e["path"], "role": role, "lines": e["lines"], "from_line": stop + 1})
+            else:
+                later.append({"path": e["path"], "role": role, "lines": e["lines"], "from_line": 1})
+    return first, later
 
 
 def manifest_path(root: Path, stage: str) -> Path:
@@ -348,15 +535,41 @@ def save_context_summary(root: Path, stage: str, content: str, run_id: str = "")
     return out
 
 
+LATER_WHY = {
+    "project_file": "the lines a step or a blocker names (search them, do not read a whole ledger)",
+    "domain_pack": "when you choose or check a method, dataset, journal or reporting standard of this field",
+    "skill": "when a playbook step is not clear enough",
+    "literature_text": "the passage you cite, before you cite it",
+}
+
+
+def first_reading(root: Path, manifest: dict) -> str:
+    """The first reading itself, with line numbers, so that one command replaces ten file reads."""
+    out = []
+    for item in manifest["files"]:
+        lines = read_text(_resolve_manifest_path(root, item["path"])).splitlines()
+        stop = item["read"][1] if item.get("read") else len(lines)
+        out.append(f"## File: {item['path']}" + (f" (lines 1-{stop} of {len(lines)})" if stop < len(lines) else ""))
+        out += [f"L{n}: {ln}" for n, ln in enumerate(lines[:stop], 1) if ln.strip()]
+    return "\n".join(out)
+
+
 def format_manifest_text(manifest: dict) -> str:
     stage = manifest["stage"]
     run_hint = manifest["run_id_hint"]
     lines = [
         f"Reading manifest for stage '{stage}' ({manifest['label']}):",
-        f"Files to read ({len(manifest['files'])}):",
+        f"Files to read now ({len(manifest['files'])}, about {manifest['tokens']} tokens):",
     ]
     for i, item in enumerate(manifest["files"], 1):
-        lines.append(f"  {i}. [{item['role']}] {item['path']} ({item['lines']} lines)")
+        part = f"lines 1-{item['read'][1]} of {item['lines']}" if item.get("read") else f"{item['lines']} lines"
+        lines.append(f"  {i}. [{item['role']}] {item['path']} ({part})")
+    lines += [f"Read them all with one command: `rosctl context {stage} --read`"]
+    for role, why in LATER_WHY.items():
+        names = [f"{x['path']}" + (f" from line {x['from_line']}" if x["from_line"] > 1 else "")
+                 for x in manifest.get("later", []) if x["role"] == role]
+        if names:
+            lines.append(f"Later, {why}: {', '.join(names)}")
     wp = manifest.get("writing_profile") or {}
     lines.append("")
     if wp:
@@ -491,7 +704,7 @@ def check_context_summary(root: Path, stage: str, *, require_if_no_manifest: boo
     summary_rel = summary_path.relative_to(root).as_posix()
     # The stage's own work rewrites the files it read (ledgers, templates). A quote that was found word for word before
     # the work stays proof of reading; the rules themselves must match as they are now.
-    core = set(_expected_core_paths(root, stage))
+    core = set(_expected_core_paths(root, stage)) - {f"{CONTEXT_DIR}/{stage}{BRIEF_SUFFIX}"}  # the brief is rewritten each time
     proven = set(_verified_files(root, stage, summary_path)) - core
     for item in files:
         ref = item.get("path", "")
