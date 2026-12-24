@@ -79,6 +79,8 @@ COMMANDS = {
                    ["cite-claim", "work00", "these words were never written"], "are not in literature/text/work00.txt"),
     "log-ai": (["log-ai", "--tool", "T", "--model", "M", "--purpose", "draft"], "logged", "ledgers/AI_USAGE_LOG.csv",
                ["log-ai", "--tool", " ", "--model", " ", "--purpose", " "], "must say something"),
+    "argument-map": (["argument-map"], "exists and was not changed", "", None, ""),
+    "cold-reader": (["cold-reader"], "NEW chat", "review/COLD_READER_PACKET.md", ["cold-reader", "--answer", "PROPOSAL.md"], "REFUSED"),
     "flowchart": (["flowchart", "--spec", "manuscript/mine.json"], "", "manuscript/figures/Figure_1_study_flowchart.svg", ["flowchart"], "replace the <placeholders>"),
     "brain status": (["brain", "status"], "no saved brain checkpoint", "", None, ""),
     "brain resume": (None, "", "", ["brain", "resume", "--print"], "no saved checkpoint"),
