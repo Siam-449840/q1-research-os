@@ -39,10 +39,10 @@ class TestHumanSteps(ProjectCase):
     def test_a_failed_run_cut_off_the_end_of_both_ledgers_is_found(self):
         quiet(rosctl.main, ["run", "--", sys.executable, "-c", "print(1)"])
         self.assertEqual(self.verify()[0], 0)
-        saved = {rel: (self.proj / rel).read_text(encoding="utf-8") for rel in (rosctl.MANIFEST, "ledgers/RUN_LOG.csv")}
+        saved = {rel: (self.proj / rel).read_bytes() for rel in (rosctl.MANIFEST, "ledgers/RUN_LOG.csv")}  # bytes: Windows changes line ends in text
         quiet(rosctl.main, ["run", "--", sys.executable, "-c", "raise SystemExit(4)"])
-        for rel, text in saved.items():
-            (self.proj / rel).write_text(text, encoding="utf-8")
+        for rel, data in saved.items():
+            (self.proj / rel).write_bytes(data)
         code, out = self.verify()
         self.assertEqual((code, "has lost entries at its end" in out), (1, True), out)
         (self.proj / rosctl.MANIFEST_HEAD).unlink()  # a project from before this check
@@ -255,7 +255,7 @@ class TestHumanSteps(ProjectCase):
         size, row = ledger.stat().st_size, json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
         self.write("results/a.csv", "a\n999\n")
         row["outputs"] = {"results/a.csv": rosctl.sha256_file(self.proj / "results/a.csv")}
-        ledger.write_text(ledger.read_text(encoding="utf-8") + json.dumps(row) + "\n", encoding="utf-8")  # forged row and mark
+        ledger.write_bytes(ledger.read_bytes() + json.dumps(row).encode() + b"\n")  # forged row and mark
         self.write(f"{rosstages.WRITING}/{ledger.name}", str(size))
         self.assertIn("results/a.csv: recorded while rosctl was being stopped", self.verify()[1])
         quiet(rosctl.main, ["run", "--", sys.executable, "-c", "open('results/b.csv','w').write('b\\n1\\n')"])
@@ -269,7 +269,7 @@ class TestHumanSteps(ProjectCase):
         self.write(rosctl.rosrefs.LEDGER.as_posix(), "citekey,status\n")
         rosstages.seal(self.proj, [rosctl.rosrefs.LEDGER.as_posix()])
         size = ledger.stat().st_size
-        ledger.write_text(ledger.read_text(encoding="utf-8") + "fake2024,verified\n", encoding="utf-8")
+        ledger.write_bytes(ledger.read_bytes() + b"fake2024,verified\n")
         self.write(f"{rosstages.WRITING}/{ledger.name}", str(size))
         self.assertIn("REFERENCE_VERIFICATION.csv was edited outside rosctl", self.verify()[1])
 
