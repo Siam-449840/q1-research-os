@@ -117,6 +117,22 @@ class TestLadder(AccessCase):
         self.assertTrue(self.text().endswith(f"word{rosaccess.FULL_TEXT_MIN_WORDS + 9} & more"))
         self.assertNotIn("<p>", self.text())
 
+    def test_pubmed_central_gives_what_europe_pmc_cannot(self):
+        record = json.dumps({"records": [{"doi": "x", "pmcid": "PMC77"}]})
+        down = {"rest/search?": (500, ""), "idconv/api": (200, record)}
+        fetch = api({**down, "efetch.fcgi?db=pmc&id=77": (200, f"<article><front/><body><p>{LONG}</p></body></article>")})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "full-text")
+        self.assertIn("SOURCE: PubMed Central PMC77 full-text XML", self.text())
+
+    def test_a_publisher_s_no_and_a_service_that_is_down_are_not_the_same(self):
+        record = json.dumps({"records": [{"pmcid": "PMC77"}]})
+        fetch = api({"api.openalex.org": (200, json.dumps(ABSTRACT)), "rest/search?": (500, ""), "idconv/api": (200, record),
+                     "efetch.fcgi": (200, f"<article><!--The publisher does not allow it--><front>{LONG}</front></article>")})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "abstract-only")
+        rows = {r["route"]: r for r in self.log()}
+        self.assertEqual(rows["pubmed-central"]["outcome"], "no-oa")
+        self.assertRegex(rows["human-handoff"]["note"], r"^[^.]*europe-pmc[^.]* did not answer now: run this again later first\.")
+
     def test_unconfigured_optional_routes_are_skipped_and_the_paper_handed_to_a_human(self):
         level = rosauto.fetch_text(self.proj, KEY, api({"api.openalex.org": (200, json.dumps(ABSTRACT))}), files({}))
         self.assertEqual(level, "abstract-only")

@@ -101,6 +101,7 @@ button was pressed. What broke was fixed at its cause.
 - The stage brief shows the proposal's question while the protocol is still the template; "how much better is A" is a leading question;
   a fixed test sequence counts as control of multiple tests.
 - A background run whose AI had no permission to work is no longer shown as finished; Studio says what to do.
+- `rosctl fetch-text` also asks PubMed Central itself, so open author manuscripts are found; a service that is down is named, not taken for a "no".
 - "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.

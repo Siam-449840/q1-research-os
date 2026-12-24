@@ -1,7 +1,7 @@
 """Legal full-text access ladder for `rosctl fetch-text` (P11). [C69, E7]
 
 Order: local PDF -> local Zotero (optional) -> OpenAlex OA locations -> Semantic Scholar -> Europe PMC full text
--> Unpaywall (needs a configured email) -> CORE (needs a configured key) -> abstract only + human handoff
+-> PubMed Central (NCBI) -> Unpaywall (needs a configured email) -> CORE (needs a configured key) -> abstract only + human handoff
 (institutional login, Research4Life, author request). Every attempt is one row in literature/ACCESS_LOG.csv,
 with emails and keys redacted. Shadow libraries are refused by host, whatever route suggested them.
 """
@@ -310,9 +310,12 @@ class Ladder:
         self._pending_preflight: str = ""
         self.q = urllib.parse.quote(doi)
         self.work: dict = {}
+        self.down: List[str] = []  # services that did not answer: the paper may still be open there
 
     def log(self, route: str, url: str, status: object, outcome: str, note: str = "") -> None:
         import rosauto  # rosauto imports this module; the CSV helper lives there
+        if outcome == "failed" and route not in self.down and (status in (0, 429) or isinstance(status, int) and status >= 500):
+            self.down.append(route)
         rosauto.append_row(self.root / ACCESS_LOG, ACCESS_HEADER, {
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "citekey": self.key,
             "doi": self.doi, "route": route, "url": redact(url), "http_status": str(status), "outcome": outcome,
@@ -449,7 +452,8 @@ def run(root: Path, key: str, doi: str, fetch: Fetch, get_bytes: Optional[GetByt
             return got, lad.work
     if lad.partial:
         return lad.write_partial(), lad.work
-    lad.log("human-handoff", "", "", "pending", HANDOFF.format(key=key))
+    later = f"{', '.join(lad.down)} did not answer now: run this again later first. " if lad.down else ""
+    lad.log("human-handoff", "", "", "pending", later + HANDOFF.format(key=key))
     return None, lad.work
 
 
@@ -531,6 +535,26 @@ def europe_pmc(lad: Ladder) -> Optional[str]:
     return lad.from_text("europe-pmc", xml_url, xml_to_text(body), f"Europe PMC {hit['pmcid']} full-text XML ({xml_url})")
 
 
+def pubmed_central(lad: Ladder) -> Optional[str]:
+    """The article itself from NCBI, author manuscripts included. NCBI leaves the body out where the publisher forbids it."""
+    url = f"https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/?ids={urllib.parse.quote(lad.doi, safe='')}&format=json"
+    data = lad.json_route("pubmed-central", url)
+    pmcid = next((str(r["pmcid"]) for r in data.get("records") or [] if r.get("pmcid")), "")
+    if not re.fullmatch(r"PMC\d+", pmcid):
+        if data:
+            lad.log("pubmed-central", url, 200, "no-oa", "not in PubMed Central")
+        return None
+    xml_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id={pmcid[3:]}"
+    status, body = lad.fetch(xml_url, {"Accept": "application/xml"})
+    if status != 200:
+        lad.log("pubmed-central", xml_url, status, "failed", "no usable response")
+        return None
+    if "<body" not in body:
+        lad.log("pubmed-central", xml_url, status, "no-oa", "the publisher does not allow the full text here")
+        return None
+    return lad.from_text("pubmed-central", xml_url, xml_to_text(body), f"PubMed Central {pmcid} full-text XML ({xml_url})")
+
+
 def hal(lad: Ladder) -> Optional[str]:
     """Legal open-access PDF lookup via HAL (archives-ouvertes.fr; no API key required)."""
     safe_doi = lad.doi.replace("\\", "\\\\").replace('"', '\\"')
@@ -584,7 +608,7 @@ def zenodo(lad: Ladder) -> Optional[str]:
     return lad.candidates("zenodo", url, locs)
 
 
-ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, hal, zenodo, unpaywall, core)
+ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, pubmed_central, hal, zenodo, unpaywall, core)
 
 
 # ----------------------------------------------------------------------------- legal smart deposit & access help (v4.1)
@@ -864,7 +888,7 @@ def access_help(
         f"  Year: {year}\n"
         f"  DOI: {doi or 'N/A'}\n\n"
         f"My institution does not currently have subscription access to the published PDF, and no open-access\n"
-        f"copy was found via OpenAlex, Europe PMC, HAL, or Unpaywall. If permitted by your publisher agreement,\n"
+        f"copy was found via OpenAlex, Europe PMC, PubMed Central, HAL, or Unpaywall. If permitted by your publisher agreement,\n"
         f"would you be willing to share an accepted manuscript or personal reprint copy for research review?\n\n"
         f"Thank you for your time,\n"
         f"<Your Name & Affiliation>\n"
