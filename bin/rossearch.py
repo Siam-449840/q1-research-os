@@ -269,6 +269,8 @@ def search_pubmed(query: str, fetch: Fetch, year_from: str = "", limit: int = 25
 
 
 def search_europe_pmc(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
+    if ":" not in query:  # plain words are searched in the full text, which finds everything
+        query = f"TITLE_ABS:({query})"
     q = f"({query}) AND PUB_YEAR:[{year_from.strip()} TO 9999]" if (year_from and year_from.strip().isdigit()) else query
     params = {"query": q, "format": "json", "pageSize": str(limit), "resultType": "lite"}
     url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + urllib.parse.urlencode(params)
@@ -291,7 +293,7 @@ def search_europe_pmc(query: str, fetch: Fetch, year_from: str = "", limit: int 
             "venue": _clean_text(it.get("journalTitle") or ""), "url": url_rec,
             "citations": int(it.get("citedByCount") or 0), "source": "europe_pmc",
         })
-    return {"source": "europe_pmc", "total": total or len(papers), "papers": papers, "raw": data}
+    return {"source": "europe_pmc", "total": total or len(papers), "papers": papers, "raw": data, "sent": q}
 
 
 def search_dblp(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:

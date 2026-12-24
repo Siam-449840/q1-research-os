@@ -2062,6 +2062,8 @@ def sealed(root: Path, rel: str, rewrite: bool = False):
     with file_lock(path):
         known = recorded_seals(read_manifest(root)[0]).get(rel)
         cut = cut_off(root, rel, known)
+        if cut:  # on record for good: a made-up row must not enter this way unseen
+            append_manifest(root, INTERRUPTED, stage_now(root), file=rel, sha256=sha256_file(path))
         edited = known is not None and not rewrite and not cut and known != (sha256_file(path) if path.is_file() else "")
         if not edited and not cut and (root / STATE_FILE).is_file():
             mark.parent.mkdir(parents=True, exist_ok=True)
@@ -2078,6 +2080,7 @@ def sealed(root: Path, rel: str, rewrite: bool = False):
             mark.unlink(missing_ok=True)
 
 
+INTERRUPTED = "interrupted"
 WRITING = ".ros/writing"  # one mark per ledger being written: its length before the new row
 
 
@@ -2119,6 +2122,11 @@ def check_seals(root: Path, entries: List[dict]) -> Report:
     for rel in sorted(stopped):
         rep.warn(f"rosctl was stopped while it wrote {rel}: the last row is kept and is recorded with the next one. Look at it, and "
                  f"run that command again if its result is missing")
+    signed = max((i for i, e in enumerate(entries) if e.get("event") == "approve"), default=-1)
+    for e in entries[signed + 1:]:
+        if e.get("event") == INTERRUPTED:
+            rep.warn(f"{e['file']}: a row was taken over on {e['at'][:16]} after rosctl had been stopped while writing. Before you approve, "
+                     f"compare the rows of about that time with their output files")
     for rel in SEALED_LEDGERS:
         if rel not in seals and rel not in stopped and (read_csv(root / rel) if rel.endswith(".csv") else read_text(root / rel).strip()):
             how = {rosrefs.LEDGER.as_posix(): "run `rosctl verify-refs`", rosrefs.DEP_LEDGER.as_posix(): "run `rosctl verify-deps`"

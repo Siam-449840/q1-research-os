@@ -367,6 +367,13 @@ class TestTrackA(LoopCase):
         (self.proj / rosloop.BRIEF).unlink()
         self.assertIn("Track A starts from proposal/BRIEF.md", quiet(rosctl.main, ["gate", "intake"])[1])
 
+    def test_the_ai_is_told_to_ask_for_the_idea_and_to_read_the_brief(self):
+        todo = json.dumps(rosctl.next_action(self.proj, "intake", ["[brief] proposal/BRIEF.md: placeholder '<x>'"]))
+        self.assertIn("ask the RESEARCHER", todo)
+        for stage in ("understanding", "literature"):
+            listed = [f["path"] for f in rosctl.roscontext.build_reading_manifest(self.proj, stage)["files"]]
+            self.assertEqual((rosloop.BRIEF in listed, "PROPOSAL.md" in listed), (True, False), listed)
+
     def test_a_brief_needs_its_parts_an_open_question_and_no_early_claim(self):
         brief = self.proj / rosloop.BRIEF
         parts = "".join(f"\n## {p.capitalize()}\n\n{{{i}}}\n" for i, p in enumerate(rosloop.BRIEF_PARTS))

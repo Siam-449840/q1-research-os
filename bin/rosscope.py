@@ -24,7 +24,7 @@ import re
 import sys
 import sysconfig
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from rosbase import FRAMEWORK_ROOT, Report, atomic_write_text, read_csv, read_text
 

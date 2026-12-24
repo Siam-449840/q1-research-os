@@ -89,6 +89,7 @@ class TestBuiltinMultiSourceSearch(ProjectCase):
             self.assertEqual(len(raw["papers"]), 1, src)
             if src == "dblp":
                 self.assertIn("dblp.uni-trier.de", raw["host"])
+            self.assertEqual("sent as (TITLE_ABS:(release drift)) AND PUB_YEAR" in row["filters"], src == "europe_pmc", row["filters"])
 
         # Non-Atom HTTP 200 from arXiv fails closed and logs nothing
         before = len(rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"))

@@ -244,7 +244,10 @@ def run_search(root: Path, query: str, source: str, purpose: str, year_from: str
             raise RuntimeError(f"paper-search reported error(s): {data['errors']}; nothing logged")
         total = int(data.get("total", len(data.get("papers", []))))
         rosio.atomic_write_text(raw, json.dumps(data, indent=1))
-    row = {"date": today(), "source": src, "query": query, "filters": f"from {year_from}" if year_from else "",
+    filters = [f"from {year_from}"] if year_from else []
+    if data.get("sent", query) != query:
+        filters.append(f"sent as {data['sent']}")
+    row = {"date": today(), "source": src, "query": query, "filters": "; ".join(filters),
            "purpose": purpose, "hits": str(total), "screened": "", "included": "",
            "raw_output": raw.relative_to(root.resolve()).as_posix(), "notes": "logged by rosctl search"}
     append_row(root / "ledgers/SEARCH_LOG.csv", SEARCH_HEADER, row)

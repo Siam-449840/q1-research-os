@@ -1558,6 +1558,8 @@ NEXT_HINTS = [
     ("C140", "rosctl graph; rosctl export-obsidian   (never edit the derived vault), then: rosctl check graph-sync"),
     ("C141", "rosctl eval run --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
     ("C143", "read the code in analysis/<task>/, then: rosctl bridge verify <task>; then rosctl check bridge"),
+    ("proposal/BRIEF.md", "ask the RESEARCHER these questions and write down their answers in their words; never choose the idea for them. "
+                          "Then: rosctl gate intake"),
     # generic, last: the file still has to be written
     *((words, "write this file with real content: replace each <...>, concrete facts from the project's files, no filler (unknown: ask "
               "the researcher), then: rosctl next") for words in ("placeholder", "be specific", " words (<")),
@@ -1783,7 +1785,9 @@ def cmd_add_ref(args: argparse.Namespace) -> int:
         if at not in answers:
             answers[at] = rosrefs.http_fetch(url, headers)
         return answers[at]
-    if len(args.dois) > 1:  # ask the registries for several papers at once; the files are written one by one below
+    if len(args.dois) > 1:
+        print(f"asking the registries about {len(args.dois)} references, about 5 seconds each ...", flush=True)
+        # ask the registries for several papers at once; the files are written one by one below
         rosrefs.verify_bib({d: f"doi = {{{rosrefs.norm_doi(d)}}}" for d in args.dois}, fetch, pause_s=0)
     for doi in args.dois:
         try:
@@ -1794,7 +1798,7 @@ def cmd_add_ref(args: argparse.Namespace) -> int:
             rc = 1
             continue
         status = row.get("status")
-        print(f"  {status:<18} @{key}  {row.get('registered_title', '')[:70]}")
+        print(f"  {status:<18} @{key}  {row.get('registered_title', '')[:70]}", flush=True)
         rc = rc or (0 if status in rosrefs.OK_STATUSES | {"already_present"} else 1)
     return rc
 

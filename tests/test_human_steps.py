@@ -224,7 +224,9 @@ class TestHumanSteps(ProjectCase):
             rows = len(rosctl.read_csv(self.proj / rel))
             run()
             code, out = self.verify()
-            self.assertEqual((code, "was stopped" in out, len(rosctl.read_csv(self.proj / rel))), (0, False, rows + 1), out)
+            self.assertEqual((code, "was stopped while" in out, len(rosctl.read_csv(self.proj / rel))), (0, False, rows + 1), out)
+            self.assertIn("a row was taken over", out)  # the researcher sees it until the next approval
+            self.assertEqual(list((self.proj / rosstages.WRITING).iterdir()), [])
         with mock.patch.object(rosstages, "seal", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             run()
         path = self.proj / "ledgers/RUN_LOG.csv"

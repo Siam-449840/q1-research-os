@@ -1,6 +1,9 @@
 """v4.1.3: each test fails on v4.1.2."""
 from __future__ import annotations
 
+import ast
+import builtins
+import importlib
 import contextlib
 import csv
 import email.message
@@ -253,6 +256,15 @@ class TestRateLimits(unittest.TestCase):
         self.assertEqual(op.call_count, 3)
         self.assertEqual([c.args[0] for c in sleep.call_args_list], [7.0, 4.0])  # server's wait, then backoff
 
+    def test_a_long_wait_is_kept_and_said_on_screen(self):
+        ok = mock.MagicMock()
+        ok.__enter__.return_value = mock.Mock(status=200, read=mock.Mock(return_value=b"{}"))
+        with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=[_http_error(429, "36"), ok]), \
+                mock.patch.object(rosrefs.time, "sleep") as sleep, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(rosrefs.http_fetch("https://api.openalex.org/works?search=x", {}), (200, "{}"))
+        sleep.assert_called_once_with(36.0)
+        self.assertIn("wait 36 seconds", err.getvalue())
+
     def test_gives_up_after_three_attempts_with_the_real_status(self):
         with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=[_http_error(429)] * 3) as op, \
                 mock.patch.object(rosrefs.time, "sleep"):
@@ -267,6 +279,28 @@ class TestRateLimits(unittest.TestCase):
             self.assertEqual(rosrefs.http_fetch("https://api.openalex.org/works", {}), (404, ""))
         self.assertEqual(op.call_count, 1)
         sleep.assert_not_called()
+
+
+class TestNoUnknownNames(unittest.TestCase):
+    def test_every_name_used_in_bin_exists(self):
+        """A forgotten import stays hidden until its line runs: look at all lines."""
+        unknown = []
+        for path in sorted(Path(rosrefs.__file__).parent.glob("*.py")):
+            module = importlib.import_module(path.stem)
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            known = set(dir(builtins)) | set(dir(module))
+            for n in ast.walk(tree):
+                if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
+                    known.add(n.id)
+                elif isinstance(n, ast.arg):
+                    known.add(n.arg)
+                elif isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.ExceptHandler)):
+                    known.add(n.name)
+                elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                    known.update((a.asname or a.name).split(".")[0] for a in n.names)
+            unknown += [f"{path.name}:{n.lineno} {n.id}" for n in ast.walk(tree)
+                        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id not in known]
+        self.assertEqual(unknown, [])
 
 
 class TestPubMedAndArxiv(unittest.TestCase):

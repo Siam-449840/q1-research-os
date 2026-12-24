@@ -434,7 +434,10 @@ def build_reading_manifest(root: Path, stage: str, state: Optional[dict] = None,
     add(brief_rel, brief_path, "context_brief")
 
     # 6. Stage-relevant project files & ledgers (upstream / existing)
+    early = rosloop.project_track(state) == "A" and stage in {"understanding", "literature"}  # PROPOSAL.md is still the template
     for rel in STAGE_LEDGERS.get(stage, []):
+        if early and rel == "PROPOSAL.md":
+            rel = rosloop.BRIEF
         p = root / rel
         if p.is_file() and p.stat().st_size > 0:
             add(rel, p, "project_file")
