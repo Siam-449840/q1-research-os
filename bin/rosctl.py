@@ -793,6 +793,7 @@ def cmd_approve(args: argparse.Namespace) -> int:
     rep.print()
     if not rep.ok:
         print("Cannot approve: stage checks fail.")
+        send_back(root, stage, "checks")
         return 1
     stale = packet_refusal(root, stage)
     if stale:
@@ -959,11 +960,17 @@ def approval_refusal(env: Dict[str, str], ancestry: List[str], is_tty: bool) -> 
 RETURNED = "review/RETURNED.md"
 
 
+MAX_RETURN_POINTS = 30
+
+
 def send_back(root: Path, stage: str, cid: str) -> None:
     """A 'no' may carry its reason to the AI: `rosctl next` shows it until the stage is approved."""
-    why = input("  What must change first? One line for the AI (Enter: say nothing): ").strip()
-    if why:
-        rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why}\n")
+    print("  What must change first? One point per line for the AI; an empty line ends.")
+    points = 0
+    while points < MAX_RETURN_POINTS and (why := input("  > ").strip()):
+        rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
+        points += 1
+    if points:
         print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
 
 
@@ -1461,6 +1468,7 @@ NEXT_HINTS = [
     # who has to act comes first: a missing researcher input or an independent reviewer is never the agent's to invent
     ("writing_profile missing", "RESEARCHER input: ask for these values, never guess; write their answer under '### Writing Profile' in "
                                 "PROPOSAL.md, then: rosctl writing-profile check"),
+    ("(got revise)", "read the reviewer's points in that file and work in what is yours, then ask for a new review by the same outside reader"),
     ("'## In my own words'", "RESEARCHER only: they write this section themselves (you may teach and ask questions), then: rosctl next"),
     ("'## What I do not know yet'", "RESEARCHER input: ask what they cannot explain yet, write their own answers there (>= 3), then: rosctl next"),
     ("'## Core concepts'", "add one bullet per concept with its [@citekey] (a new source first: rosctl add-ref <DOI>), then: rosctl next"),
@@ -1636,18 +1644,21 @@ def cmd_next(args: argparse.Namespace) -> int:
         return report_done(root, state)
     rep = run_stage_checks(root, state, stage)
     act = next_action(root, stage, rep.blockers)
+    returned = sent_back(root, state, stage)
     if getattr(args, "json", False):
         emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "next_action": act,
                    "report": report_dict(rep, root)})
         return 0 if rep.ok else 1
     if act:
         print_next_action(act, stage)
+    elif returned and returned[-1].endswith(f"(files {packet_fingerprint(root, stage)[:12]})"):
+        print(f"NEXT ACTION: work in the points the researcher sent back (below); nothing of this stage has changed since. Then: rosctl packet {stage}")
     elif stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         print(f"NEXT ACTION: rosctl packet {stage}   (then the OWNER reads review/PACKET_{stage}.md and runs, in their own terminal "
               f"or in Studio: rosctl approve {stage})")
     else:
         print(f"NEXT ACTION: rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
-    for why in sent_back(root, state, stage)[-3:]:
+    for why in returned[-10:]:
         print(f"THE RESEARCHER SENT THIS BACK: {why}")
     print(f"\nCurrent stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}

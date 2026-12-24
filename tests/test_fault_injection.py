@@ -326,7 +326,7 @@ class TestFaultInjection(test_acceptance.TestAcceptance):
                     asked = []
 
                     def answer(prompt):
-                        if "What must change first" in prompt:
+                        if prompt.strip() == ">":
                             return ""
                         asked.append(prompt)
                         return "no" if f"[{cid}]" in prompt else "yes"

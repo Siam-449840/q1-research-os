@@ -86,6 +86,9 @@ def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
 def stage_intake(root: Path, state: dict) -> Report:
     if rosloop.project_track(state) == "A":  # the draft proposal is checked at `rosctl approve proposal` [C102]
         rep = rosloop.check_brief(root)
+        source = copied_from(root, "\n".join(rosloop.heading_body(read_text(root / rosloop.BRIEF), p) for p in rosloop.BRIEF_PARTS))
+        if source.startswith("notes/"):
+            rep.warn(f"{rosloop.BRIEF} stands word for word in {source}: the researcher says the chosen idea in their own words [C104]")
         rep.extend(check_claude_settings(root))
         for p in rosloop.track_problems(root, state, read_manifest(root)[0]):
             rep.block(p)
@@ -143,13 +146,15 @@ def _bullets(body: str) -> List[str]:
 MIN_REAL_WORDS = 3
 
 
-def copied_from(root: Path, own: str) -> str:
-    """The file that holds at least half of the text's runs of eight words, or ''."""
+def copied_from(root: Path, own: str, beside: str = "") -> str:
+    """The file that holds at least half of the text's runs of eight words, or ''. `beside`: the other sections of its own file."""
     def runs(text: str) -> set:
-        w = re.findall(r"\w+", text.lower())
+        w = re.findall(r"\w+", re.sub(r"\[@[^\]]*\]", " ", text.lower()))
         return {tuple(w[i:i + 8]) for i in range(len(w) - 7)}
     mine = runs(own)
-    for p in [root / "PROPOSAL.md", *sorted((root / "literature/text").glob("*.txt"))] if mine else []:
+    if mine and len(mine & runs(beside)) * 2 >= len(mine):
+        return "another section of the same file"
+    for p in [root / "PROPOSAL.md", *sorted((root / "notes").rglob("*.md")), *sorted((root / "literature/text").glob("*.txt"))] if mine else []:
         if len(mine & runs(read_text(p))) * 2 >= len(mine):
             return p.relative_to(root).as_posix()
     return ""
@@ -175,10 +180,14 @@ def stage_understanding(root: Path, state: dict) -> Report:
         rep.block(f"{UNDERSTANDING}: '## In my own words' has {words(own)} words (< {MIN_OWN_WORDS}); the owner explains "
                   f"the problem, the main methods and the open debate without copying [C81]")
     newer = rep.warn if "understanding" in state.get("approvals", {}) else rep.block  # approved before: shown, not reopened
-    source = copied_from(root, own)
+    source = copied_from(root, own, text.replace(own, " ") if own else "")
     if source:
         newer(f"{UNDERSTANDING}: at least half of '## In my own words' stands word for word in {source}: close it and explain the "
               f"subject the way you would to a friend [C81]")
+    unread = [k for k in sorted(set(cited_refs(text, parse_bib(root / "refs/refs.bib"))[0])) if not (root / f"literature/text/{k}.txt").is_file()]
+    if unread:
+        rep.warn(f"{UNDERSTANDING}: {len(unread)} cited source(s) have no saved text ({', '.join(unread[:5])}): nobody can show that what stands "
+                 f"here is in them. `rosctl fetch-text <key>`, or cite a source you have read [C81]")
     unknowns = [b for b in _bullets(find_section(sections, "what i do not know yet") or "") if words(b) >= MIN_REAL_WORDS]
     if len(unknowns) < MIN_UNKNOWNS:
         rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge, "
@@ -1535,7 +1544,7 @@ def check_pre_review(root: Path, stage: str) -> Report:
     used = _model_keys(_authoring_ai_rows(root))
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
-    elif _norm_model(who.group(1)) in used:
+    elif any(re.search(re.escape(k) + r"(?!\d)", _norm_model(who.group(1))) for k in used if len(k) > 5 or k == _norm_model(who.group(1))):
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
     elif not all_ai:

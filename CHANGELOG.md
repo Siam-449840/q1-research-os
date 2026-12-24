@@ -95,6 +95,9 @@ button was pressed. What broke was fixed at its cause.
   consent, data from people without an origin, a manuscript in another language than the writing profile says, a replaced key.
 - Two commands at once, or a command stopped by force: an approval taken back by `rosctl change` does not return, a run whose row was
   written but not yet recorded is no longer called tampering, a lost change row is written back, and no checklist item is lost.
+- The AI's own core concepts or notes pasted as the researcher's words are found, and a reviewer line that names the drafting model blocks.
+  Cited sources without a saved text are named. A stage can be sent back with several points, also when its checks fail, and
+  `rosctl next` then asks for that work first.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.
 - Track A: `rosctl next` tells the AI to ask for the researcher's idea, and the reading list holds the brief. Europe PMC is searched in
   titles and abstracts (the log shows what was sent). A row taken over after an interruption stays on record for the next approval.

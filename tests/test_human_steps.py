@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import subprocess
 import sys
 import time
@@ -190,16 +191,39 @@ class TestHumanSteps(ProjectCase):
         self.assertIn("stands word for word in literature/text/k.txt", self.blockers(self.understanding(own, "", "", real)))
 
     def test_a_no_can_carry_its_reason_to_the_ai(self):
-        with mock.patch("builtins.input", side_effect=["no", "read Tan 2015 again, page 4"]):
+        with mock.patch("builtins.input", side_effect=["no", "read Tan 2015 again, page 4", "name the crop", ""]):
             self.assertIsNone(quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))[0])
         with mock.patch("builtins.input", side_effect=["y"]):  # a typing slip is no decision
             quiet(lambda: rosctl.confirm_checklist(self.proj, "literature"))
         state = rosctl.load_state(self.proj)
-        self.assertEqual(rosctl.sent_back(self.proj, state, "literature"), ["[H01] read Tan 2015 again, page 4"])
+        said = [re.sub(r" \(files \w{12}\)$", "", x) for x in rosctl.sent_back(self.proj, state, "literature")]
+        self.assertEqual(said, ["[H01] read Tan 2015 again, page 4", "[H01] name the crop"])
         self.assertEqual(rosctl.sent_back(self.proj, state, "protocol"), [])
         self.assertEqual(rosctl.sent_back(self.proj, {"approvals": {"literature": {}}}, "literature"), [])
         with mock.patch.object(rosctl, "current_stage", return_value="literature"):
             self.assertIn("SENT THIS BACK: [H01] read Tan 2015 again", quiet(rosctl.main, ["next"])[1])
+            with mock.patch.object(rosctl, "run_stage_checks", return_value=rosstages.Report("x")):
+                self.assertIn("NEXT ACTION: work in the points", quiet(rosctl.main, ["next"])[1])
+                self.write("literature/SEARCH_PROTOCOL.md", "# another protocol\n")
+                self.assertIn("NEXT ACTION: rosctl packet literature", quiet(rosctl.main, ["next"])[1])
+
+    def test_a_stage_whose_checks_fail_can_be_sent_back_with_reasons(self):
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""), mock.patch("builtins.input", side_effect=["read the three papers", ""]):
+            self.assertEqual(quiet(rosctl.main, ["approve", "literature"])[0], 1)
+        self.assertIn("[checks] read the three papers", rosctl.sent_back(self.proj, rosctl.load_state(self.proj), "literature")[0])
+
+    def test_the_ai_s_own_text_and_the_ai_itself_as_reviewer_are_found(self):
+        concepts = "".join(f"- Concept {i}: soil water held in layer {i} limits what a root can take up in dry weeks [@k{i}]\n" for i in range(9))
+        plain = re.sub(r" \[@k\d\]", "", concepts)
+        text = f"# U\n\n## Core concepts\n\n{concepts}\n## In my own words\n\n{plain}\n"
+        self.assertEqual(rosstages.copied_from(self.proj, plain, text.replace(plain, " ")), "another section of the same file")
+        self.write("notes/options.md", plain)
+        self.assertEqual(rosstages.copied_from(self.proj, plain), "notes/options.md")
+        rosstages.log_ai_use(self.proj, {"timestamp_utc": "2026-12-24T00:00:00Z", "tool": "x", "model": "claude-opus-5", "purpose": "drafting"})
+        for name, blocked in (("simulated examiner, claude-opus-5, same session", True), ("claude-opus-5-5", False), ("A. Person", False)):
+            self.write("review/PRE_REVIEW_literature.md", f"Reviewer: {name}\nVerdict: proceed\n" + " ".join(f"point{i} argued" for i in range(99)))
+            found = " ".join(rosstages.check_pre_review(self.proj, "literature").blockers)
+            self.assertEqual("already worked on this project" in found, blocked, name)
 
     def test_the_reviewer_is_named_before_the_questions_and_the_hidden_text_before_the_signature(self):
         self.write("review/PRE_REVIEW_literature.md", "**Reviewer:** Prof. Rahman\nVerdict: proceed\n")
