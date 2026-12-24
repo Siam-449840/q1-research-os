@@ -1839,6 +1839,21 @@ PHASES.update({
              'mutants': [
                   ('bin/rosstages.py', '    reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])\n', ''),
                  ]},
+ 'studio_first_use': {'tests': ['tests.test_studio_first_use'],
+             'mutants': [
+                  ('bin/rosstudio.py', '        if not parent.is_absolute():', '        if False:'),
+                  ('bin/rosstudio.py', '        if not parent.parent.is_dir():', '        if False:'),
+                  ('bin/rosstudio.py', '        if damaged:\n            return 200', '        if False:\n            return 200'),
+                  ('bin/rosstudio.py', '                        row["damaged"] = True', '                        pass'),
+                  ('bin/rosstudio.py', 'os.killpg(proc.pid, signal.SIGTERM)', 'proc.terminate()'),
+                  ('bin/rosstudio.py', ' and not self.jobs.busy("agent"):', ':'),
+                  ('bin/rosstudio.py', 'cp.get("status") == "running" and not', 'False and not'),
+                  ('bin/rosstudio.py', 'kind = "ide" if app and not cli else a["kind"]', 'kind = a["kind"]'),
+                  ('bin/rosstudio.py', '            if aid in ids:\n', '            if False:\n'),
+                  ('bin/rosstudio.py', ' if OWNER_WORK.search(blocker) else None', ' if False else None'),
+                  ('bin/rosstudio.py', 'copy_text(str(b.get("text", "")))', 'copy_text(str(b.get("text", ""))[:50000])'),
+                  ('bin/rosstudio.py', '"last": last.get(r["id"], "")', '"last": ""'),
+                 ]},
 })
 
 

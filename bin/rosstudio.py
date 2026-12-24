@@ -1668,7 +1668,6 @@ class Studio:
         if not valid_dom or (not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir()
                              and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT)):
             raise ValueError("unknown domain pack")
-        parent.mkdir(exist_ok=True)  # the suggested ~/research is not there on a new computer
         target = parent / name
         if target.exists() and any(target.iterdir()):
             raise ValueError("that folder already exists and is not empty")
