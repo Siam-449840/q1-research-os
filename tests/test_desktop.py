@@ -132,6 +132,28 @@ class TestReleaseBuild(unittest.TestCase):
         self.assertTrue((ROOT / "packaging" / "RELEASE_NOTES.md").is_file())
         self.assertTrue((ROOT / "packaging" / "windows" / "q1studio.iss").is_file())
 
+    def test_a_beta_is_a_pre_release_that_nobody_gets_by_an_update(self):
+        """GitHub's releases/latest skips pre-releases, and the updater and the README's buttons follow releases/latest."""
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("beta: ${{ steps.v.outputs.beta }}", wf)
+        self.assertIn('if [ "$BETA" = true ]; then KIND=(--prerelease); NAME="$TAG Beta"', wf)
+        self.assertIn('"${WHERE[@]}" "${KIND[@]}"', wf)
+        # its own files, not those of the last full release
+        self.assertIn('sed "s#releases/latest/download#releases/download/$TAG#g" packaging/RELEASE_NOTES.md > notes.md', wf)
+        self.assertIn("--notes-file notes.md", wf)
+        spec = importlib.util.spec_from_file_location("q1_release_guard_b", ROOT / "packaging" / "release_guard.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        for beta in (True, False):
+            out = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
+                (Path(tmp) / "bin").mkdir()
+                (Path(tmp) / "bin/rosbase.py").write_text(f'VERSION = "9.9.9"\nBETA = {beta}\n', encoding="utf-8")
+                with mock.patch.object(guard, "ROOT", Path(tmp)), mock.patch.object(guard, "git", return_value=mock.Mock(returncode=1)):
+                    self.assertEqual(guard.main([]), 0)
+            self.assertIn(f"beta={str(beta).lower()}", out.getvalue().splitlines())
+        self.assertIs(rosbase.BETA, guard.is_beta())
+
     def test_release_notes_say_the_app_is_unsigned(self):
         notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertIn("no Apple or Microsoft certificate", notes)

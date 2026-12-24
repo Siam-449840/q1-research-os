@@ -58,6 +58,11 @@ button was pressed. What broke was fixed at its cause.
   The answer's file names are checked as the zip holds them, the same on Windows. The code must be the code that came, may not read the answer, and small values are compared as strictly as large ones.
 - `rosctl search-data --source omicsdi` finds gene, protein and microbe data for crop and soil studies.
 
+**Beta, and installs nobody may write to**
+- This version is published as a Beta (a GitHub pre-release): the download buttons and the installed apps stay with the last full
+  release until you choose the Beta yourself.
+- A project made from a write-protected copy of the OS can be written. Before, `rosctl init` stopped halfway.
+
 **Proven by breaking it on purpose**
 - `rosctl selftest [--live]` (Studio: *Test this program*) runs every test of this copy again in throwaway projects, and
   asks each online source one question if you want.

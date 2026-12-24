@@ -39,6 +39,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       publish: ${{ steps.v.outputs.publish }}
+      beta: ${{ steps.v.outputs.beta }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,10 +155,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ needs.version.outputs.version }}
+          BETA: ${{ needs.version.outputs.beta }}
         run: |
           # a tag push publishes that tag; a main push creates the tag on the merged commit
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then WHERE=(--verify-tag); else WHERE=(--target "$GITHUB_SHA"); fi
+          # a beta (BETA in bin/rosbase.py) is a pre-release: releases/latest, the README's buttons and the installed
+          # apps stay with the last full release until somebody picks the beta on purpose
+          if [ "$BETA" = true ]; then KIND=(--prerelease); NAME="$TAG Beta"; else KIND=(--latest); NAME="$TAG"; fi
+          sed "s#releases/latest/download#releases/download/$TAG#g" packaging/RELEASE_NOTES.md > notes.md
           gh release create "$TAG" dist/* \
-            --title "Q1 Research Studio $TAG" \
-            --notes-file packaging/RELEASE_NOTES.md \
-            "${WHERE[@]}"
+            --title "Q1 Research Studio $NAME" \
+            --notes-file notes.md \
+            "${WHERE[@]}" "${KIND[@]}"

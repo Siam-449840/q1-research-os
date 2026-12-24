@@ -1,6 +1,6 @@
 """Keep the desktop app in step with main: every change to shipped files must ship under a new VERSION.
 
-Prints `version=X.Y.Z` and `publish=true|false` (for $GITHUB_OUTPUT). publish is true when tag vVERSION does not
+Prints `version=X.Y.Z`, `publish=true|false` and `beta=true|false` (for $GITHUB_OUTPUT). publish is true when tag vVERSION does not
 exist yet, so a merge that bumps VERSION releases the app automatically. Exits 1 when shipped files changed since
 --since (default: the tag vVERSION) while vVERSION is already released: that change would never reach the app.
 """
@@ -21,6 +21,10 @@ def source_version() -> str:
     if not m:
         sys.exit("cannot read VERSION from bin/rosbase.py")
     return m.group(1)
+
+
+def is_beta() -> bool:
+    return bool(re.search(r"^BETA = True\b", (ROOT / "bin" / "rosbase.py").read_text(encoding="utf-8"), re.M))
 
 
 def git(*args: str) -> subprocess.CompletedProcess:
@@ -55,6 +59,7 @@ def main(argv=None) -> int:
         return 1
     print(f"version={version}")
     print(f"publish={'false' if released else 'true'}")
+    print(f"beta={str(is_beta()).lower()}")
     return 0
 
 
