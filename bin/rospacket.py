@@ -208,6 +208,13 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
         lines += ["", "Is this your own idea, in your own words? If an AI chose it, change it now. / এটি কি আপনার নিজের ভাবনা, "
                   "আপনার নিজের ভাষায়? AI বেছে দিয়ে থাকলে এখনই বদলান।", ""]
         lines += [f"> {x}" for x in brief.split("\n## ", 1)[-1].splitlines() if x.strip()]
+    if stage == "literature":
+        lines += ["", "The closest work, with the overlap the AI claims (is any of them closer to yours than it says?) / সবচেয়ে কাছের কাজ, "
+                  "আর AI যতটা মিল আছে বলছে (কোনোটি কি আসলে আরও কাছের?):", ""]
+        for r in read_csv(root / "literature/CLOSEST_WORK.csv"):
+            read = re.match(r"ACCESS: ([\w-]+)", read_text(root / f"literature/text/{r.get('citekey')}.txt"))
+            lines.append(f"- **{r.get('overlap_with_us')}** | {r.get('citekey')} ({r.get('year')}) {r.get('title')} | read: {read[1] if read else 'NOTHING'} | "
+                         f"found: {r.get('key_result')}")
     if stage in {"review", "human_review", "submission"}:
         lines += ["", "Who wrote the reviews (H20) / কে review লিখেছে:", ""]
         lines += [f"- {x}" for x in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0]))]

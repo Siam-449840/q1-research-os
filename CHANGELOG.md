@@ -104,6 +104,7 @@ button was pressed. What broke was fixed at its cause.
 - `rosctl fetch-text` also asks PubMed Central itself, so open author manuscripts are found; a service that is down is named, not taken for a "no".
 - A source text that nobody fetched blocks at the understanding and literature stages, not first at the analysis.
 - An abstract that OpenAlex lacks is taken from Crossref; a citation line is no abstract.
+- The packet of the literature stage lists the closest works with the claimed overlap, what was read and what they found.
 - "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.
 - `install.sh --with-extras` no longer installs four outside skills that go against the rules; the setup guide says which tool leads for each task.

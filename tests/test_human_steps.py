@@ -102,6 +102,13 @@ class TestHumanSteps(ProjectCase):
         rep = rosctl.stage_literature(self.proj, {"approvals": {"literature": {}}})
         self.assertNotIn("search output(s)", self.blockers(rep))  # approved before this rule: shown, not reopened
         self.assertIn("28.4 in key_result is not in the saved text", " ".join(rep.warnings))
+        self.write("literature/text/k2015.txt", "ACCESS: abstract-only\n\nNearly five times as often, in twelve trials.")
+        for said, wrong in (("nearly five times, 12 trials", ""), ("nearly nine times", "9")):
+            self.write("literature/CLOSEST_WORK.csv", f"citekey,overlap_with_us,key_result\nk2015,none,{said}\n".replace(", 12", " 12"))
+            found = " ".join(rosctl.stage_literature(self.proj, {}).warnings)
+            self.assertEqual(f"{wrong} in key_result" in found if wrong else "key_result" in found, bool(wrong), said)
+        self.assertIn("- **none** | k2015", rosctl.packet_text(self.proj, rosctl.load_state(self.proj), "literature")[0])
+        self.assertIn("read: abstract-only | found: nearly nine times", rosctl.packet_text(self.proj, rosctl.load_state(self.proj), "literature")[0])
 
     def test_a_hand_typed_verified_reference_fails_check_refs(self):
         self.write(rosctl.rosrefs.LEDGER.as_posix(), "citekey,status\nold,verified\n")  # sealed, as verify-refs does
