@@ -48,8 +48,8 @@ RULE = {"kind": "gate", "category": "prose", "stage": "*", "discipline": "*", "j
 
 # `rosctl check <name>`: the injected fault that it must name too
 CHECKS = {
-    "academic-language": "E149", "ai-declaration": "C117", "ai-log": "C43", "analysis-hygiene": "C131", "attribution": "C142", "bridge": "C143",
-    "blind-review": "C137", "captions": "C120", "citations": "C07", "cleaning": "C58", "cleaning-truth": "C123", "code": "C31",
+    "abstract": "C145", "academic-language": "E149", "ai-declaration": "C117", "ai-log": "C43", "analysis-hygiene": "C131", "argument-map": "C144", "attribution": "C142", "bridge": "C143",
+    "blind-review": "C137", "captions": "C120", "citations": "C07", "cleaning": "C58", "cleaning-truth": "C123", "code": "C31", "cold-reader": "C146",
     "context": "C128", "environment": "C33", "eval-integrity": "C141", "execution": "C59", "extracted-figures": "C139",
     "figure-consistency": "C121", "figure-text": "C113", "graph-sync": "C140", "hermes-rules": "C125", "human-review-lock": "C126",
     "journal": "C105", "language": "C09", "latex-submission": "C127", "ledger-integrity": "C124", "manuscript": "C41",
@@ -237,6 +237,9 @@ FAULTS = [
     ("E9", "manuscript", [say("Earlier work found an error of 47.3% in its own table [@work01].")], "47.3%"),
     ("E103", "analysis", [("results/other_model.csv", None, "model,rmse\nx,1.2\n")], "results/other_model.csv"),
     ("E131", "figures", [("ledgers/FIGURE_MANIFEST.csv", "analysis/fig1.py,results", "copied from Smith 2020,results")], "copied from Smith 2020"),
+    ("C144 E164", "manuscript", [("manuscript/ARGUMENT_MAP.md", " Evidence: data/DATA_CARD.md", "")], "[C144]"),
+    ("C145 E165", "manuscript", [(MS, "How far does random", "The error was 2.405 (SD 0.0001) or 7.77 in all. How far does random")], "[C145]"),
+    ("C146 E166", "review", [(MS, "How far does random", "By how much does random")], "[C146]"),
     ("C119", "manuscript", [say("We then ran S07 on all releases.")], "[C119]"),
 ]
 

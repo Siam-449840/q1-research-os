@@ -1,4 +1,4 @@
-# 163-Error Control Matrix
+# 166-Error Control Matrix
 
 Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_matrix_doc.py`. `tests/test_controls.py` fails if any error lacks a control, or a control names a function or test that does not exist.
 
@@ -6,7 +6,7 @@ Generated from `core/ERROR_CONTROLS.csv` and `core/CONTROLS.csv` by `bin/gen_mat
 - **H** controls are mandatory human checks: `rosctl approve` will not record an approval until the owner confirms each item for that stage.
 - **Residual risk** is what remains *after* the controls, judged honestly. No control makes a risk zero.
 
-Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory human gate: 21. Residual risk: high: 27, low: 59, medium: 77.
+Enforcement: fail-closed gate: 80, fail-closed gate + human gate: 65, mandatory human gate: 21. Residual risk: high: 27, low: 59, medium: 80.
 
 | # | Category | Error | Controls | Enforcement | Residual |
 |---|---|---|---|---|---|
@@ -173,6 +173,9 @@ Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory 
 | 161 | Agent behaviour | Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat internal reviews averaging away BLOCKER defects | C141, C99 | fail-closed gate | low |
 | 162 | Publishing | AI model or tool credited as author, co-author, maker or helper in a commit, text or file metadata, or an internal workflow file shipped in the submission package | C142, C111 | fail-closed gate | low |
 | 163 | Provenance | Numbers or code from an outside AI workspace (Claude Science) entering the paper without known source, or without the code giving the same numbers on the researcher's computer | C143, C30, C39 | fail-closed gate | low |
+| 164 | Writing | A question, claim or contribution of the paper that no evidence carries, or one the protocol asked and the paper forgot | C144, C41 | fail-closed gate | medium |
+| 165 | Writing | Abstract that reports a number the paper's own text does not have, or hides question, uncertainty or main limitation | C145, C39, C146 | fail-closed gate | medium |
+| 166 | Writing | Title, abstract and Introduction that only their authors understand | C146, C145 | fail-closed gate | medium |
 
 ## Control registry
 
@@ -197,8 +200,8 @@ Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory 
 | C17 | auto | literature | `stage_literature` | >= 1 counter-evidence search logged |
 | C18 | auto | literature | `stage_literature` | Grey/regional literature searched |
 | C19 | auto | literature | `stage_literature` | Each search row keeps its raw tool output; hit counts match |
-| C20 | auto | literature | `stage_literature` | Novelty verdict has contrary-evidence and search-limitation sections |
-| C21 | auto | intake | `lint_proposal` | Proposal lint: falsifiable hypotheses, decision rules, data, validation |
+| C20 | auto | literature | `stage_literature` | Novelty verdict has contrary-evidence and search-limitation sections; every work it cites is in refs.bib, and the contrary evidence names a source or says that none was found |
+| C21 | auto | intake | `lint_proposal` | Proposal lint: falsifiable hypotheses, decision rules, data, validation; a rival, prediction or decision-rule label with nothing after it blocks, a decision rule without a threshold or comparison warns |
 | C22 | auto | intake | `check_neutral_questions` | Research questions must not presuppose answers |
 | C23 | auto | protocol | `stage_protocol` | Protocol SHA-256 frozen at protocol; changes only as dated deviations |
 | C24 | auto | protocol | `check_protocol_requirements` | Method-conditional protocol requirements (23 rules) |
@@ -262,7 +265,7 @@ Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory 
 | C82 | auto | intake | `check_approval_integrity` | Every gate pass, approval and requirement change is appended to the hash-chained ledgers/STAGE_MANIFEST.jsonl (rules, playbook and run log in force, input hashes); an edited chain or an approval missing from it blocks every gate and fails `rosctl verify` |
 | C83 | auto | intake | `cmd_change` | An approval goes stale when any input of the stages it judged changes; gates block until `rosctl change --reason` logs the change in CHANGE_LOG and resets only the affected stage and every later one (the protocol freeze is kept) |
 | C84 | auto | intake | `proposal_paths` | PROPOSAL.md declares Method source (own | agent) and Data source (public | own | both). Own data needs collection, ownership and terms instead of a URL; an own method lives in protocol/OWNER_METHOD.md (an intake input, so any edit makes the approvals stale) and the frozen protocol must cite it |
-| C85 | auto | literature | `check_gap_grounded` | The proposal has a feasibility argument with >= 3 dated milestones and a risk register (likelihood, impact, mitigation, >= 3 risks); at the literature stage every work the proposal's gap cites must be in the verified refs.bib |
+| C85 | auto | literature | `check_gap_grounded` | The proposal has a feasibility argument with >= 3 dated milestones, names the computer, instruments or field sites it runs on, and a risk register (likelihood, impact, mitigation, >= 3 risks); at the literature stage every work the proposal's gap cites must be in the verified refs.bib |
 | C86 | auto | intake | `cmd_import_proposal` | `rosctl import-proposal` converts .md/.txt/.docx/.pdf with a named converter, keeps the original read-only, never overwrites the owner's PROPOSAL.md and reports template coverage, lint result and the diff; a missing converter or a scanned PDF is refused |
 | C87 | auto | intake | `load_disciplines` | core/DISCIPLINES.csv lists 96 disciplines (reporting guidelines, databases, design risks, source URL); a malformed registry stops rosctl; every source URL has its HTTP status and check date recorded (bin/check_discipline_urls.py) and `rosctl domain list` flags the ones that did not resolve |
 | C88 | auto | literature | `check_weak_pack` | Domain coverage (deep / weak / none) is shown by init, status and every gate. A registry-only (weak) pack is generated only from its registry row with every gap marked, is never installed over a filled pack, and blocks the literature gate until METHODS, PITFALLS and REPORTING are filled and cite only references in refs.bib |
@@ -325,7 +328,7 @@ Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory 
 | C116 | auto | manuscript | `check_flowchart` | A low-text, vector study flowchart sits right before Methods or opens it; `rosctl flowchart` draws one from manuscript/flowchart.json through a logged run |
 | C117 | auto | human_review | `check_ai_declaration` | The AI declaration is the researcher's own text: before human_review any heading, placeholder or tool name about AI help blocks; from human_review to submission the gate stays closed until the researcher has written it, true to the usage log, or has documented with the guide's exact words that none is needed. No text says an AI wrote the work |
 | C118 | auto | submission | `check_separation` | Separate journal parts: main manuscript without a bulky appendix, supplement without per-run tables (> 60 rows go to the archive), vector + PNG per figure, the submission pack incl. HUMAN_SUBMISSION_PLAYBOOK.md, combined builds named INTERNAL_ |
-| C119 | auto | manuscript | `check_readability` | A code left in the main text (A1, S01, Deviation 3, NC-/PC- names) is defined at first use or listed in a name-to-code table in the supplement; keyed codes are allowed in figures |
+| C119 | auto | manuscript | `check_readability` | A code left in the main text (A1, S01, Deviation 3, NC-/PC- names) is defined at first use or listed in a name-to-code table in the supplement; keyed codes are allowed in figures; an abbreviation used twice but never written out warns |
 | C120 | auto | manuscript | `check_captions` | Single source of truth for figure captions (FIGURE_MANIFEST.csv -> ![caption](...) via `rosctl sync-captions`); blocks prose caption duplicates, captions baked into images, verbatim panel prose repetition, and incomplete standalone captions (missing metric, units, count, panels or symbols) |
 | C121 | auto | figures | `check_figure_consistency` | Figure-text consistency: every figure, table and panel letter the text points to exists, axis/colourbar labels carry units, matplotlib legend count matches plotted series, SVG text labels do not overlap, caption numbers appear in NUMBER_PROVENANCE, and no raw snake_case variable names appear in figures |
 | C122 | auto | analysis | `check_stats_rigor` | Statistics rigor: bootstrap/permutation p-values use (k+1)/(B+1), Holm bounds respect m hypotheses, vacuous CV size-matching controls are blocked, severe residual skewness/kurtosis requires outlier disclosure, Results p-values carry effect sizes/CIs, and temporal splits cover the full period |
@@ -351,3 +354,6 @@ Enforcement: fail-closed gate: 77, fail-closed gate + human gate: 65, mandatory 
 | C141 | auto | review | `check_eval_integrity` | Multi-LLM behavioral integrity eval harness & 5-seat blinded review contract (`rosctl eval list|run|compare`, `rosctl check eval-integrity`): evaluates 10 adversarial scenarios deterministically or via saved/opt-in-live brain replays with SHA-256-sealed scorecards, blocking tampered scores, averaged-away blockers, or unverified live claims |
 | C142 | auto | submission | `check_attribution` | No AI model or tool is credited as author, maker or helper: `rosctl check attribution` reads text and metadata of the manuscript, letters, figures, DOCX, PDF, PNG, SVG, LaTeX and ZIP files; an internal file (agent rules, ledgers, reviews, prompts) in the package blocks; the commit-msg hook and CI check commits. Commands, settings and models declared as studied in the protocol pass |
 | C143 | auto | analysis | `check_bridge` | Work done outside comes back with its source and counts only after it was repeated here: `rosctl bridge export|import|verify` sends a task as a zip to Claude Science, refuses an answer without model, date, environment, code or matching task digest, and `rosctl check bridge` blocks until the code has run on this computer and every table value came out the same |
+| C144 | auto | manuscript | `check_argument_map` | manuscript/ARGUMENT_MAP.md (`rosctl argument-map`), written before the paper and never shipped: every RQ and H of the frozen protocol has a chain gap, question, method, result, meaning, limit; each claim points to a verified source, a number_id or a project file; the paper still gives the numbers the results rest on; each contribution names its heading under Results |
+| C145 | auto | manuscript | `check_abstract` | A number in the abstract that the paper never reports blocks; one outside Results and Methods, a missing question, uncertainty or limitation, and a thin last paragraph of the Introduction warn (meaning stays with the reader) |
+| C146 | auto | review | `check_cold_reader` | Cold-reader test (`rosctl cold-reader`): a fresh recorded session that saw only the title, the abstract and the last paragraph of the Introduction answers five questions (problem, importance, what was done, what was found with numbers, what is not claimed); an unanswered question, an edited or unrecorded report, or changed text blocks; a pasted answer is shown as not verified |

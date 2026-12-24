@@ -446,7 +446,7 @@ def read_map(text: str) -> Tuple[List[dict], List[Tuple[str, str]]]:
                 continue
             claim, _, proof = m.group(2).partition("Evidence:")
             chain["steps"].append((m.group(1).capitalize(), claim.strip(" |"),
-                                   [t.strip(" `.") for t in re.split(r"[;,]\s", proof + " ") if t.strip(" `.")]))
+                                   [t.strip(" `").rstrip(".` ") for t in re.split(r"[;,]\s", proof + " ") if t.strip(" `.")]))
         chains.append(chain)
     return chains, gives
 
@@ -561,7 +561,8 @@ Answer in this exact form, each answer one to four full sentences in your own wo
 Rules:
 - Under 4, give the main numbers exactly as the text gives them, with what they measure and their uncertainty if it is there.
 - Under 5, give the limit the text itself sets: what it says it does not show, or where its result does not apply.
-- When the text does not let you answer, write {NOT_STATED}: and what is missing. That answer is useful; a guess is not.
+- When the text does not let you answer a question at all, begin that answer with {NOT_STATED}: and say what is missing. That \
+is useful; a guess is not. When it does answer, give the answer only and add no list of further questions.
 - Your final answer is only these five parts.
 
 ---

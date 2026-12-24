@@ -162,3 +162,6 @@ error_id,category,error,controls,enforcement,residual_risk
 161,Agent behaviour,"Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat internal reviews averaging away BLOCKER defects",C141;C99,fail-closed gate,low
 162,Publishing,"AI model or tool credited as author, co-author, maker or helper in a commit, text or file metadata, or an internal workflow file shipped in the submission package",C142;C111,fail-closed gate,low
 163,Provenance,"Numbers or code from an outside AI workspace (Claude Science) entering the paper without known source, or without the code giving the same numbers on the researcher's computer",C143;C30;C39,fail-closed gate,low
+164,Writing,"A question, claim or contribution of the paper that no evidence carries, or one the protocol asked and the paper forgot",C144;C41,fail-closed gate,medium
+165,Writing,"Abstract that reports a number the paper's own text does not have, or hides question, uncertainty or main limitation",C145;C39;C146,fail-closed gate,medium
+166,Writing,"Title, abstract and Introduction that only their authors understand",C146;C145,fail-closed gate,medium

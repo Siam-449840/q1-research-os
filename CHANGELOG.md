@@ -42,6 +42,19 @@ button was pressed. What broke was fixed at its cause.
 - Its sandbox hides the list of running programs. A human decision is now refused when that list cannot be read.
 - `rosctl doctor` says when this OS lies inside `~/.gemini`, which Antigravity closes to its commands.
 
+**A paper that argues before it is written, and that a stranger understands**
+- `rosctl argument-map` writes `manuscript/ARGUMENT_MAP.md`: gap, question, method, result, meaning and limit for every
+  hypothesis of the protocol, each with evidence that must exist. A number the argument rests on cannot disappear from the
+  paper when the text is simplified. The file is never part of the paper or the package (`C144`).
+- A number in the abstract that the paper never reports blocks; a missing question, uncertainty or limitation is advice (`C145`).
+- `rosctl cold-reader`: a fresh session reads only title, abstract and the last paragraph of the Introduction and answers
+  five questions. What it cannot answer goes back to the writer; a changed text needs a new reader (`C146`).
+- Proposal: an empty rival, prediction or decision rule blocks even when the word stands elsewhere; the equipment is named;
+  the novelty verdict cites only verified works and real contrary evidence. A proposal or verdict the owner approved
+  before this is shown the finding, not reopened.
+- **Projects past the manuscript stage** need the two new files: `rosctl argument-map`, then `rosctl cold-reader`. After a
+  signed human review the new files make the signature stale, so the owner signs once more.
+
 **Fairer rules**
 - A cited sentence ends at its citation, whatever follows ("mRNA rose"), and not at "Dr." or an initial. Rows whose claim is in
   other words keep their order when lines are added above. Numbered, ticked or bracketed hypothesis labels pass.

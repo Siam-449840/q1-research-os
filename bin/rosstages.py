@@ -643,11 +643,14 @@ def check_cold_reader(root: Path) -> Report:
     answers = rosmanu.cold_answers(report)
     for n, question in enumerate(rosmanu.COLD_QUESTIONS, 1):
         answer = answers.get(n, "")
-        if rosmanu.NOT_STATED in answer:
+        if re.match(rf"\W*{rosmanu.NOT_STATED}\b", answer):
             rep.block(f"{rel}: the reader could not tell '{question}' ({' '.join(answer.split())[:120]}): rewrite the text so that "
                       f"it says this, then ask a new reader [C146]")
         elif words(answer) < MIN_COLD_WORDS:
             rep.block(f"{rel}: no answer to '## {n}. {question}' (at least {MIN_COLD_WORDS} words) [C146]")
+        elif rosmanu.NOT_STATED in answer:
+            rep.warn(f"{rel}: under '{question}' the reader also misses: "
+                     f"{' '.join(answer.split(rosmanu.NOT_STATED, 1)[1].lstrip(": ").split())[:160]} [C146]")
     shown = [tok for _, tok in manuscript_numbers(text)]
     told = [tok for _, tok in manuscript_numbers(answers.get(4, ""))]
     strange = [tok for tok in told if not any(number_matches(tok, s) or value_matches_cell(tok, s) for s in shown)]

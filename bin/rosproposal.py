@@ -124,7 +124,7 @@ def _lint_hypotheses(sections: Dict[str, str], rep: Report, newer: Callable[[str
         if len(full) < len(hyps):  # the word alone, also inside another line, is no answer
             newer(f"only {len(full)} of {len(hyps)} hypotheses say something after '{field} ...:'; a hypothesis that nothing "
                   f"could contradict is not testable [C21,E22]")
-        elif field == "decision rule" and not all(DECIDES_RE.search(v) for v in full):
+        elif field == "decision rule" and not all(DECIDES_RE.search(re.sub(r"\bH\d+\b", "", v)) for v in full):
             rep.warn("a decision rule names no threshold or comparison: say which value would reject the hypothesis [C21,E22]")
     if low.count("smallest effect") < len(hyps):
         rep.block("each hypothesis needs a 'Smallest effect size of interest' line with a justification [C67]")

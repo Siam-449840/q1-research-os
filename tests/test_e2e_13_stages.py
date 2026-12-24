@@ -116,6 +116,22 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertIn("review approval is stale", out)
         self.assertIn(script.relative_to(self.proj).as_posix(), out)
 
+    def test_a_new_abstract_needs_a_new_cold_reader_but_not_a_new_review_approval(self):
+        self.through_review()
+        self.s10_declaration()
+        ms = self.proj / "manuscript/manuscript.md"
+        ms.write_text(ms.read_text(encoding="utf-8").replace("How far does random", "By how much does random"), encoding="utf-8")
+        quiet(rosctl.main, ["human-review", "analyse"])
+        self.assertIn("a new reader reads the present text", self.gate("human_review")[1])
+        self.cold_read()
+        self.approve("human_review")  # the gate named no other blocker, so the review approval stayed valid
+        self.s9_submission()
+        plan = self.proj / rosctl.ARGUMENT_MAP  # what an older project past the signature meets
+        plan.write_text(plan.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        out = self.gate("submission")[1]
+        self.assertIn("human_review approval is stale", out)
+        self.assertIn(rosctl.ARGUMENT_MAP, out)
+
     def test_a_failed_earlier_gate_does_not_make_the_review_approval_stale(self):
         self.through_review()
         self.s10_declaration()  # the researcher's own edit in human_review

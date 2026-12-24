@@ -95,6 +95,19 @@ ACTIONS: List[dict] = [
                 _f("brain", "AI", "select", True, ["claude", "codex", "opencode"], label_bn="AI"),
                 _f("model", "Model id (optional)", label_bn="Model id (ঐচ্ছিক)")],
      "argv": lambda v: ["review-run", v["role"], "--brain", v["brain"], *_opt("--model", v.get("model", ""))]},
+    {"id": "cold-reader", "group": "everyday", "kind": "job", "careful": True, "label": "Ask a cold reader",
+     "label_bn": "নতুন পাঠককে পড়ান",
+     "help": "A fresh reader sees only the title, the abstract and the last paragraph of the Introduction and says what the "
+             "study is about. Choose an AI (uses its plan), or leave all empty: the text to paste into a new chat is written to "
+             "review/COLD_READER_PACKET.md; then bring the answer back here.",
+     "help_bn": "নতুন একজন পাঠক শুধু শিরোনাম, abstract আর Introduction-এর শেষ অনুচ্ছেদ পড়ে বলে গবেষণাটি কী নিয়ে। একটি AI "
+                "বাছুন (তার প্ল্যান খরচ হয়), অথবা সব ফাঁকা রাখুন: নতুন chat-এ paste করার লেখা review/COLD_READER_PACKET.md-এ "
+                "তৈরি হবে; পরে উত্তরটি এখানে দিন।",
+     "fields": [_f("brain", "AI (optional)", "select", choices=["claude", "codex", "opencode"], label_bn="AI (ঐচ্ছিক)"),
+                _f("answer", "File with the answer (optional)", "file", label_bn="উত্তরের ফাইল (ঐচ্ছিক)"),
+                _f("reader", "Who answered: model id or human: name", label_bn="কে উত্তর দিয়েছে: model id বা human: নাম")],
+     "argv": lambda v: ["cold-reader", *_opt("--brain", v.get("brain", "")), *_opt("--answer", v.get("answer", "")),
+                        *_opt("--reader", v.get("reader", ""))]},
     {"id": "verify", "group": "everyday", "kind": "job", "label": "Verify the record chain",
      "label_bn": "রেকর্ডের শৃঙ্খল যাচাই",
      "help": "Checks that the stage record (hash chain) is unbroken and every approval matches it.",
@@ -398,6 +411,13 @@ ACTIONS: List[dict] = [
      "help_bn": "ফাইলের পথ, SHA-256 আর আকার দেখায় (যাচাই বা provenance ledger-এর জন্য)।",
      "fields": [_f("files", "Files (space-separated, inside the project)", required=True, label_bn="ফাইল (স্পেস দিয়ে আলাদা)")],
      "argv": lambda v: ["hash", *shlex.split(v["files"])]},
+    {"id": "argument-map", "group": "writing", "kind": "job", "label": "Start the argument map",
+     "label_bn": "যুক্তির ছক শুরু করুন",
+     "help": "Before writing: one form with gap, question, method, result, meaning and limit for every hypothesis, each with its "
+             "evidence. If the map exists it is checked, never overwritten.",
+     "help_bn": "লেখার আগে: প্রতিটি hypothesis-এর জন্য gap, প্রশ্ন, পদ্ধতি, ফল, অর্থ ও সীমার একটি ছক, প্রতিটির পাশে প্রমাণ। ছক "
+                "থাকলে শুধু যাচাই হয়, বদলায় না।",
+     "fields": [], "argv": lambda v: ["argument-map"]},
     {"id": "flowchart", "group": "writing", "kind": "job", "label": "Draw the study flowchart",
      "label_bn": "গবেষণার flowchart আঁকুন",
      "help": "Draws a clean, low-text flowchart (inputs, design and controls, analysis, verification, outputs) from "
