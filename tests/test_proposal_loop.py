@@ -311,6 +311,7 @@ class TestTrackA(LoopCase):
     def texts(self):
         for i, q in enumerate(A_QUOTES):
             self.write(f"literature/text/work{i:02d}.txt", f"ACCESS: full-text\nSOURCE: test\n\nThe authors found {q}.\n")
+        rosctl.record_outputs(self.proj, ["rosctl", "fetch-text"], {})  # as `rosctl fetch-text` does: a hand-written text blocks
 
     def test_brief_passes_intake_without_any_proposal_and_the_draft_never_voids_earlier_approvals(self):
         self.assert_gate("intake")  # PROPOSAL.md is still the blank template
