@@ -28,7 +28,8 @@ An installed app does not update to a Beta by itself: you download it here on pu
 - The program checks that numbers, sources and steps are recorded and agree. It cannot judge whether an idea is good, and it does
   not predict acceptance by any journal.
 - An owner key protects against an AI that works in the project. It does not protect against a program that can read what you type:
-  a separate user account for the AI is safer.
+  a separate user account for the AI is safer. Nor against a program that changes the installed copy of this OS itself, its
+  subject packs included: `git status` in a source install shows such a change.
 - DBLP, Harvard Dataverse and OpenReview often turn programs away, and Semantic Scholar limits requests without a key. The program
   says so and logs nothing; use another source.
 

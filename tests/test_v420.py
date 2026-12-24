@@ -486,9 +486,9 @@ class TestToolsAndRegistries(unittest.TestCase):
             old.write_text("x", encoding="utf-8")
             for names, why in ((["TinyTeX/bin/x/other"], "does not contain"), (["TinyTeX/../../evil"], "outside its own folder")):
                 with self.assertRaisesRegex(ValueError, why):
-                    rosctl.rossetup._install_tree(spec, self.tree(names))
+                    rosctl.rossetup._install_tree(spec, self.tree(names), "TinyTeX.tar.xz")
                 self.assertTrue(old.is_file())
-            rosctl.rossetup._install_tree(spec, self.tree(["TinyTeX/bin/x/pdflatex"]))
+            rosctl.rossetup._install_tree(spec, self.tree(["TinyTeX/bin/x/pdflatex"]), "TinyTeX.tar.xz")
             self.assertFalse(old.exists())
             self.assertIn(str(Path(tmp) / "TinyTeX/bin/x"), rosctl.rossetup.tool_dirs() if rosctl.os.name != "nt" else [str(Path(tmp) / "TinyTeX/bin/x")])
 

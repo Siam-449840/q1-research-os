@@ -257,6 +257,11 @@ class TestFaultInjection(test_acceptance.TestAcceptance):
             path = self.proj / os.path.expandvars(rel)
             if old is None:  # the file goes, or a new one appears
                 path.parent.mkdir(parents=True, exist_ok=True)
+                if rel == RULES:  # rules the researcher really accepted
+                    store = json.loads(new)
+                    for r in store["rules"].values():
+                        r["sig"] = rosctl.rosowner.sign(rosctl.roshermes._rule_text(r))
+                    new = json.dumps(store)
                 path.write_text(new, encoding="utf-8") if new else path.unlink()
                 continue
             path.chmod(0o644)

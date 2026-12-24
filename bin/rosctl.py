@@ -1151,6 +1151,9 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
         return 2
     rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
+    if not rosqa.scan_injection(f.read_text(encoding="utf-8", errors="replace")):
+        print(f"Nothing to acknowledge: {rel} holds no text that looks like an instruction to an AI.")
+        return 2
     sha = sha256_file(f)
     append_manifest(root, "ack-injection", stage_now(root), file=rel, sha256=sha)
     state.setdefault("injection_acks", {})[rel] = sha
@@ -3117,7 +3120,7 @@ def hermes_routes() -> Dict[Tuple[str, str], Callable]:
             "lessons_dir": str(roshermes.lessons_dir()),
             "lessons": roshermes.load_lessons()[-100:][::-1],
             "proposals": list(roshermes.load_proposals().values()),
-            "active_rules": list(store.get("rules", {}).values()),
+            "active_rules": roshermes.signed_rules()[0],
             "rule_set_version": store.get("version", 0),
         }
 
@@ -3218,7 +3221,7 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         return 0
     if args.action in {"accept-rule", "reject-rule", "rollback-rule"}:
         if _human_guard(f"AI agents: STOP here; only the human researcher may run `rosctl hermes {args.action}`.",
-                        prove=f"hermes {args.action} {args.rule_id or args.id or ''}"):
+                        prove="" if args.action == "accept-rule" else f"hermes {args.action} {args.rule_id or args.id or ''}"):
             return 3
         rid = (args.rule_id or args.id or "").strip()
         if not rid:
@@ -3358,6 +3361,9 @@ def cmd_writing_profile(args: argparse.Namespace) -> int:
         "guide_abbreviations": args.guide_abbreviations,
         "guide_units": args.guide_units,
     }
+    if not any(updates.values()):
+        print("error: nothing to set: name at least one setting, e.g. --voice \"mostly passive\" (see `rosctl writing-profile set --help`)")
+        return 2
     merged = dict(cur)
     for k, v in updates.items():
         if v:

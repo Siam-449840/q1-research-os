@@ -1698,7 +1698,7 @@ class Studio:
             "lessons_dir": str(rh.lessons_dir()),
             "lessons": rh.load_lessons()[-100:][::-1],
             "proposals": list(rh.load_proposals().values()),
-            "active_rules": list(store.get("rules", {}).values()),
+            "active_rules": rh.signed_rules()[0],
             "rule_set_version": store.get("version", 0),
             "pinned": pin is not None,
             "pinned_version": (pin or {}).get("rule_set_version") if pin else None,

@@ -237,9 +237,8 @@ def _install_tree(spec: Dict[str, object], data: bytes, file: str) -> None:
     base.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=base) as tmp:
         if file.endswith(".exe"):  # Windows: an archive that unpacks itself; its hash was checked above
-            exe = Path(tmp) / file
-            exe.write_bytes(data)
-            code, text = run_cmd([str(exe), "-y", f"-o{tmp}"], INSTALL_TIMEOUT_S)
+            (Path(tmp) / file).write_bytes(data)
+            code, text = run_cmd([str(Path(tmp) / file), "-y", f"-o{tmp}"], INSTALL_TIMEOUT_S)
             if code:
                 raise ValueError(f"{file} could not unpack (exit {code}): {text[-200:]}")
         else:
