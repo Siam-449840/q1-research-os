@@ -1,3 +1,37 @@
+## This is a Beta
+
+**The human steps were tested by a simulated researcher (a second AI session with a throw-away key), not by a real
+researcher.** Nobody has yet taken a real paper from idea to submission with this version. Use it on a copy, or on a new project,
+and read every result yourself.
+
+An installed app does not update to a Beta by itself: you download it here on purpose.
+
+### What was tested, and how
+
+- The automated tests run on Linux (Python 3.9, 3.12, 3.13 and 3.14), macOS and Windows (3.12). Each check is also tested by breaking it on
+  purpose (mutation tests).
+- The app is built and started once on all three systems by the build itself. On a Mac it was also used by hand.
+- The source install runs on empty Linux, macOS and Windows computers, in a folder with spaces and Bangla letters.
+- Approvals by an AI are refused by the code, and a forged approval is found by the gates.
+
+### Not verified
+
+- A real researcher's own approvals, answers and AI statement.
+- The app on a real Windows or Linux desktop, used by a person.
+- Codex and OpenCode as the assistant.
+- An answer from the real Claude Science; only made-up answers were used in the tests.
+- Writing into a real Zotero library.
+- The journals' official LaTeX templates, downloaded and filled in for a real submission.
+
+### Known limits
+
+- The program checks that numbers, sources and steps are recorded and agree. It cannot judge whether an idea is good, and it does
+  not predict acceptance by any journal.
+- An owner key protects against an AI that works in the project. It does not protect against a program that can read what you type:
+  a separate user account for the AI is safer.
+- DBLP, Harvard Dataverse and OpenReview often turn programs away, and Semantic Scholar limits requests without a key. The program
+  says so and logs nothing; use another source.
+
 ## Download
 
 | Your computer | File | How to install |

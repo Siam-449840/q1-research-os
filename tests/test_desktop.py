@@ -153,6 +153,8 @@ class TestReleaseBuild(unittest.TestCase):
                     self.assertEqual(guard.main([]), 0)
             self.assertIn(f"beta={str(beta).lower()}", out.getvalue().splitlines())
         self.assertIs(rosbase.BETA, guard.is_beta())
+        notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+        self.assertEqual(rosbase.BETA, notes.startswith("## This is a Beta"))  # the text and the mark never disagree
 
     def test_release_notes_say_the_app_is_unsigned(self):
         notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
