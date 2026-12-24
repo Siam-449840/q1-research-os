@@ -19,7 +19,7 @@ An installed app does not update to a Beta by itself: you download it here on pu
 
 - A real researcher's own approvals, answers and AI statement.
 - The app on a real Windows or Linux desktop, used by a person.
-- Codex and OpenCode as the assistant.
+- Codex and OpenCode as the assistant, and changing from Claude Code to one of them or to Antigravity in the middle of a stage.
 - An answer from the real Claude Science; only made-up answers were used in the tests.
 - Writing into a real Zotero library.
 - The journals' official LaTeX templates, downloaded and filled in for a real submission.
@@ -31,6 +31,13 @@ An installed app does not update to a Beta by itself: you download it here on pu
 - An owner key protects against an AI that works in the project. It does not protect against a program that can read what you type:
   a separate user account for the AI is safer. Nor against a program that changes the installed copy of this OS itself, its
   subject packs included: `git status` in a source install shows such a change.
+- Small models: what must be read before a stage fits in 12,000 tokens, but a whole stage does not always fit in a window of 32,000
+  (a data stage peaked at 32,000, an analysis stage at 59,000). A stage can be stopped and continued; a small model still makes
+  mistakes that only a person notices.
+- An assistant that works in the background cannot ask you for permission. If its own settings do not let it work alone, the Studio says
+  so, and you open it in its window.
+- Some rules read words, not meaning: an ordinary word can call for a check that does not apply to your study, and nonsense that has
+  the right form is found only by the reviewers and by you.
 - DBLP, Harvard Dataverse and OpenReview often turn programs away, and Semantic Scholar limits requests without a key. The program
   says so and logs nothing; use another source.
 

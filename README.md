@@ -5,7 +5,7 @@
 **A research framework and desktop app for AI coding agents (Antigravity, Claude Code, Codex, OpenCode, and any agent
 that reads `AGENTS.md`). You write one clear research proposal and fix your manuscript `writing_profile`. Your AI
 brain reads the stage context manifest first, searches literature, acquires hashed data, runs tested analyses, builds
-figures, and drafts the paper. `rosctl` enforces 141 automated fail-closed gates and 30 mandatory human checks across
+figures, and drafts the paper. `rosctl` enforces 146 automated fail-closed gates and 31 mandatory human checks across
 13 stages (including a protected human-only `human_review` stage and LaTeX-first submission), so only you approve
 major decisions and only you submit.**
 
@@ -19,7 +19,7 @@ major decisions and only you submit.**
 > avoidable, mechanical, and integrity reasons for desk rejection or retraction: invented references, unprovenanced
 > numbers, data leakage, vacuous tests, silent scope creep, unseeded ML runs, caption/figure mismatches, academic
 > language violations, and unverified LaTeX templates. It maps **166 known failure modes** to **177 controls**
-> (**146 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
+> (**146 automated** + **31 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
 
 ---
 
@@ -60,8 +60,8 @@ major decisions and only you submit.**
 ## The Research Studio app (one window, full OS included)
 
 `rosctl studio` (or opening the desktop app directly) launches **Q1 Research Studio** on your computer only
-(`127.0.0.1`, token-protected). Installing the desktop app installs the **entire OS** — all 13 stages, all 173
-controls, 163 error modes, 6 skills, 13 stage playbooks, 4 versioned brain prompt templates, 96 disciplines, Hermes
+(`127.0.0.1`, token-protected). Installing the desktop app installs the **entire OS** — all 13 stages, all 177
+controls, 166 error modes, 6 skills, 13 stage playbooks, 4 versioned brain prompt templates, 96 disciplines, Hermes
 local learning, and the CLI (`"Q1 Research Studio" --help`) — with zero Python or git install required.
 
 ### Download the app (macOS, Windows, Linux)
@@ -166,7 +166,7 @@ flowchart TB
   end
   subgraph Gatekeeper["🛡️ rosctl (code, not prompts)"]
     H[helpers that write<br/>records correctly]
-    G[143 automated gates C01–C143<br/>+ 30 human checks H01–H30]
+    G[146 automated gates C01–C146<br/>+ 31 human checks H01–H31]
     L[(ledgers + STAGE_MANIFEST<br/>hash-chained audit trail)]
   end
   P --> K --> W --> H --> L --> G
@@ -519,7 +519,7 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **1005 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Automated tests:** **1006 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
 - **Targeted mutation testing:** **1161 mutants** across **74 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Competitive audit & benchmark:** Full static audit of 9 peer research-agent repositories ([CAPABILITY_MATRIX.md](docs/competitors/CAPABILITY_MATRIX.md), [LICENCES.md](docs/competitors/LICENCES.md)) and live public-topic benchmark ([BENCHMARK.md](docs/competitors/BENCHMARK.md): **4/4** adversarial references caught fail-closed vs `0/4`–`1/4` in tested competitors, plus unique end-to-end number provenance, GRIM/CI math checks, and tamper-checked PRISMA 2020 screening).
 - **Behavioral integrity eval:** `rosctl eval run --brain deterministic` passes **10/10** synthetic adversarial scenarios offline (`C141`); live multi-LLM runs are strictly opt-in (`--live`) and recorded transparently when executed.
@@ -615,7 +615,7 @@ q1-research-os/
 ├── templates/    project skeleton copied by `rosctl init`
 ├── examples/     worked proposal (`agriculture-rice-yield-transfer`)
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · DATA_FLOWS · v4/ · competitors/
-├── tests/        1005 automated tests + mutation/ (1161 mutants across 74 phases)
+├── tests/        1006 automated tests + mutation/ (1161 mutants across 74 phases)
 └── install.sh · install.ps1 · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 
