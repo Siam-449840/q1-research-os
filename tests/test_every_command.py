@@ -55,6 +55,7 @@ COMMANDS = {
     "next": (["next"], "All stages passed", "", None, ""),
     "screen init": (["screen", "init"], "ready", "ledgers/SCREENING_LOG.csv", None, ""),
     "screen import": (["screen", "import"], "imported into", "ledgers/SCREENING_LOG.csv", None, ""),
+    "screen show": (["screen", "show"], "0 record(s)", "", ["screen", "show", "--id", "R9"], "not found in"),
     "screen decide": (None, "", "", ["screen", "decide", "--id", "R1", "--decision", "exclude"], "non-empty --reason"),
     "screen prisma": (["screen", "prisma"], "identified=0", "literature/PRISMA_FLOW.md", None, ""),
     "screen check": (["screen", "check"], "PASS", "", None, ""),
