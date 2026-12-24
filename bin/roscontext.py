@@ -43,6 +43,7 @@ MANIFEST_SUFFIX = "_manifest.json"
 MAX_LIT_TEXTS = 12
 MIN_QUOTE_CHARS = 12
 READ_BUDGET = 9300  # tokens of first reading; with the task card and `rosctl next` a stage starts under 12k
+MAX_DECISIONS = 8  # the newest ones; the brief names the files with the others
 SMALL_FILE = 150  # tokens: such a file is read whole before any big one takes the rest of the budget
 MIN_PART = {"csv": 60, "prose": 600}  # a smaller piece of a big file teaches nothing: the file goes to `later`
 
@@ -317,13 +318,15 @@ def research_memory(root: Path, stage: str, state: dict) -> List[str]:
             decided.append(f"- `proposal/SUGGESTIONS.csv:{n}` {_cut(r.get('suggestion', ''), 110)} -> {r['owner_decision']}: "
                            f"{_cut(r.get('owner_note', ''), 110)}")
     for n, r in enumerate(read_csv(root / "ledgers/DECISION_LOG.csv"), 2):
-        decided.append(f"- `ledgers/DECISION_LOG.csv:{n}` {r.get('stage', '')}: {_cut(r.get('decision', ''), 160)} "
+        decided.append(f"- `ledgers/DECISION_LOG.csv:{n}` {r.get('stage', '')}: {_cut(r.get('decision', ''), 320)} "
                        f"(by {r.get('decided_by') or 'unknown'})")
     changed = read_text(root / "protocol/PROTOCOL.md")[len(protocol_core(root)):]
     decided += [f"- protocol deviation: {_cut(ln, 160)}" for ln in changed.splitlines()
                 if len(ln) > 20 and not ln.lstrip().startswith(("#", "<", "|"))]
-    lines += ["", "## Decisions already made (do not reopen; ask the researcher)"] + (([f"- ({len(decided) - 8} older ones: `proposal/SUGGESTIONS.csv`, `ledgers/DECISION_LOG.csv`, protocol deviations)"]
-                                                                                                if len(decided) > 8 else []) + decided[-8:] or ["- None yet."])
+    older = len(decided) - MAX_DECISIONS
+    if older > 0:
+        decided = [f"- ({older} older ones: `proposal/SUGGESTIONS.csv`, `ledgers/DECISION_LOG.csv`, protocol deviations)"] + decided[older:]
+    lines += ["", "## Decisions already made (do not reopen; ask the researcher)", *(decided or ["- None yet."])]
     return lines
 
 
@@ -549,7 +552,8 @@ def first_reading(root: Path, manifest: dict) -> str:
     for item in manifest["files"]:
         lines = read_text(_resolve_manifest_path(root, item["path"])).splitlines()
         stop = item["read"][1] if item.get("read") else len(lines)
-        out.append(f"## File: {item['path']}" + (f" (lines 1-{stop} of {len(lines)})" if stop < len(lines) else ""))
+        out.append(f"## File: {item['path']}")  # the exact header the summary needs: agents copy it
+        out += [f"(lines 1-{stop} of {len(lines)}; the rest is for later)"] if stop < len(lines) else []
         out += [f"L{n}: {ln}" for n, ln in enumerate(lines[:stop], 1) if ln.strip()]
     return "\n".join(out)
 
@@ -585,7 +589,7 @@ def format_manifest_text(manifest: dict) -> str:
     lines += [
         "",
         f"BEFORE editing any project file, read every file above and save your summary to:",
-        f"  {CONTEXT_DIR}/{stage}_{run_hint}.md  (or run `rosctl context {stage} --save-from <file>`)",
+        f"  {CONTEXT_DIR}/{stage}_{run_hint}.md  with `rosctl context {stage} --save-from <file>` (`--save-from -` reads the text from a pipe)",
         "Required format per file (every file in the manifest MUST appear with a valid line ref and >= 1 verbatim quote >= 12 chars):",
         "  ## File: <exact path from manifest>",
         "  - L<line>: \"<exact verbatim quote from that file>\" — key takeaway",

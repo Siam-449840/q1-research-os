@@ -146,7 +146,9 @@ def render_stage_task(
 
 
 def render_resume_prompt(cp: dict, task: str) -> str:
-    tail = "\n".join(cp.get("tail", [])[-25:]) or "(none captured)"
+    # the CLI's start-up notes about deny rules are no work of the session, and long lines would eat a small context
+    said = [ln[:200] for ln in cp.get("tail", []) if not ln.startswith("Permission deny rule ")]
+    tail = "\n".join(said[-25:]) or "(none captured)"
     why = {
         "paused_quota": "it ran out of quota or hit a rate limit",
         "stopped_error": "it stopped with an error",

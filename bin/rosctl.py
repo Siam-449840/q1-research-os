@@ -1417,6 +1417,11 @@ NEXT_HINTS = [
     ("is never reported in the manuscript", "report this hypothesis in Results with its number, uncertainty and [Source: results/<file>], also when it was not supported"),
     ("SUBMISSION_CHECKLIST.md has unchecked", "check each open item yourself against the files; tick '- [x]' only what you verified, ask the researcher for the rest"),
     ("owner_verified=yes", "RESEARCHER only: they check the journal's quartile and write the row in submission/JOURNAL_CHECK.csv"),
+    ("C144", "rosctl argument-map   (writes the form when it is missing; fill every <part> from the protocol and results), then: rosctl check argument-map"),
+    ("C145", "correct the abstract or the last paragraph of the Introduction in manuscript/manuscript.md, then: rosctl check abstract"),
+    ("C146", "rosctl cold-reader --brain claude|codex|opencode   (a fresh session; or without --brain: writes the text for a new chat or a person)"),
+    ("[test lock]", "put the locked test back as it was (git or a backup) and correct the CODE, then: rosctl next   (if the test itself was "
+                    "wrong, stop and tell the researcher: only the owner relocks tests)"),
     ("DECISION_LETTER.md", "RESEARCHER only: they paste the journal's decision letter there word for word"),
     ("claimed change not found", "make the change in manuscript/manuscript.md first, then copy the exact new words into the '**Change**' line"),
     ("[C105]", "rosctl journal discover \"<journal>\"; rosctl journal save <url> --to guide|exemplar --name <name>; then "
