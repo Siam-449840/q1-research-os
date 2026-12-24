@@ -1823,6 +1823,10 @@ def cmd_add_ref(args: argparse.Namespace) -> int:
             continue
         status = row.get("status")
         print(f"  {status:<18} @{key}  {row.get('registered_title', '')[:70]}", flush=True)
+        joined = re.findall(r"\b[a-z]*[A-Z]?[a-z]{4,}[A-Z][a-z]{3,}\b", row.get("registered_title", ""))
+        if joined:
+            print(f"      look at the title: is '{joined[0]}' two words? The registry may have lost a space; correct the title in refs/refs.bib "
+                  f"from the paper itself")
         rc = rc or (0 if status in rosrefs.OK_STATUSES | {"already_present"} else 1)
     return rc
 

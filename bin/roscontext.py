@@ -279,15 +279,15 @@ def _cut(text: str, limit: int) -> str:
 def _labelled(root: Path, rel: str, prefix: str) -> Dict[str, str]:
     """{label: "`file:line` own words"} for the first definition of every RQ1/H1/A1 in a file, copied, not summarised."""
     text = protocol_core(root) if rel.startswith("protocol/") else read_text(root / rel)
-    for ph in placeholders(text):  # an RQ1 inside the template's <...> is no definition; lines keep their numbers
-        text = text.replace(ph, re.sub(r"[^\n]", " ", ph))
+    # an RQ1 inside the template's <...> is no definition; lines keep their numbers
+    text = re.sub(r"<(?=[A-Za-z])[^<>]*>", lambda ph: re.sub(r"[^\n]", " ", ph[0]), text)
     out: Dict[str, str] = {}
     for label in sorted(set(re.findall(rf"\b{prefix}\d+\b", text)), key=lambda x: int(x[len(prefix):])):
         m = re.search(rf"\b{label}\b\**\s*[:|.(]", text) or re.search(rf"\b{label}\b", text)
         rest = text[m.start():]
         end = re.search(rf"\n\s*\n|\n\s*(?:[-*#|]|\d+\.)|(?<=[;.|\s]){prefix}(?!{label[len(prefix):]}\b)\d+\b", rest[len(label):])
         own = rest[:len(label) + end.start()] if end else rest
-        if not placeholders(own):
+        if not placeholders(own) and re.search(r"\w{2}", own[len(label):]):  # 'RQ1:' alone is an empty form
             out[label] = f"`{rel}:{text.count(chr(10), 0, m.start()) + 1}` {_cut(own.replace('**', ''), 260)}"
         rule = re.search(r"decision rule:?\**:?\s*([^\n]+)", rest[:2500], re.I) if prefix == "H" else None
         if rule and label in out and "decision rule" not in out[label].lower() and not placeholders(rule.group(1)):
@@ -309,7 +309,10 @@ def research_memory(root: Path, stage: str, state: dict) -> List[str]:
         for label, text in items.items():
             lines.append(f"- {text}" + (f" [{done[label]}]" if done.get(label) else ""))
             found += 1
-    if not found:
+    idea = "" if found or blind else rosloop.heading_body(read_text(root / rosloop.BRIEF), "question idea")
+    if idea.strip() and not placeholders(idea):  # Track A before the protocol: the researcher's brief is all there is
+        lines.append(f"- `{rosloop.BRIEF}` the researcher's question idea: {_cut(idea, 600)}")
+    elif not found:
         lines.append("- Not written yet (`PROPOSAL.md` section 4, then `protocol/PROTOCOL.md`).")
     if blind:
         return lines

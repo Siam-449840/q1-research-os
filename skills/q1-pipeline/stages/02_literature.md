@@ -25,7 +25,7 @@ Establish a verifiable, counter-evidence-tested novelty verdict grounded in >= 1
    decision each time: `rosctl screen decide --id R3-R40,R52 --decision exclude --reason "<one reason that fits all>"`.
    Exact `ledgers/SEARCH_LOG.csv` header: `date,source,query,filters,purpose,hits,screened,included,raw_output,notes`.
    - **If a search source fails:** stop and report the exact error; never fabricate raw JSON or hit counts (`C19`).
-5. Add every relevant paper ONLY via `rosctl add-ref <DOI>` and verify all references into `ledgers/REFERENCE_VERIFICATION.csv` (`C01`–`C04`, `C06`, `C85`, `C134` — catches Crossref+OpenAlex retractions, superseded preprints, and rejected/withdrawn OpenReview papers):
+5. Add every relevant paper ONLY via `rosctl add-ref <DOI>` (no DOI, e.g. a thesis: paste the BibTeX export of its own repository with its `url`) and verify all references into `ledgers/REFERENCE_VERIFICATION.csv` (`C01`–`C04`, `C06`, `C85`, `C134` — catches Crossref+OpenAlex retractions, superseded preprints, and rejected/withdrawn OpenReview papers):
    ```bash
    rosctl add-ref <DOI_1> <DOI_2>
    rosctl verify-refs

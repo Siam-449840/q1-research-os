@@ -101,6 +101,16 @@ class TestMemory(SmallContextCase):
         for label in ("RQ1", "H1"):
             self.assertRegex(text, rf"- `PROPOSAL\.md:\d+` {label}\b")
 
+    def test_before_the_protocol_track_a_shows_the_researcher_s_idea(self):
+        for rel in ("PROPOSAL.md", "protocol/PROTOCOL.md"):
+            self.write(rel, (rosctl.FRAMEWORK_ROOT / "templates/project" / rel).read_text(encoding="utf-8"))
+        state = rosctl.load_state(self.proj)
+        self.assertIn("Not written yet", "\n".join(ctx.research_memory(self.proj, "literature", state)))
+        self.write("proposal/BRIEF.md", "# Brief\n\n## Question idea\n\nDoes skewness shift coverage?\n\n## Data idea\n\nSoil.\n")
+        text = "\n".join(ctx.research_memory(self.proj, "literature", state))
+        self.assertIn("`proposal/BRIEF.md` the researcher's question idea: Does skewness shift coverage?", text)
+        self.assertNotIn("Not written yet", text)
+
     def test_the_blind_reviewer_sees_neither_proposal_nor_decisions(self):
         self.decide(2)
         text = "\n".join(ctx.research_memory(self.proj, "review", rosctl.load_state(self.proj)))
