@@ -245,6 +245,14 @@ def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_g
                 "state.json writing_profile does not match ledgers/STAGE_MANIFEST.jsonl (hand-edited?): "
                 "update only via human-only `rosctl writing-profile set ...` [C130, E146]"
             )
+    text = "\n".join(read_text(p) for p in _manuscript_files(root))
+    bangla, latin = len(re.findall(r"[\u0980-\u09FF]", text)), len(re.findall(r"[A-Za-z]", text))
+    language = (profile.get("manuscript_language") or "English").strip()
+    if bangla + latin > 500 and (is_bangla_manuscript(profile) and bangla < latin or is_english_manuscript(profile) and latin < bangla):
+        rep.block(f"the writing profile says the manuscript is in {language}, but most of it is in {'English' if latin > bangla else 'Bangla'}: "
+                  f"change the text, or the researcher changes the profile (`rosctl writing-profile set --language ...`) [C130, E146]")
+    if not is_english_manuscript(profile) and not is_bangla_manuscript(profile):
+        rep.warn(f"the language checks know English and Bangla only: for '{language}' a person has to check the language [C130]")
     saved_journal = (saved.get("journal") or "").strip().lower()
     now_journal = current_target_journal(root).strip().lower()
     if saved_journal and now_journal and saved_journal != now_journal:

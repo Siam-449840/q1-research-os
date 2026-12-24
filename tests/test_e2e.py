@@ -447,7 +447,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
                    "a paired test; please revise and resubmit within sixty days.\n")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
-        self.assert_gate("revision")
+        self.approve("revision")
         code, out = quiet(rosctl.main, ["status"])
         self.assertIn("Current stage: DONE", out)
 

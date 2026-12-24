@@ -80,6 +80,10 @@ button was pressed. What broke was fixed at its cause.
   outside English (Bangla, accents). CI now installs the program on empty Linux, macOS and Windows computers.
 - The Studio opens at once on a Mac without a quick name service (offline, some offices). It could wait half a minute before.
 - A real paper whose publisher registers title and subtitle apart (many ACM and Springer papers) is no longer called a title mismatch.
+- The text you signed stays signed: after the submission approval the manuscript is frozen until the journal's letter is in
+  `review/DECISION_LETTER.md`, and the revised text needs your own signature (`rosctl approve revision`, H31).
+- Found by the gates now: a deleted checklist row, ledger entries cut off at the end, a consent text that says there was no
+  consent, data from people without an origin, a manuscript in another language than the writing profile says, a replaced key.
 - `fetch-text` says on the screen why a free copy was not taken: a broken certificate at the site, or a Zenodo record cited by its
   all-versions DOI. The warning about hidden characters names the line and shows the place. Choosing the track a project already
   has no longer throws every pass and approval away.

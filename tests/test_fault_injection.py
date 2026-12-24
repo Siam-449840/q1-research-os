@@ -313,7 +313,7 @@ class TestFaultInjection(test_acceptance.TestAcceptance):
     def test_every_human_check_is_asked_and_one_no_stops_the_stage(self):
         """No approval is given here: each item in turn gets a 'no', or is missing from what the owner confirmed."""
         human = [r for r in rosctl.load_controls(self.proj) if r["kind"] == "human"]
-        self.assertEqual(len(human), 30)
+        self.assertEqual(len(human), 31)
         state, before = rosctl.load_state(self.proj), self.files()
         kept = (self.proj / ".ros/state.json").read_bytes()
         entry_of = rosstages.approval_entry

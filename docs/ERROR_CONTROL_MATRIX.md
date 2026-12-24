@@ -141,8 +141,8 @@ Enforcement: fail-closed gate: 80, fail-closed gate + human gate: 65, mandatory 
 | 129 | Publication | Supplement differs from main text | C39, H12 | fail-closed gate + human gate | medium |
 | 130 | Publication | Leaking confidential material to AI | C132, H25 | fail-closed gate + human gate | medium |
 | 131 | Publication | Copyright infringement | C45, H24 | fail-closed gate + human gate | medium |
-| 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81, C126, H30 | fail-closed gate + human gate | high |
-| 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104, C125, C126, H30 | fail-closed gate + human gate | medium |
+| 132 | Human | Fluency mistaken for quality | H21, H10, C74, H28, C81, C126, H30, H31 | fail-closed gate + human gate | high |
+| 133 | Human | Automation bias | C56, H10, C95, C97, C101, C104, C125, C126, H30, H31 | fail-closed gate + human gate | medium |
 | 134 | Human | Blind trust in checking tools | H26, C97, C125 | mandatory human gate | high |
 | 135 | Human | Circular verification (AI checks AI) | C47, H20 | fail-closed gate + human gate | medium |
 | 136 | Human | Loss of own expertise | H21, H28, C81, H29, H30 | fail-closed gate + human gate | high |
@@ -337,6 +337,7 @@ Enforcement: fail-closed gate: 80, fail-closed gate + human gate: 65, mandatory 
 | C125 | auto | manuscript | `check_hermes_rules` | Hermes always-on local learning: captures scrubbed researcher edits into ~/.local/share/q1-research-os/lessons/, clusters repeated lessons into versioned context-aware rule proposals, enforces human-accepted rules, injects them into brain prompts, and pins rule sets per project so core logic never mutates mid-study |
 | C126 | auto | human_review | `check_human_review_lock` | Human-only edit enforcement during human_review: requires bilingual HUMAN_REVIEW_BRIEF.md and analysed rounds, blocks AI edit markers, logged direct AI manuscript edits, unapproved script overwrites, and post-sign-off tampering of the frozen manuscript |
 | H30 | human | human_review | `rosctl approve human_review` | I personally read and revised the final manuscript, figures, captions, tables, and AI disclosure in my own editor, reviewed all suggestions myself, and accept full responsibility by typing 'I ACCEPT FINAL MANUSCRIPT'. |
+| H31 | human | revision | `rosctl approve revision` | I read every change made to the paper after the journal's letter and the whole response to the reviewers; they are true, they say what I mean, and this revised text is mine. |
 | C127 | auto | submission | `check_latex_submission` | LaTeX-first submission & Aries Editorial Manager March 2025 compliance: makes LaTeX mandatory whenever the journal accepts it, verifies official publisher template provenance (TEMPLATE_SOURCE.csv SHA-256; blocks invented classes), enforces EM flat folder / filename / graphics / no-shell-escape rules, audits compile logs (0 errors, 0 undefined refs, overfull box tolerance), and polishes Word-only DOCX exports |
 | C128 | auto | intake | `check_context_summary` | Mandatory read-before-work context step (`rosctl context <stage>`): builds a stage reading manifest (constitution, playbook, skills, domain pack, blockers, writing_profile, ledgers, literature texts, accepted Hermes lessons) and blocks if `.ros/context/<stage>_<run>.md` is missing, omits any manifest file, lacks valid line refs, or fabricates any verbatim quote |
 | C129 | auto | analysis | `check_scope_creep` | Over-engineering & silent scope-creep guard: blocks unrequested infrastructure/app boilerplate (Dockerfile, dashboard/server scripts), orphan unmapped scripts in analysis/, and unused unrequested dependencies in requirements.txt unless listed in PROPOSAL.md, PROTOCOL.md, or .ros/scope_allowlist.json |

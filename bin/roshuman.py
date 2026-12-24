@@ -321,15 +321,16 @@ def check_human_review_lock(root: Path, state: dict) -> Report:
                 f"{ROUNDS_REL} was hand-edited outside `rosctl human-review analyse` (sha256 mismatch vs STAGE_MANIFEST) [C126]"
             )
 
-    # 4) Enforce the manuscript freeze from human_review sign-off until the submission is approved (avoids a permanent
-    # deadlock after `rosctl change`). Once the owner approved the submission, the paper went to the journal: edits that
-    # answer the journal's reviewers belong to stage `revision`, which re-checks the whole manuscript, needs a fresh
-    # render and quotes every change in RESPONSE_TO_REVIEWERS.md against the decision letter.
+    # 4) Enforce the manuscript freeze from human_review sign-off until the submission is approved and the journal has
+    # answered (avoids a permanent deadlock after `rosctl change`). Edits that answer the journal's reviewers belong to
+    # stage `revision`, which re-checks the whole manuscript, needs a fresh render, quotes every change in
+    # RESPONSE_TO_REVIEWERS.md against the decision letter, and ends with the researcher's signature of the new text.
+    import rosstages  # it imports this module
     freeze = state.get("human_review_freeze")
     approvals = state.get("approvals", {})
     enforce_freeze = isinstance(freeze, dict) and freeze.get("bundle_sha256") and (
         "human_review" in approvals or not approvals
-    ) and "submission" not in approvals
+    ) and not ("submission" in approvals and rosstages.decision_letter(root))
     if enforce_freeze:
         cur = manuscript_snapshot(root)
         expected = str(freeze["bundle_sha256"])

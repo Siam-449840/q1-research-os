@@ -46,6 +46,10 @@ DECISION: Dict[str, Tuple[str, str]] = {
         "every rendered page is clean, and the AI declaration is accurate. You submit it yourself.",
         "আপনি নিশ্চিত করছেন যে এই package আপনার নামে journal-এ পাঠানো যায়: সব বিবৃতি সত্য, journal যাচাই করা, "
         "render করা প্রতিটি page পরিষ্কার, আর AI ব্যবহারের ঘোষণা সঠিক। Submit আপনি নিজে করবেন।"),
+    "revision": (
+        "You sign the revised paper and the response to the reviewers: every change since the journal's letter is yours. "
+        "You send them yourself.",
+        "আপনি সংশোধিত পেপার ও reviewer-দের উত্তরে স্বাক্ষর করছেন: journal-এর চিঠির পরের প্রতিটি বদল আপনার। পাঠাবেন আপনি নিজে।"),
 }
 
 QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
@@ -98,6 +102,12 @@ QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
          "Ethics, data availability, funding আর AI ব্যবহারের বিবৃতিগুলো কি সম্পূর্ণ ও সত্য?"),
         ("Is any text, figure or table too close to previously published work?",
          "কোনো লেখা, figure বা table কি আগে প্রকাশিত কাজের খুব কাছাকাছি?"),
+    ],
+    "revision": [
+        ("Does each answer reply to what the reviewer really asked, and does the paper now say what the answer claims?",
+         "প্রতিটি উত্তর কি reviewer আসলে যা চেয়েছেন তারই জবাব, আর উত্তরে যা বলা হয়েছে পেপারে কি এখন তা-ই লেখা আছে?"),
+        ("Which change alters a result or a conclusion, and do you agree with it?",
+         "কোন বদলটি কোনো ফল বা সিদ্ধান্ত পাল্টায়, আর আপনি কি তার সঙ্গে একমত?"),
     ],
 }
 

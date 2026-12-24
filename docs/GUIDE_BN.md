@@ -104,7 +104,7 @@ version, licence, coverage, unit, access। WORKFLOW.md-এর section 0-তে 
 | `review` | স্বাধীন চার reviewer-এর panel চালায়, ধরা পড়া সমস্যা ঠিক করে | review পড়বেন, spot-check করবেন, তারপর `rosctl approve review` | NEEDS APPROVAL |
 | `human_review` | `HUMAN_REVIEW_BRIEF.md` তৈরি করে, আপনার সম্পাদনা `rosctl human-review analyse` দিয়ে diff ও যাচাই করে, আর শুধু পরামর্শ লেখে | নিজে পাণ্ডুলিপি পড়ে ও সম্পাদনা করে টার্মিনালে `rosctl approve human_review` (`I ACCEPT FINAL MANUSCRIPT`) দিয়ে স্থির করবেন | NEEDS APPROVAL |
 | `submission` | প্রকাশকের অফিশিয়াল LaTeX টেমপ্লেট (`rosctl template`, `rosctl export-latex`, `rosctl build-pack`) বা Word-only হলে `rosctl export-docx` ও `rosctl render` চালায় | journal আর similarity check নিজে যাচাই করবেন, তারপর `rosctl approve submission`, তারপর নিজে জমা দেবেন | NEEDS APPROVAL |
-| `revision` | reviewer-এর প্রতিটা মন্তব্যের উত্তর দেয়, পরিবর্তনগুলো করে | যেখানে দ্বিমত, সেখানে আপনি সিদ্ধান্ত নেবেন | PASS |
+| `revision` | reviewer-এর প্রতিটা মন্তব্যের উত্তর দেয়, পরিবর্তনগুলো করে | যেখানে দ্বিমত, সেখানে আপনি সিদ্ধান্ত নেবেন; সব বদল পড়ে `rosctl approve revision`, তারপর নিজে পাঠাবেন | NEEDS APPROVAL |
 
 প্রতিটা stage-এর prompt আর কোন কোন ফাইল তৈরি হওয়ার কথা, তা আছে [WORKFLOW.md](WORKFLOW.md)-তে।
 
@@ -132,7 +132,8 @@ Approval-এর আগে সবসময় packet পড়ে নিন। �
 - **ভেতরের review:** `review` stage-এ চার reviewer লেখে। কোনো বড় সমস্যা খোলা থাকলে gate আটকে যায়।
 - **Journal-এর review:** editor-এর চিঠি `review/DECISION_LETTER.md`-এ রাখুন, তারপর WORKFLOW.md-এর
   revision prompt দিন। reviewer নতুন বিশ্লেষণ চাইলে সেটা লিখতে হবে `protocol/PROTOCOL.md`-এর
-  "Deviations" অংশে। জমাট বাঁধা মূল plan কখনো বদলানো যাবে না।
+  "Deviations" অংশে। জমাট বাঁধা মূল plan কখনো বদলানো যাবে না। চিঠিটা রাখার আগে আপনার স্বাক্ষর করা লেখা কেউ বদলালে gate
+  আটকে দেয়; বদলানো লেখায় শেষে আবার আপনার স্বাক্ষর লাগে: `rosctl approve revision`।
 - **চাহিদা বদলালে** (নতুন journal, নতুন data, প্রশ্ন সরু করা): `rosctl change <file> --reason "..."`।
   এটা শুধু প্রভাবিত stage আর তার পরের stage-গুলো আবার শুরু করায়।
 

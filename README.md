@@ -18,8 +18,8 @@ major decisions and only you submit.**
 > **Honest promise.** No tool can guarantee that a journal accepts your paper. What Q1 Research OS removes are the
 > avoidable, mechanical, and integrity reasons for desk rejection or retraction: invented references, unprovenanced
 > numbers, data leakage, vacuous tests, silent scope creep, unseeded ML runs, caption/figure mismatches, academic
-> language violations, and unverified LaTeX templates. It maps **163 known failure modes** to **173 controls**
-> (**143 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
+> language violations, and unverified LaTeX templates. It maps **166 known failure modes** to **177 controls**
+> (**146 automated** + **30 human**) and was field-tested on a [real pilot study](docs/PILOT_2026-11.md).
 
 ---
 
@@ -176,8 +176,8 @@ flowchart TB
 
 The research runs through **13 stages** (`intake` to `revision`) defined in [`core/STAGES.csv`](core/STAGES.csv).
 Gates are **cumulative**: checking a later stage re-verifies every earlier stage so later edits never silently break
-earlier guarantees. **6 stages** require human terminal approval (`understanding`, `literature`, `protocol`, `review`,
-`human_review`, `submission`), plus the `proposal` SHA-256 lock (`rosctl approve proposal`).
+earlier guarantees. **7 stages** require human terminal approval (`understanding`, `literature`, `protocol`, `review`,
+`human_review`, `submission`, `revision`), plus the `proposal` SHA-256 lock (`rosctl approve proposal`).
 
 ## 2. Who it is for, and what you still have to do
 
@@ -328,7 +328,7 @@ Full guide: [docs/PROPOSAL_GUIDE.md](docs/PROPOSAL_GUIDE.md).
 | 9 | **review** 🔒 | runs independent reviewers (editor, methods, domain, reproducibility; `stats` as a fifth), fixes major issues, optional `rosctl eval` | read reviews, perform random spot-checks (`C56`), **approve** | `C46`, `C47` (model diversity), `C71` (scorecard ≤ lowest `SCORE`), `C91`, `C141` (`eval-integrity`) |
 | 10 | **human_review** 🔒 | writes bilingual `HUMAN_REVIEW_BRIEF.md`, runs `human-review analyse`, writes **suggestions ONLY** | edit `manuscript/*.md` personally in your editor, type `I ACCEPT FINAL MANUSCRIPT` (`H30`) | `C126` (blocks direct AI edits & post-freeze tampering), `C130`, `C136`, `C138`, `C125` (Hermes learning) |
 | 11 | **submission** 🔒 | installs official LaTeX template (`C127`), builds Aries EM 2025 pack or polished DOCX, audits blind review (`C137`), runs `render` & `report` | verify journal, run similarity check, **approve**, **submit personally** | `C50`, `C51`, `C76`, `C94`, `C99`, `C115`, `C118`, `C124`, `C127`, `C129`, `C130`, `C132`, `C137`, `C138` |
-| 12 | **revision** | logs changes (`rosctl change`), answers every comment, verifies verbatim `**Change**` quotes | decide disagreements & ambiguous comments (`C96`), resubmit personally | `C52` (every `**Change**` quote exists in manuscript), `C96` (clarification protocol) |
+| 12 | **revision** | logs changes (`rosctl change`), answers every comment, verifies verbatim `**Change**` quotes | decide disagreements & ambiguous comments (`C96`), read every change and `rosctl approve revision` (`H31`), resubmit personally | `C52` (every `**Change**` quote exists in manuscript), `C96` (clarification protocol) |
 
 Copy-paste prompts: [docs/WORKFLOW.md](docs/WORKFLOW.md) · Stage playbooks: [`skills/q1-pipeline/stages/`](skills/q1-pipeline/stages/) · Approval checklist guide: [docs/PLAYBOOK.md](docs/PLAYBOOK.md).
 
@@ -457,7 +457,7 @@ fingerprint changes, so write the fingerprint down). To close that too, run the 
 
 Before every approval, `rosctl packet <stage>` generates bilingual `review/PACKET_<stage>.md` (decision, gate
 evidence, open warnings/HYPOTHESIS/UNKNOWN items, likely reviewer questions, checklist, and overrides). `rosctl approve`
-asks you to confirm **30 human checklist items** (`H01`–`H30`) across the **6 approval stages**:
+asks you to confirm **31 human checklist items** (`H01`–`H31`) across the **7 approval stages**:
 
 - **understanding (`H29`):** You wrote `## In my own words` and answered the independent examiner yourself.
 - **literature (`H01`–`H05`):** You read the 3 closest papers in full text and verified novelty rests on evidence.
@@ -465,6 +465,7 @@ asks you to confirm **30 human checklist items** (`H01`–`H30`) across the **6 
 - **review (`H10`–`H21`, `H27`):** Random spot-check of 3 numbers + 3 claims (`C56`), code audit of `PROTOCOL_EXECUTION`, no overstatement, honest limitations, full defense without AI.
 - **human_review (`H30`):** You personally revised the manuscript in your editor, reviewed all suggestions, and typed `I ACCEPT FINAL MANUSCRIPT`.
 - **submission (`H22`–`H26`, `H28`):** Ethics/funding/consent true, journal non-predatory, similarity check done, confidential data protected, AI disclosure accurate.
+- **revision (`H31`):** You read every change since the journal's letter and the whole response, and the revised text is yours.
 
 ---
 
@@ -472,9 +473,9 @@ asks you to confirm **30 human checklist items** (`H01`–`H30`) across the **6 
 
 ## 12. How fabrication and mistakes are blocked
 
-Q1 Research OS maps **163 known failure modes** (`E1`–`E163`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
-[v4 failure-mode hunt](docs/v4/NEW_FAILURE_MODES.md), [AST-pinned data-flow map](docs/DATA_FLOWS.md)) to **173 controls**: **143 automated** fail-closed checks
-(`C01`–`C143`) and **30 human** checklist items (`H01`–`H30`). `tests/test_controls.py` fails CI if any error lacks a
+Q1 Research OS maps **166 known failure modes** (`E1`–`E166`, [full matrix](docs/ERROR_CONTROL_MATRIX.md),
+[v4 failure-mode hunt](docs/v4/NEW_FAILURE_MODES.md), [AST-pinned data-flow map](docs/DATA_FLOWS.md)) to **177 controls**: **146 automated** fail-closed checks
+(`C01`–`C146`) and **31 human** checklist items (`H01`–`H31`). `tests/test_controls.py` fails CI if any error lacks a
 control, or any control lacks a live implementation or passing test.
 
 | Failure Class | Fail-Closed Enforcement |
@@ -518,8 +519,8 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **944 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **1073 mutants** across **68 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Automated tests:** **950 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Targeted mutation testing:** **1085 mutants** across **69 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Competitive audit & benchmark:** Full static audit of 9 peer research-agent repositories ([CAPABILITY_MATRIX.md](docs/competitors/CAPABILITY_MATRIX.md), [LICENCES.md](docs/competitors/LICENCES.md)) and live public-topic benchmark ([BENCHMARK.md](docs/competitors/BENCHMARK.md): **4/4** adversarial references caught fail-closed vs `0/4`–`1/4` in tested competitors, plus unique end-to-end number provenance, GRIM/CI math checks, and tamper-checked PRISMA 2020 screening).
 - **Behavioral integrity eval:** `rosctl eval run --brain deterministic` passes **10/10** synthetic adversarial scenarios offline (`C141`); live multi-LLM runs are strictly opt-in (`--live`) and recorded transparently when executed.
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
@@ -529,7 +530,7 @@ control, or any control lacks a live implementation or passing test.
 ## 15. Honest limits
 
 - **No acceptance guarantee.** Scientific significance, novelty, and editorial taste remain human judgments.
-- **27 of 163 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
+- **27 of 166 failure modes keep `high` residual risk** (semantic quote entailment, confounders, ecological fallacy, synthesis biases, subtle domain equations, manual out-of-band confidential leaks) — software assists via `H01`–`H30`, never replaces domain expertise.
 - **No AI-detector guarantee.** `C74`/`C130` enforce formal academic register and remove chatbot residue; they never promise "undetectable" prose. Declare AI use accurately (`C117`, `H28`).
 - **Unverified items are stated plainly.** Time saved vs manual workflows ("90–95%" — *unverified*), live external brain CLIs not installed on the verification host, and live `latexmk`/LibreOffice compilation on hosts lacking TeX/LibreOffice are reported honestly in `docs/v4/VALIDATION_REPORT.md`.
 
@@ -588,7 +589,7 @@ Each pack ships six files in `.ros/domain/` (`DOMAIN.md`, `DATASETS.md`, `METHOD
 
 **How much work does the AI do?** The brain executes searches, downloads, coding, tests, re-computation, figures, and
 first-pass drafting under strict gates. You own the research question, Stage 0 `writing_profile`, reading key papers,
-6 stage approvals + proposal lock, final `human_review` revision, and personal submission.
+7 stage approvals + proposal lock, final `human_review` revision, and personal submission.
 
 **Does it work offline and at zero cost?** All core gates, Studio, offline citation graph, Obsidian export, deterministic evals, Hermes local learning, and LaTeX/DOCX packaging work
 100% offline with zero paid API keys. Online lookup commands (`search`, `quick`, `snowball`, `add-ref`, `fetch-text`, `verify-refs`,
@@ -614,7 +615,7 @@ q1-research-os/
 ├── templates/    project skeleton copied by `rosctl init`
 ├── examples/     worked proposal (`agriculture-rice-yield-transfer`)
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · DATA_FLOWS · v4/ · competitors/
-├── tests/        944 automated tests + mutation/ (1073 mutants across 68 phases)
+├── tests/        950 automated tests + mutation/ (1085 mutants across 69 phases)
 └── install.sh · install.ps1 · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

@@ -11,4 +11,4 @@ manuscript,8,Evidence-bound manuscript,no,stage_manuscript,08_manuscript.md,S7,m
 review,9,Adversarial Q1 review,yes,stage_review,09_review.md,S8,review/REVIEW_*.md;review/COLD_READER_v*.md;review/Q1_SCORECARD.csv;review/ISSUES.csv;review/GAP_HUNT_review.md;review/evals/*
 human_review,10,Human review and final sign-off,yes,stage_human_review,10_human_review.md,,review/HUMAN_REVIEW_BRIEF.md;review/HUMAN_REVIEW_ROUNDS.csv;manuscript/*.md;review/COLD_READER_v*.md
 submission,11,Submission package (LaTeX/DOCX),yes,stage_submission,11_submission.md,S9,submission/COVER_LETTER.md;submission/SUBMISSION_CHECKLIST.md;submission/JOURNAL_CHECK.csv;submission/RENDER_REPORT.md;submission/TITLE_PAGE.md;submission/HIGHLIGHTS.md;submission/AI_DECLARATION.md
-revision,12,Revision and rebuttal,no,stage_revision,12_revision.md,S10,review/RESPONSE_TO_REVIEWERS.md;review/DECISION_LETTER.md;manuscript/*.md;review/COLD_READER_v*.md;submission/RENDER_REPORT.md
+revision,12,Revision and rebuttal,yes,stage_revision,12_revision.md,S10,review/RESPONSE_TO_REVIEWERS.md;review/DECISION_LETTER.md;manuscript/*.md;review/COLD_READER_v*.md;submission/RENDER_REPORT.md

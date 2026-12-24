@@ -103,6 +103,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertNotIn("human-review", out.split("== gate revision")[1].split("[warning]")[0].lower()
                          .replace("human-review analyse", ""))
         self.rerender()
+        self.approve("revision")
         self.assert_gate("revision")
         code, out = quiet(rosctl.main, ["status"])
         self.assertIn("Current stage: DONE", out)
@@ -221,6 +222,24 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(code, 1)
         self.assertIn("[C126]", out)
 
+    def test_the_signed_text_stays_signed_until_the_journal_answers_and_the_revised_text_is_signed_again(self):
+        """Seen in the human-step tests: after the submission approval any program could change the paper unnoticed."""
+        self.through_review()
+        self.s10_declaration()
+        quiet(rosctl.main, ["human-review", "analyse"])
+        self.approve("human_review")
+        self.s9_submission(); self.approve("submission")
+        ms = self.proj / "manuscript/manuscript.md"
+        signed = ms.read_text(encoding="utf-8")
+        self.edit_discussion("Nobody signed this sentence.")
+        quiet(rosctl.main, ["provenance", "--apply"])
+        self.rerender()
+        code, out = self.gate("submission")
+        self.assertEqual((code, "[C126]" in out), (1, True), out)
+        out = quiet(rosctl.main, ["change", "--reason", "one more sentence before it is sent"])[1]
+        self.assertIn("human_review", out)  # the way out that the blocker names
+        ms.write_text(signed, encoding="utf-8")
+
     def test_revision_needs_the_decision_letter_and_a_fresh_render(self):
         self.through_review()
         self.s10_declaration()
@@ -236,11 +255,16 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(code, 1)
         self.assertIn("review/DECISION_LETTER.md: placeholder", out)
         self.write("review/DECISION_LETTER.md", LETTER)
+        code, out = self.gate("revision")
+        self.assertIn("checks pass; waiting for owner: `rosctl approve revision`", out)  # the revised text is the researcher's
+        self.approve("revision")
         self.assert_gate("revision")
         self.edit_discussion("One more sentence after the render.")
         code, out = self.gate("revision")
         self.assertEqual(code, 1)
         self.assertIn("[C94]", out)
+        self.rerender()
+        self.assertIn("revision approval is stale", self.gate("revision")[1])
 
 
 if __name__ == "__main__":

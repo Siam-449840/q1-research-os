@@ -15,8 +15,9 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    - **If `rosctl context revision --check` fails:** stop and fix the summary first.
 2. Paste the journal's decision letter verbatim into `review/DECISION_LETTER.md` (the researcher does this; the gate
    blocks until it is filled). Then edit the manuscript. **Who owns which change (no approval loop):**
-   - After `rosctl approve submission`, edits to `manuscript/*.md` belong to `revision`. They do NOT make the `review`,
-     `human_review` or `submission` approvals stale, and the human-review freeze no longer applies.
+   - After `rosctl approve submission` AND the journal's letter in `review/DECISION_LETTER.md`, edits to `manuscript/*.md`
+     belong to `revision`. They do NOT make the `review`, `human_review` or `submission` approvals stale. Without the
+     letter the signed text stays frozen (`C126`).
    - A reviewer-requested change to data, analysis, results, figures or ledgers DOES make the earlier approvals stale,
      as it should: run `rosctl change --reason "journal decision letter: <what changed>"`, redo the reset stages, and
      the researcher re-approves them.
@@ -39,6 +40,7 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    rosctl check captions
    rosctl gate revision
    ```
+   - When it says "waiting for owner", STOP: only the researcher signs the revised text, with `rosctl approve revision` (`H31`).
    - **If `rosctl gate revision` fails:** fix every flagged missing response, unresolved clarification, or unverified `**Change**` quote and re-run.
 
 ## Worked Example

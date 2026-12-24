@@ -139,6 +139,7 @@ class TestOwnerSignature(ProjectCase):
         lines[-1] = json.dumps({**entry, "sig": doc.with_suffix(".sig").read_text(encoding="utf-8")}, sort_keys=True)
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         self.assertIn("not signed by the researcher", self.blockers()[0])
+        self.assertRegex(" ".join(self.blockers()), "1 other key.*SHA256:.*do not adopt")
 
     def test_every_human_only_event_needs_a_signature(self):
         for event in sorted(rosowner.SIGNED_EVENTS | {"track"}):

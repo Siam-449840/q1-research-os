@@ -567,8 +567,8 @@ def stale_stages(root: Path, state: dict) -> List[str]:
     for st in STAGES:
         passed = state.get("passed", {}).get(st, {})
         entry = approval_entry(entries, st, state.get("approvals", {}).get(st, {}))
-        if ("inputs" in passed and unowned_changes(state, st, pass_changes(passed["inputs"], fingerprint(root, [st], cache)))) or (
-                entry and unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        if ("inputs" in passed and unowned_changes(root, state, st, pass_changes(passed["inputs"], fingerprint(root, [st], cache)))) or (
+                entry and unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                                      fingerprint(root, approval_window(st), cache)))):
             out.append(st)
     return out
@@ -594,11 +594,11 @@ def cmd_change(args: argparse.Namespace) -> int:
     cache: Dict[str, str] = {}
     changed = {project_path(root, p) for p in args.paths}
     for st, rec in state.get("passed", {}).items():
-        changed.update(unowned_changes(state, st, pass_changes(rec["inputs"], fingerprint(root, [st], cache)))
+        changed.update(unowned_changes(root, state, st, pass_changes(rec["inputs"], fingerprint(root, [st], cache)))
                        if "inputs" in rec else [])
     for st, appr in state.get("approvals", {}).items():
         entry = approval_entry(entries, st, appr)
-        changed.update(unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        changed.update(unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                                   fingerprint(root, approval_window(st), cache)))
                        if entry else [])
     excluded = rosloop.excluded_inputs(root)
@@ -991,8 +991,9 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     row["manifest"] = append_manifest(root, f"checklist-{row['action']}", stage, item_id=row["item_id"],
                                       text=row["text"], reason=row["reason"])
     rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": getpass.getuser(), **row})
-    print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}. Approvals of {stage} must now confirm "
-          f"the new checklist; regenerate its packet.")
+    print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}."
+          + (f" An approval of {stage} must now confirm the new checklist; regenerate its packet." if row["action"] == "add"
+             else " It is not asked any more; every packet and the final report show that you took it off."))
     return 0
 
 

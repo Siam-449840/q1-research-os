@@ -274,6 +274,10 @@ def stage_protocol(root: Path, state: dict) -> Report:
     rep.extend(rosloop.check_proposal_lock(root, state, read_manifest(root)[0]))
     rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
+    if "primary-data" in state.get("modes", []) and not (root / "ledgers/DATA_PROVENANCE.csv").is_file() or (
+            "primary-data" in state.get("modes", []) and not read_csv(root / "ledgers/DATA_PROVENANCE.csv")):
+        rep.warn("data from people or animals: get the ethics committee's approval (or exemption) with this protocol BEFORE you "
+                 "collect anything, and write it in data/ETHICS.md; the data gate asks for its reference [C80]")
     return rep
 
 
@@ -995,8 +999,9 @@ def stage_data(root: Path, state: dict) -> Report:
         if not r.get("path", "").startswith("data/raw/") or not path.exists():
             rep.block(f"{did}: path '{r.get('path')}' must exist under data/raw/")
         elif r.get("sha256") != rosauto.dataset_hash(path, sha256_file):
-            rep.block(f"{did}: sha256 mismatch - raw data was modified (raw data is read-only); a folder's hash covers "
-                      f"every file in it [C78,E104]")
+            rep.block(f"{did}: sha256 mismatch - {r['path']} was modified (raw data is read-only; a folder's hash covers every file "
+                      f"in it): restore it from git or your backup, or add the new version under a new name with `rosctl add-data` "
+                      f"[C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
     rep.extend(check_cleaning_truth(root))
@@ -1006,16 +1011,27 @@ def stage_data(root: Path, state: dict) -> Report:
     return rep
 
 
+NO_CONSENT = re.compile(r"\b(?:no|without(?: any)?)\s+(?:\w+\s+){0,2}consent\b|\bconsent\s+(?:was|were|is|has been)\s+(?:not|never)\b"
+                        r"|\b(?:did|do|does)\s+not\s+(?:\w+\s+){0,2}consent\b", re.I)
+
+
 def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
     """Human or animal participants: an approval or exemption reference and a consent procedure. [C80, E124]"""
     rep = Report("participant ethics")
     for r in rows:
-        if (r.get("origin") or "public") != "public" and not re.match(r"^\s*(approval|approved|exempt)", r.get("ethics", ""), re.I):
+        if not (r.get("origin") or "").strip():
+            rep.block(f"{r.get('dataset_id', '?')}: say in ledgers/DATA_PROVENANCE.csv where the data come from (origin): in "
+                      f"primary-data mode an empty cell is not 'public' [C80,E124]")
+        elif r["origin"] != "public" and not re.match(r"^\s*(approval|approved|exempt)", r.get("ethics", ""), re.I):
             rep.block(f"{r.get('dataset_id', '?')}: primary-data mode needs an ethics approval or exemption reference, "
                       f"not '{r.get('ethics', '') or 'empty'}' [C80,E124]")
     text = require_file(root, "data/ETHICS.md", rep, 120)
     if text and not re.search(r"\bconsent\b", text, re.I):
         rep.block("data/ETHICS.md must describe how consent was obtained and recorded (or why it was waived) [C80]")
+    denied = NO_CONSENT.search(text)
+    if denied and not re.search(r"\bwaive[rd]?\b|\bexempt", text, re.I):
+        rep.block(f"data/ETHICS.md says '{denied.group(0)}' and names no waiver or exemption: data from people cannot be used "
+                  f"without one of them [C80,E124]")
     return rep
 
 
@@ -1643,10 +1659,16 @@ def current_stage(state: dict) -> str:
     return "DONE"
 
 
-def owned_by_later_stage(state: dict, stage: str, rel: str) -> bool:
+def decision_letter(root: Path) -> bool:
+    """The journal has answered: until then nobody may change the text the researcher signed. [C126]"""
+    text = read_text(root / "review/DECISION_LETTER.md")
+    return words(text) >= 20 and not placeholders(text)
+
+
+def owned_by_later_stage(root: Path, state: dict, stage: str, rel: str) -> bool:
     """True when `rel` is also an input of a stage after `stage` that the project has already reached: that later
-    stage now owns the file (human_review owns manuscript/*.md after review is approved; revision owns it after
-    submission), so an edit there is judged by the later stage's own gate, approval and freeze, and does not make
+    stage now owns the file (human_review owns manuscript/*.md after review is approved; revision owns it once the
+    submission is approved and the journal's letter is there), so an edit there is judged by the later stage's own gate, approval and freeze, and does not make
     `stage`'s earlier pass or approval stale. Files no later reached stage reads (data/, analysis/, results/,
     figures, review/...) still invalidate `stage` at once."""
     cur = current_stage(state)
@@ -1654,11 +1676,12 @@ def owned_by_later_stage(state: dict, stage: str, rel: str) -> bool:
     # a failed gate drops the later passes but not the owner's approvals: the stage after an approved one stays reached
     reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])
     after = STAGES.index(stage) + 1
-    return any(STAGES.index(st) <= reached for st in stages_reading(rel) if STAGES.index(st) >= after)
+    return any(STAGES.index(st) <= reached and (st != "revision" or decision_letter(root))
+               for st in stages_reading(rel) if STAGES.index(st) >= after)
 
 
-def unowned_changes(state: dict, stage: str, changed: List[str]) -> List[str]:
-    return [rel for rel in changed if not owned_by_later_stage(state, stage, rel)]
+def unowned_changes(root: Path, state: dict, stage: str, changed: List[str]) -> List[str]:
+    return [rel for rel in changed if not owned_by_later_stage(root, state, stage, rel)]
 
 
 def _walk_files(root: Path, base: str) -> List[str]:
@@ -1862,14 +1885,18 @@ def manifest_entry_hash(entry: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
+MANIFEST_HEAD = ".ros/manifest_head"  # how many entries, and the last hash: a chain alone cannot show a missing end
+
+
 def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
     """Entries of the hash-chained STAGE_MANIFEST and every chain problem found (bad JSON, gap, edited entry)."""
     path = root / MANIFEST
     cache_key = str(path.resolve())
     stat_sig = ""
+    count, _, head = read_text(root / MANIFEST_HEAD).strip().partition(" ")  # read first: another process may append now
     if hash_cache_usable() and path.is_file():
         try:
-            stat_sig = _stat_key(path.stat())
+            stat_sig = f"{_stat_key(path.stat())} {count} {head}"
             with _MANIFEST_CACHE_LOCK:
                 hit = _MANIFEST_CACHE.get(cache_key)
             if hit is not None and hit[0] == stat_sig:
@@ -1889,6 +1916,9 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
             break
         entries.append(entry)
         prev = entry["hash"]
+    if not problems and count.isdigit() and (len(entries) < int(count) or int(count) and entries[int(count) - 1]["hash"] != head):
+        problems.append(f"{MANIFEST} has lost entries at its end: {count} were recorded, {len(entries)} are there; "
+                        f"restore it together with ledgers/RUN_LOG.csv and {MANIFEST_HEAD} from the same git commit or backup")
     if stat_sig:
         with _MANIFEST_CACHE_LOCK:
             if cache_key not in _MANIFEST_CACHE and len(_MANIFEST_CACHE) >= _MANIFEST_CACHE_MAX:
@@ -1931,6 +1961,8 @@ def _append_manifest_locked(root: Path, event: str, stage: str, **fields) -> str
     path = root / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
     rosio.append_text(path, json.dumps(entry, sort_keys=True) + "\n")
+    if (root / ".ros").is_dir():
+        rosio.atomic_write_text(root / MANIFEST_HEAD, f"{entry['seq']} {entry['hash']}\n")
     with _MANIFEST_CACHE_LOCK:
         _MANIFEST_CACHE.pop(str(path.resolve()), None)
     return entry["hash"]
@@ -2067,6 +2099,11 @@ def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Repor
         rep.block(f"{len(unsigned)} human decision(s) in {MANIFEST} are not signed by the researcher "
                   f"({rosowner.describe(unsigned)}). If the researcher took them (before signatures existed): "
                   f"`rosctl owner-key adopt` in a real terminal. If not, they are void: `rosctl change`, then decide again")
+        others = {e.get("signer") for e in unsigned if e.get("sig")} - {trusted, "", None}
+        if others:
+            rep.block(f"{len(others)} other key(s) signed them ({', '.join(sorted(rosowner.fingerprint(k) for k in others))}); the key on this "
+                      f"computer is {rosowner.fingerprint(trusted)}. If you did not change your key, somebody replaced "
+                      f"{rosowner.key_path().with_suffix('.pub')}: restore it from your backup, and do not adopt")
     lock = state.get("tests_lock")
     digest = tests_lock_digest(lock) if lock else ""
     if digest != recorded_tests_lock(entries):
@@ -2102,7 +2139,7 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
             rep.block(f"{st} approval is not recorded in {MANIFEST} (edited by hand, or recorded before v2.0): the owner "
                       f"re-runs `rosctl approve {st}`")
             continue
-        changed = unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        changed = unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                             fingerprint(root, approval_window(st), cache)))
         if changed:
             shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
@@ -2222,6 +2259,10 @@ def checklist_overrides(root: Path) -> Tuple[List[Dict[str, str]], List[str]]:
             problems.append(f"{where}: removing a checklist item needs a reason of >= {MIN_OVERRIDE_REASON_WORDS} words")
         else:
             valid.append(row)
+    listed = {row.get("manifest") for row in read_csv(root / OVERRIDES)}
+    problems += [f"{OVERRIDES} has lost its row for '{e['event']} {e.get('item_id')}' ({e.get('stage')}, {e.get('at', '')[:10]}): restore "
+                 f"the file from git; an item leaves the checklist only through `rosctl checklist remove`"
+                 for e in entries if e.get("event") in {"checklist-add", "checklist-remove"} and e.get("hash") not in listed]
     return valid, problems
 
 
