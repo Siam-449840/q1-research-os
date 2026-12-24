@@ -763,7 +763,8 @@ def _record_gate(args: argparse.Namespace, root: Path, state: dict, stage: str, 
         if not as_json:
             print(f"{stage} PASSED. Next stage: {current_stage(state)}")
             if stage == "intake":
-                print("Checked: the form of the idea. Whether it is new, sound and possible is judged in the next three stages.")
+                print("Checked: the form of the idea. Not checked yet: DOIs, quotes from the author guide, and whether the idea is new, sound and possible "
+                      "(the next three stages).")
             if stage == "submission":
                 print(SUBMIT_YOURSELF)
         return 0
