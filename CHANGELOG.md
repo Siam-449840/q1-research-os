@@ -64,6 +64,7 @@ button was pressed. What broke was fixed at its cause.
 - A project made from a write-protected copy of the OS can be written. Before, `rosctl init` stopped halfway.
 - Windows: the Desktop launcher, `rosctl` and the windows the Studio opens work when your user or folder name has letters
   outside English (Bangla, accents). CI now installs the program on empty Linux, macOS and Windows computers.
+- The Studio opens at once on a Mac without a quick name service (offline, some offices). It could wait half a minute before.
 
 **Proven by breaking it on purpose**
 - `rosctl selftest [--live]` (Studio: *Test this program*) runs every test of this copy again in throwaway projects, and

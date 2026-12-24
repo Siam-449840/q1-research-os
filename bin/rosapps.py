@@ -31,6 +31,7 @@ import webbrowser
 from collections import Counter
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from socketserver import TCPServer
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
@@ -296,6 +297,11 @@ class AppServer(ThreadingHTTPServer):
         self.app = app
         self.routes = routes
         self.token = token or secrets.token_urlsafe(24)
+
+    def server_bind(self) -> None:
+        """HTTPServer.server_bind without its name lookup, which can hold the start for half a minute on macOS."""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     @property
     def url(self) -> str:

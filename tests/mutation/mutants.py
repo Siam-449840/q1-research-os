@@ -1051,6 +1051,7 @@ PHASES = {'v1.5': {'tests': None,
                    ('bin/rosctl.py', '    if marker:\n        return f"running inside an AI agent session', '    if False:\n        return f"running inside an AI agent session')]},
  'studio_apps': {'tests': ['tests.test_apps', 'tests.test_studio', 'tests.test_v4_apps_http'],
                  'mutants': [
+                  ('bin/rosapps.py', '        TCPServer.server_bind(self)\n', '        ThreadingHTTPServer.server_bind(self)\n'),
                      ('bin/rosapps.py', '    if not hermes_enabled(env):', '    if False:'),
                      ('bin/rosapps.py', '        if not self._host_ok():', '        if False:'),
                      ('bin/rosapps.py', '        if not self._origin_ok():', '        if False:'),

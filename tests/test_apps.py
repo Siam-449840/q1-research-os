@@ -147,6 +147,13 @@ class ServerCase(ProjectCase):
 
 
 class TestStudioServer(ServerCase):
+    def test_the_server_starts_without_asking_the_name_service(self):
+        """Python's HTTPServer looks up the name of 127.0.0.1; on a Mac without a quick name service that takes half a minute."""
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("name lookup")):
+            server = rosapps.AppServer(0, "studio", {})
+        self.addCleanup(server.server_close)
+        self.assertEqual((server.server_name, server.server_port), ("127.0.0.1", server.server_address[1]))
+
     def test_server_binds_locally_and_checks_token_and_host(self):
         base = self.start("studio", rosctl.studio_routes(self.proj))
         self.assertTrue(base.startswith("http://127.0.0.1:"))
