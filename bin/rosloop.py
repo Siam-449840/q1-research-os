@@ -79,8 +79,8 @@ def track_problems(root: Path, state: dict, entries: List[dict]) -> List[str]:
                    f"runs `rosctl track set A|B --reason \"...\"` [C104]")
     declared = proposal_track(read_text(root / PROPOSAL))
     if declared and declared != track:
-        out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: tracks change "
-                   f"only through the owner's `rosctl track set` [C104]")
+        out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: write "
+                   f"'Proposal track: {track}' there; to change the track itself, the owner runs `rosctl track set` [C104]")
     if track == "B" and (root / BRIEF).exists():
         out.append(f"{BRIEF} exists but this is a Track B project (the researcher's proposal is the intake input): "
                    f"remove it, or the owner switches tracks with `rosctl track set A` [C104]")

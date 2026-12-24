@@ -272,6 +272,14 @@ class TestHumanSteps(ProjectCase):
         quiet(rosctl.main, ["change", "--reason", "nothing new since the last change"])
         self.assertEqual(path.read_text(encoding="utf-8"), whole)
 
+    def test_a_review_that_says_proceed_and_must_change_is_pointed_out(self):
+        text = "Reviewer: A. Person\nVerdict: proceed\n" + " ".join(f"point{i} is argued here" for i in range(60))
+        self.write("review/PRE_REVIEW_literature.md", text)
+        said = lambda: [w for w in rosstages.check_pre_review(self.proj, "literature").warnings if "must change" in w]
+        self.assertEqual(said(), [])
+        self.write("review/PRE_REVIEW_literature.md", text + "\n## What must change\n1. The search.\n")
+        self.assertEqual(len(said()), 1)
+
     def test_migrate_names_a_damaged_state_file(self):
         (self.proj / rosctl.STATE_FILE).write_text('{"version": 3, "passed": {', encoding="utf-8")
         with contextlib.redirect_stderr(io.StringIO()) as err:

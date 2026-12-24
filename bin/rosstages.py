@@ -1541,6 +1541,8 @@ def check_pre_review(root: Path, stage: str) -> Report:
     if not verdict or verdict.group(1).lower() != "proceed":
         rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
                   f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")
+    elif re.search(r"\bmust (?:be )?(?:change|fix)", text, re.I):
+        rep.warn(f"{rel} says 'proceed' and also what must change: read those points before you approve [C68]")
     return rep
 
 
