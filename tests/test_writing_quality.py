@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_rosctl import EXAMPLE, ProjectCase, quiet, rosctl  # noqa: E402
+import rosstages  # noqa: E402
 
 rosmanu, rosreview = rosctl.rosmanu, rosctl.rosreview
 
@@ -285,6 +286,18 @@ class TestAbstract(WritingCase):
         self.assertEqual(rep.blockers, [])
         for words in ("what the study asks", "without its uncertainty", "no main limitation"):
             self.assertTrue(any(words in w for w in rep.warnings), words)
+
+    def test_numbers_in_words_with_an_exponent_and_with_an_interval_name(self):
+        for text, want in (("Twenty-four plots", ["24"]), ("One hundred and twenty-four fields", ["124"]), ("five thousand", ["5000"]),
+                           ("twelve thousand three hundred", ["12300"]), ("one of them", []), ("two or three", ["2", "3"])):
+            self.assertEqual(rosstages.number_words(text), want, text)
+        same = lambda a, b: rosstages.says_number(rosstages.result_numbers(a)[0], rosstages.result_numbers(b))
+        self.assertTrue(same("1.5e-3", "0.0015"))
+        self.assertFalse(same("1.5e-3", "1.5e3"))
+        self.assertTrue(same("-12.5%", "12.5%"))
+        for name in ("95% highest-density interval", "95% t-interval", "95% CI", "95% credible interval"):
+            self.assertEqual(rosstages.result_numbers(name), [], name)
+        self.assertEqual(rosstages.result_numbers("95% of plots"), ["95%"])
 
     def test_a_structured_abstract_keeps_its_labels(self):
         text = PAPER.replace("## Abstract\n\n", "## Abstract\n\n### Background\n\nHeat. ").replace("Yield fell", "\n\n### Results\n\nYield fell", 1)

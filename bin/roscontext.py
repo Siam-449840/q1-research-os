@@ -276,14 +276,16 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " ... (more at that line)"
 
 
-def _labelled(root: Path, rel: str, prefix: str) -> Dict[str, str]:
+def _labelled(root: Path, rel: str, prefix: str, defined_only: bool = False) -> Dict[str, str]:
     """{label: "`file:line` own words"} for the first definition of every RQ1/H1/A1 in a file, copied, not summarised."""
     text = protocol_core(root) if rel.startswith("protocol/") else read_text(root / rel)
     # an RQ1 inside the template's <...> is no definition; lines keep their numbers
     text = re.sub(r"<(?=[A-Za-z])[^<>]*>", lambda ph: re.sub(r"[^\n]", " ", ph[0]), text)
     out: Dict[str, str] = {}
     for label in sorted(set(re.findall(rf"\b{prefix}\d+\b", text)), key=lambda x: int(x[len(prefix):])):
-        m = re.search(rf"\b{label}\b\**\s*[:|.(]", text) or re.search(rf"\b{label}\b", text)
+        m = re.search(rf"\b{label}\b\**\s*[:|.(]", text) or (None if defined_only else re.search(rf"\b{label}\b", text))
+        if not m:
+            continue
         rest = text[m.start():]
         end = re.search(rf"\n\s*\n|\n\s*(?:[-*#|]|\d+\.)|(?<=[;.|\s]){prefix}(?!{label[len(prefix):]}\b)\d+\b", rest[len(label):])
         own = rest[:len(label) + end.start()] if end else rest
@@ -304,7 +306,9 @@ def research_memory(root: Path, stage: str, state: dict) -> List[str]:
     found = 0
     for prefix in ("RQ", "H", "A"):
         items = {} if blind or prefix == "A" else _labelled(root, "PROPOSAL.md", prefix)
-        items.update(_labelled(root, "protocol/PROTOCOL.md", prefix))  # the frozen protocol wins over the proposal
+        frozen = _labelled(root, "protocol/PROTOCOL.md", prefix)
+        items.update({k: v for k, v in frozen.items() if k not in items})
+        items.update(_labelled(root, "protocol/PROTOCOL.md", prefix, defined_only=True))  # the frozen protocol wins, but 'as in RQ1' defines nothing
         done = {r.get("analysis_id"): r.get("status", "") for r in read_csv(root / "ledgers/PROTOCOL_EXECUTION.csv")}
         for label, text in items.items():
             lines.append(f"- {text}" + (f" [{done[label]}]" if done.get(label) else ""))

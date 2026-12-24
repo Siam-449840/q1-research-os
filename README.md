@@ -373,7 +373,7 @@ Copy-paste prompts: [docs/WORKFLOW.md](docs/WORKFLOW.md) · Stage playbooks: [`s
 | `rosctl search "<query>" [--source S] [--purpose P] [--year-from Y]` | searches built-in open APIs (`openalex`, `crossref`, `semantic_scholar`, `arxiv`, `pubmed`, `europe_pmc`, `dblp`, `hal`, `core`) or optional paper-search source, saves raw output, logs `SEARCH_LOG.csv` (`C16`–`C19`) | search fails or blocked source (nothing logged) |
 | `rosctl quick search\|snowball\|verify\|promote [...]` | 5-minute lightweight exploratory mode outside any project (stamped `UNGATED_EXPLORATORY` + SHA-256 manifest; `promote` imports verified raw search JSON into a real project's `SEARCH_LOG.csv`, `C138`) | blocked source, duplicate promotion, tampered manifest, or unpromoted leak in gated folders |
 | `rosctl snowball <DOI\|@citekey>... [--direction both\|citing\|references] [--limit N]` | forward/backward citation snowballing (OpenAlex + Semantic Scholar fallback) with co-citation counts, `refs.bib`/screening markers, raw JSON, and `SEARCH_LOG.csv` logging | invalid seed or all APIs fail |
-| `rosctl screen init\|import\|decide\|prisma\|check [...]` | structured literature screening ledger (`ledgers/SCREENING_LOG.csv`) with DOI+title dedup guard, mandatory exclusion reasons, and SHA-256-verified `literature/PRISMA_FLOW.md` (`C133`) | missing exclusion reason, pending records, or PRISMA count mismatch |
+| `rosctl screen init\|import\|show\|decide\|prisma\|check [...]` | structured literature screening ledger (`show`: the abstracts from OpenAlex) (`ledgers/SCREENING_LOG.csv`) with DOI+title dedup guard, mandatory exclusion reasons, and SHA-256-verified `literature/PRISMA_FLOW.md` (`C133`) | missing exclusion reason, pending records, or PRISMA count mismatch |
 | `rosctl zotero ping\|list\|push [keys...] [--with-pdf]` | loopback-only Zotero 7 desktop Connector (`127.0.0.1:23119`) pushing verified `refs.bib` entries and optional local legal PDFs | unverified/retracted ref or Zotero desktop offline |
 | `rosctl add-ref <DOI> [<DOI> ...]` | fetches official BibTeX, assigns citekey, verifies metadata, Crossref+OpenAlex retractions, superseded preprints, and OpenReview acceptance (`C01`–`C04`, `C134`) | DOI does not resolve |
 | `rosctl fetch-text <citekey> ...` | legal full-text ladder (local PDF → Zotero → OpenAlex OA → Semantic Scholar → Europe PMC → HAL → Zenodo → Unpaywall → CORE → abstract) with `ACCESS:` + `VERSION:` + PDF preflight & content-mismatch checks (`C63`, `C100`, `C135`) | shadow library, mismatch/garbled PDF, or no legal text |
@@ -519,8 +519,8 @@ control, or any control lacks a live implementation or passing test.
 
 ## 14. Evidence: tests, mutation suite, pilot, platforms
 
-- **Automated tests:** **1018 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
-- **Targeted mutation testing:** **1177 mutants** across **74 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
+- **Automated tests:** **1035 tests** (`python3 -m unittest discover -s tests`, covering unit, control, red-team, audit-hardening, skills consistency, versioned prompts, multi-brain parity, AST outbound data-flow audit, desktop/bundle completeness, and end-to-end fault injection).
+- **Targeted mutation testing:** **1191 mutants** across **74 phases** (`python3 tests/mutation/run.py --workers 4`), executed against isolated clean git worktrees (`100%` kill rate required; `TIMEOUT` counts as failure; `tests/test_mutation_harness.py` verifies every target occurs exactly once).
 - **Competitive audit & benchmark:** Full static audit of 9 peer research-agent repositories ([CAPABILITY_MATRIX.md](docs/competitors/CAPABILITY_MATRIX.md), [LICENCES.md](docs/competitors/LICENCES.md)) and live public-topic benchmark ([BENCHMARK.md](docs/competitors/BENCHMARK.md): **4/4** adversarial references caught fail-closed vs `0/4`–`1/4` in tested competitors, plus unique end-to-end number provenance, GRIM/CI math checks, and tamper-checked PRISMA 2020 screening).
 - **Behavioral integrity eval:** `rosctl eval run --brain deterministic` passes **10/10** synthetic adversarial scenarios offline (`C141`); live multi-LLM runs are strictly opt-in (`--live`) and recorded transparently when executed.
 - **Prompt & failure-mode evaluation:** Recorded deterministic strong-vs-weak brain transcripts on a temp copy of `examples/agriculture-rice-yield-transfer/` (`docs/v4/PROMPT_EVAL.md`, `docs/v4/NEW_FAILURE_MODES.md`, `docs/v4/VALIDATION_REPORT.md`).
@@ -615,7 +615,7 @@ q1-research-os/
 ├── templates/    project skeleton copied by `rosctl init`
 ├── examples/     worked proposal (`agriculture-rice-yield-transfer`)
 ├── docs/         WORKFLOW · GUIDE_BN · SETUP_GUIDE · PLAYBOOK · PROPOSAL_GUIDE · ERROR_CONTROL_MATRIX · DATA_FLOWS · v4/ · competitors/
-├── tests/        1018 automated tests + mutation/ (1177 mutants across 74 phases)
+├── tests/        1035 automated tests + mutation/ (1191 mutants across 74 phases)
 └── install.sh · install.ps1 · tools.lock · RELEASE_POLICY.md · CHANGELOG.md · CITATION.cff · LICENSE
 ```
 

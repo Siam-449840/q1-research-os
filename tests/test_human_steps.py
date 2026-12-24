@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import re
 import subprocess
 import sys
@@ -59,6 +60,10 @@ class TestHumanSteps(ProjectCase):
         for bad in ("No consent was obtained from anybody.", "Consent was never asked.", "They worked without any written consent.",
                     "We did not ask for consent."):
             self.assertRegex(check(bad), r"names no waiver or exemption.*C80", bad)
+        for kept in ("No interview took place without written consent, which each participant signed.", "Nobody was interviewed without consent.",
+                     "If a participant did not consent, no interview took place."):
+            self.assertEqual(check(kept), "", kept)
+        self.assertIn("without any consent", check("No board was asked. They were interviewed without any consent."))
         self.assertIn("where the data come from", check("Written consent was obtained.", origin=""))
         self.assertIn("needs an ethics approval", check("Written consent was obtained.", ethics=""))
 
@@ -241,6 +246,48 @@ class TestHumanSteps(ProjectCase):
             quiet(rosctl.main, ["search", "q", "--limit", "40"])
         self.assertEqual(ran.call_args[0][-1], 40)
 
+    def test_an_output_record_nobody_confirmed_blocks_until_the_command_runs_again(self):
+        cmd = ["run", "--", sys.executable, "-c", "open('results/a.csv','w').write('a\\n1\\n')"]
+        (self.proj / "results").mkdir(exist_ok=True)
+        quiet(rosctl.main, cmd)
+        self.assertEqual(self.verify()[0], 0)
+        ledger = self.proj / rosctl.OUTPUT_MANIFEST
+        size, row = ledger.stat().st_size, json.loads(ledger.read_text(encoding="utf-8").splitlines()[-1])
+        self.write("results/a.csv", "a\n999\n")
+        row["outputs"] = {"results/a.csv": rosctl.sha256_file(self.proj / "results/a.csv")}
+        ledger.write_text(ledger.read_text(encoding="utf-8") + json.dumps(row) + "\n", encoding="utf-8")  # forged row and mark
+        self.write(f"{rosstages.WRITING}/{ledger.name}", str(size))
+        self.assertIn("results/a.csv: recorded while rosctl was being stopped", self.verify()[1])
+        quiet(rosctl.main, ["run", "--", sys.executable, "-c", "open('results/b.csv','w').write('b\\n1\\n')"])
+        code, out = self.verify()
+        self.assertEqual((code, "results/a.csv: recorded while" in out, "results/b.csv" in out), (1, True, False), out)
+        quiet(rosctl.main, cmd)
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_a_made_up_reference_row_is_never_taken_over(self):
+        ledger = self.proj / rosctl.rosrefs.LEDGER
+        self.write(rosctl.rosrefs.LEDGER.as_posix(), "citekey,status\n")
+        rosstages.seal(self.proj, [rosctl.rosrefs.LEDGER.as_posix()])
+        size = ledger.stat().st_size
+        ledger.write_text(ledger.read_text(encoding="utf-8") + "fake2024,verified\n", encoding="utf-8")
+        self.write(f"{rosstages.WRITING}/{ledger.name}", str(size))
+        self.assertIn("REFERENCE_VERIFICATION.csv was edited outside rosctl", self.verify()[1])
+
+    def test_a_journal_letter_with_an_address_opens_the_revision(self):
+        letter = "From: Editorial Office <editor@journal.example>\n\n" + "The reviewers ask for more detail; the date is TBD. " * 5
+        for text, opened in ((letter, True), ("# Decision letter\n\n<the decision letter, pasted unchanged>\n" + "word " * 30, False), ("Too short.", False)):
+            self.write("review/DECISION_LETTER.md", text)
+            self.assertIs(rosstages.decision_letter(self.proj), opened, text[:40])
+
+    def test_a_checklist_command_killed_half_way_can_be_repeated(self):
+        add = ["checklist", "add", "protocol", "--text", "confirm that the map matches the paper"]
+        with mock.patch.object(rosctl.rosauto, "append_row", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            quiet(rosctl.main, add)
+        self.assertIn("has lost its row", self.blockers(rosctl.check_checklist_overrides(self.proj)))
+        self.assertEqual(quiet(rosctl.main, add)[0], 0)
+        self.assertEqual(self.blockers(rosctl.check_checklist_overrides(self.proj)), "")
+        self.assertEqual([r["item_id"] for r in rosctl.read_csv(self.proj / rosctl.OVERRIDES)], ["P01"])
+
     def test_what_is_typed_after_a_no_by_mistake_is_not_saved(self):
         for typed in (["my secret pass phrase", "I APPROVE literature"], ["my secret pass phrase", "", "no"], ["yes", ""]):
             with mock.patch("builtins.input", side_effect=typed):
@@ -263,6 +310,95 @@ class TestHumanSteps(ProjectCase):
             self.assertEqual(quiet(rosctl.main, ["approve", "literature"])[0], 1)
         self.assertIn("[checks] read the three papers", rosctl.sent_back(self.proj, rosctl.load_state(self.proj), "literature")[0])
 
+    def test_every_point_of_the_newest_return_is_shown_and_older_ones_are_counted(self):
+        def back(*points):
+            with mock.patch("builtins.input", side_effect=[*points, "", "yes"]):
+                quiet(lambda: rosctl.send_back(self.proj, stage, "H01"))
+        stage = rosctl.current_stage(rosctl.load_state(self.proj))
+        with mock.patch.object(rosctl, "packet_fingerprint", return_value="a" * 64):
+            back("an old point here")
+        back(*(f"point number {i} here" for i in range(12)))
+        out = quiet(rosctl.main, ["next"])[1]
+        self.assertEqual([out.count(f"point number {i} here") for i in range(12)], [1] * 12)
+        self.assertNotIn("an old point here", out)
+        self.assertIn("(1 older point(s) from earlier rounds: review/RETURNED.md)", out)
+
+    def test_the_verdict_and_the_table_of_closest_works_agree(self):
+        def found(verdict, overlap="direct"):
+            rep = rosctl.Report("literature")
+            rosstages._check_verdict(self.proj, verdict, [{"citekey": "dewit2010", "overlap_with_us": overlap}], rep, rep.block)
+            return " ".join(rep.blockers)
+        near = "# V\n\n## Closest work\n\nThe nearest is [@dewit2010].\n"
+        self.assertEqual(found(near), "")
+        self.assertIn("@dewit2010 closest work, but", found(near, "none"))
+        self.assertIn("@gone2011 closest work, but", found(near.replace("dewit2010", "gone2011")))
+        for text, wrong in (("This is the first study ever of it.", True), ("Nobody has done it before.", True), ("It has never been studied.", True),
+                            ("To our knowledge no study has compared them.", False), ("The search found that no study has compared them.", False),
+                            ("The first step is a plain rule.", False)):
+            self.assertEqual("a search cannot prove it" in found(f"# V\n\n## Verdict\n\n{text}\n"), wrong, text)
+
+    def test_papers_found_through_citations_without_a_decision_are_named(self):
+        self.write("ledgers/SNOWBALL_CANDIDATES.csv", "candidate_id,title,doi,in_refs_bib,screening_decision\n"
+                   "1,Near one,10.1/A,no,\n2,Ours,10.1/b,yes,\n3,Decided,10.1/c,no,exclude\n4,Logged,10.1/d,no,\n")
+        self.write("ledgers/SCREENING_LOG.csv", "record_id,title,doi\nR1,Logged,10.1/D\n")
+        warned = " ".join(rosctl.stage_literature(self.proj, {}).warnings)
+        self.assertIn("1 paper(s) found through citations have no decision (first: 'Near one')", warned)
+
+    def screening(self, *rows):
+        head = ",".join(rosstages.rosscreen.SCREENING_HEADER) + "\n"
+        self.write("ledgers/SCREENING_LOG.csv", head + "".join(f"R{i:05d},{r}\n" for i, r in enumerate(rows, 1)))
+
+    def test_one_paper_has_one_decision(self):
+        a, b = "Yield 2014-2017,10.1/A,2020,x,title_abstract", "Yield 2014\u20132017,,2020,y,title_abstract"
+        for first, second, wrong in (("include,", "include,", True), ("exclude,other crop", "include,", True), ("exclude,other crop", "exclude,other crop", False),
+                                     ("include,", "duplicate,of R1", False)):
+            self.screening(f"{a},{first},,", f"{b},{second},,")
+            self.assertEqual("are the same paper" in self.blockers(rosstages.rosscreen.check_screening(self.proj)), wrong, (first, second))
+        self.screening(f"{a},include,,,", f"{b},include,,,")
+        self.assertIn("are the same paper", " ".join(rosstages.rosscreen.check_screening(self.proj, approved=True).warnings))
+
+    def test_a_range_does_not_turn_duplicates_into_included_papers(self):
+        self.screening("A,10.1/a,2020,x,title_abstract,pending,,,", "A,10.1/a,2020,y,dedup,duplicate,of R00001,,")
+        code, out = quiet(rosctl.main, ["screen", "decide", "--id", "R00001-R00002", "--decision", "include"])
+        self.assertEqual((code, "R00002 is marked as a duplicate" in out), (2, True), out)
+        self.assertEqual(quiet(rosctl.main, ["screen", "decide", "--id", "R00002", "--decision", "include"])[0], 0)
+
+    def test_screen_show_prints_the_abstracts_of_pending_records(self):
+        self.screening("A,10.1/A,2020,x,title_abstract,pending,,,", "B,10.1/b,2020,x,title_abstract,exclude,other crop,,", "C,,2020,x,title_abstract,pending,,,")
+        answer = json.dumps({"results": [{"doi": "https://doi.org/10.1/a", "abstract_inverted_index": {"Maize": [0], "fell": [1]}}]})
+        with mock.patch.object(rosctl.rosrefs, "http_fetch", return_value=(200, answer)) as asked:
+            code, out = quiet(rosctl.main, ["screen", "show"])
+        self.assertEqual((code, "Maize fell" in out, "R00002" in out, out.count("no abstract at OpenAlex")), (0, True, False, 1), out)
+        self.assertIn("doi%3A10.1%2Fa&", asked.call_args[0][0])
+        with mock.patch.object(rosctl.rosrefs, "http_fetch", return_value=(503, "")):
+            self.assertEqual(quiet(rosctl.main, ["screen", "show", "--id", "R00001"])[0], 1)
+
+    def test_next_never_tells_the_ai_to_write_the_researchers_part(self):
+        form = (rosctl.FRAMEWORK_ROOT / "templates/project/understanding/UNDERSTANDING.md").read_text(encoding="utf-8")
+        self.write("understanding/UNDERSTANDING.md", form)
+        lines = form.splitlines()
+        whose = {}
+        for i, ln in enumerate(lines, 1):
+            if ln.startswith("## "):
+                head = ln
+            elif "<" in ln and "<!--" not in ln:
+                whose[head] = rosctl.next_action(self.proj, "understanding", [f"understanding/UNDERSTANDING.md:{i}: placeholder '<x>'"])["who"]
+        self.assertEqual((whose["## In my own words"], whose["## What I do not know yet"], whose["## Core concepts"]), ("researcher", "researcher", "ai"), whose)
+        act = rosctl.next_action(self.proj, "understanding", ["review/PRE_REVIEW_understanding.md:48: needs 'Verdict: proceed'"])
+        self.assertIn("review/PRE_REVIEW_understanding.md from line 1", " ".join(act["read"]) + "review/PRE_REVIEW_understanding.md from line 1" * (not act["file"]))
+
+    def test_an_abstract_only_note_is_old_when_the_full_text_has_come(self):
+        self.write("refs/refs.bib", "@article{k1,\n title={T},\n doi={10.1/x}\n}\n")
+        self.write("understanding/UNDERSTANDING.md", "# U\n\n## Core concepts\n\n- Yield fell in dry years (abstract read only) [@k1]\n")
+        for access, old in (("full-text", True), ("abstract-only", False)):
+            self.write("literature/text/k1.txt", f"ACCESS: {access}\n\nText.\n")
+            self.assertEqual("its full text is saved now" in " ".join(rosctl.stage_understanding(self.proj, {}).warnings), old, access)
+
+    def test_numbers_are_looked_for_in_the_source(self):
+        text = "Yields rose by 38.1% in 1,250 fields; twenty-four sites."
+        self.assertEqual(rosstages.numbers_not_in("38.1% of 1250 fields at 24 sites in 2010", text), [])
+        self.assertEqual(rosstages.numbers_not_in("83.1% and 99%", text), ["83.1", "99"])
+
     def test_the_ai_s_own_text_and_the_ai_itself_as_reviewer_are_found(self):
         concepts = "".join(f"- Concept {i}: soil water held in layer {i} limits what a root can take up in dry weeks [@k{i}]\n" for i in range(9))
         plain = re.sub(r" \[@k\d\]", "", concepts)
@@ -279,6 +415,12 @@ class TestHumanSteps(ProjectCase):
             self.write("review/PRE_REVIEW_literature.md", f"Reviewer: {name}\nVerdict: proceed\n" + " ".join(f"point{i} argued" for i in range(99)))
             found = " ".join(rosstages.check_pre_review(self.proj, "literature").blockers)
             self.assertEqual("already worked on this project" in found, blocked, name)
+        for logged, name, blocked in (("claude-sonnet-4-5-20250929", "Claude Sonnet 4.5", True), ("claude-opus-5-6[1m]", "claude-opus-5-6", True),
+                                      ("gpt-5", "OpenAI GPT-5", True), ("gpt-5", "gpt-5.5", False)):
+            with mock.patch.object(rosstages, "_authoring_ai_rows", return_value=[{"model": logged, "tool": "t"}]):
+                self.write("review/PRE_REVIEW_literature.md", f"Reviewer: {name}\nVerdict: proceed\n" + " ".join(f"point{i} argued" for i in range(99)))
+                found = " ".join(rosstages.check_pre_review(self.proj, "literature").blockers)
+            self.assertEqual("already worked on this project" in found, blocked, (logged, name))
 
     def test_the_reviewer_is_named_before_the_questions_and_the_hidden_text_before_the_signature(self):
         self.write("review/PRE_REVIEW_literature.md", "**Reviewer:** Prof. Rahman\nVerdict: proceed\n")
@@ -367,7 +509,8 @@ class TestHumanSteps(ProjectCase):
                 {"citekey": "far", "overlap_with_us": "none"}]
         self.write("literature/text/near2.txt", "ACCESS: abstract-only\n\nWhat they found.\n")
         rosstages._check_closest_numbers(self.proj, rows, rep)
-        self.assertEqual([w.split("'")[1] for w in rep.warnings], ["near1"])
+        self.assertIn("only the abstract of near2 was read", rep.warnings[0])
+        self.assertEqual([w.split("'")[1] for w in rep.warnings[1:]], ["near1"])
         head = ",".join(rosstages.rosscreen.SCREENING_HEADER) + "\n"
         for reason, named in (("Title: another crop", True), ("another crop in the abstract", False)):
             self.write("ledgers/SCREENING_LOG.csv", head + f"R00001,X,10.1/x,2020,openalex,title_abstract,exclude,{reason},,\n")
@@ -389,6 +532,12 @@ class TestHumanSteps(ProjectCase):
         self.write("constraints.txt", "joblib==1.4.2\n")
         self.assertNotIn("not pinned", said())
         self.assertIn("dependency 'joblib' (pypi) not verified", said())
+
+    def test_a_registry_that_gives_no_answer_accuses_no_package(self):
+        self.write("requirements.txt", "wrapt==1.17.0\n")
+        for status, said in (("error_bad_response", "gave no usable answer"), ("not_found", "possible hallucinated")):
+            self.write(rosctl.rosrefs.DEP_LEDGER.as_posix(), f"package,ecosystem,status\nwrapt,pypi,{status}\n")
+            self.assertIn(said, " ".join(rosctl.check_environment(self.proj).blockers))
 
     def test_rosctl_leaves_no_untracked_lock(self):
         subprocess.run(["git", "init", "-q"], cwd=self.proj, check=True)

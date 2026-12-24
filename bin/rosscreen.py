@@ -18,10 +18,12 @@ import csv
 import hashlib
 import json
 import re
+import urllib.parse
 from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+import rosauto
 import rosio
 from rosbase import Report, atomic_open, now_utc, read_csv, read_text, sha256_file
 import rosrefs
@@ -243,6 +245,9 @@ def record_decisions(
     if not chosen:
         raise ValueError("no record given")
     targets = [r for r in rows if r.get("record_id") in chosen]
+    twins = [r["record_id"] for r in targets if r.get("decision") == "duplicate"] if dec in {"include", "exclude"} and len(targets) > 1 else []
+    if twins:
+        raise ValueError(f"{', '.join(twins[:5])} is marked as a duplicate: leave it out of the list, or decide it alone if that mark is wrong [C133]")
     for target in targets:
         target["decision"] = dec
         target["stage_screened"] = st
@@ -253,6 +258,28 @@ def record_decisions(
             target["notes"] = notes.strip()
     _write_rows(path, rows)
     return targets
+
+
+SHOW_AT_ONCE, ABSTRACT_WORDS = 25, 150
+
+
+def abstracts(root: Path, record_ids: str, fetch: rosrefs.Fetch) -> List[Tuple[Dict[str, str], str]]:
+    """The records with their abstracts from OpenAlex, one request for all: no search source hands its abstracts over."""
+    rows = read_csv(root / SCREENING_LEDGER)
+    chosen = expand_ids(record_ids, [r.get("record_id") or "" for r in rows]) if record_ids else \
+        [r["record_id"] for r in rows if r.get("decision") == "pending"]
+    picked = [r for r in rows if r.get("record_id") in set(chosen)][:SHOW_AT_ONCE]
+    dois = [rosrefs.norm_doi(r["doi"]) for r in picked if r.get("doi") and not re.search(r"[|,\s]", r["doi"])]
+    found: Dict[str, str] = {}
+    if dois:
+        url = "https://api.openalex.org/works?" + urllib.parse.urlencode(
+            {"filter": "doi:" + "|".join(dois), "per-page": str(SHOW_AT_ONCE), "select": "doi,abstract_inverted_index"})
+        status, body = fetch(url, {"Accept": "application/json"})
+        if status != 200:
+            raise RuntimeError(f"OpenAlex answered HTTP {status}: no abstract could be fetched; run it again")
+        for work in json.loads(body).get("results") or []:
+            found[rosrefs.norm_doi(work.get("doi") or "")] = rosauto.abstract_from_openalex(work)
+    return [(r, found.get(rosrefs.norm_doi(r.get("doi") or ""), "")) for r in picked]
 
 
 def prisma_counts(root: Path) -> Dict[str, object]:
@@ -338,11 +365,17 @@ def write_prisma_flow(root: Path) -> Tuple[Path, Dict[str, object]]:
     return out, counts
 
 
-def check_screening(root: Path) -> Report:
+def check_screening(root: Path, approved: bool = False) -> Report:
     """Fail-closed verifier for SCREENING_LOG.csv and PRISMA_FLOW.md arithmetic integrity. [C133, E151]"""
     rep = Report("literature screening")
     ledger = root / SCREENING_LEDGER
     prisma = root / PRISMA_DOC
+    known = {(r.get(f) or "").strip().lower() for r in (read_csv(ledger) if ledger.is_file() else []) for f in ("doi", "title")}
+    unseen = [r for r in read_csv(root / "ledgers/SNOWBALL_CANDIDATES.csv") if not (r.get("screening_decision") or "").strip()
+              and (r.get("in_refs_bib") or "").strip().lower() != "yes" and (r.get("doi") or r.get("title") or "").strip().lower() not in known]
+    if unseen:
+        rep.warn(f"{len(unseen)} paper(s) found through citations have no decision (first: '{(unseen[0].get('title') or '')[:70]}'): one of them may be "
+                 f"your study. rosctl screen import, then decide each [C133,E17]")
     if not ledger.is_file():
         if prisma.is_file():
             rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
@@ -392,6 +425,19 @@ def check_screening(root: Path) -> Report:
     if titles:
         rep.warn(f"{SCREENING_LEDGER}: {len(titles)} record(s) excluded on the title alone ({', '.join(titles[:3])}...): read the abstract of "
                  f"every one that comes near your question, and say in the methods that the others were judged by title [C133]")
+
+    first: Dict[str, Dict[str, str]] = {}
+    for r in rows:
+        if r.get("decision", "").lower() not in {"include", "exclude"}:
+            continue
+        doi, title = rosrefs.norm_doi(r.get("doi", "")), rosrefs.norm_title(r.get("title", ""))
+        for k in filter(None, (doi, f"{title}|{r.get('year', '')}" if title else "")):
+            other = first.setdefault(k, r)
+            if other is not r and (r["decision"].lower(), other["decision"].lower()) != ("exclude", "exclude"):
+                # an approval given before this rule existed is shown, not reopened
+                (rep.warn if approved else rep.block)(f"{SCREENING_LEDGER}: {other['record_id']} ({other['decision']}) and {r['record_id']} ({r['decision']}) are the same paper: "
+                          f"keep one decision and mark the other record as duplicate [C133, E151]")
+                break
 
     counts = prisma_counts(root)
     if counts["screened"] != counts["included"] + counts["excluded_total"] + counts["pending"]:

@@ -1043,7 +1043,8 @@ QUOTA_RE = re.compile(
 NO_PERMISSION_RE = re.compile(
     r"permission[^.\n]{0,40}\b(?:hasn.t|haven.t|not|wasn.t)\b[^.\n]{0,20}\bgranted|\bgrant (?:me )?(?:write |edit |file |shell |the )?permission|"
     r"\b(?:shell |bash )?(?:commands?|edits?|operations?)\b[^.\n]{0,80}\b(?:need|requires?|blocked because)\b[^.\n]{0,30}\b(?:approval|permission)|"
-    r"\bneeds? (?:shell|bash|write) (?:approval|permission)", re.I)
+    r"\bneeds? (?:shell|bash|write) (?:approval|permission)|\bpermission to use \w+ (?:has been|was) denied", re.I)
+OWNER_STEP_RE = re.compile(r"\b(?:owner|researcher|ethics)\b|rosctl approve", re.I)  # the natural end of a stage, or a sentence about the study
 NO_PERMISSION = ("the AI had no permission to change files or run commands, so nothing was done. Open it in its own window (it asks you there), "
                  "or allow it to work alone in its own settings (Claude Code: auto mode)")
 
@@ -1088,7 +1089,7 @@ def clear_checkpoint(root: Path) -> None:
 def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int]) -> dict:
     """Classify how a brain's run ended and keep the evidence: paused (quota), stopped (error) or finished."""
     hit = quota_hit(lines)
-    refused = not hit and any(NO_PERMISSION_RE.search(ln) for ln in lines[-60:])
+    refused = not hit and any(NO_PERMISSION_RE.search(ln) and not OWNER_STEP_RE.search(ln) for ln in lines[-60:])
     status = "paused_quota" if hit else ("finished" if code == 0 and not refused else "stopped_error")
     return save_checkpoint(root, {**cp, "status": status, "reason": hit or (NO_PERMISSION if refused else f"exit code {code}" if code else ""),
                                   "tail": [ln[:400] for ln in lines[-40:]], "ended": time.time()})

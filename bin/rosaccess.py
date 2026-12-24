@@ -262,7 +262,7 @@ def _pdf_to_text(data: bytes) -> str:
 
 def xml_to_text(xml: str) -> str:
     """Plain text with one line per paragraph or title, so that a quote can be named by its line."""
-    parts = re.split(r"</(?:p|title|article-title|abstract|td|caption)>", re.sub(r"\s+", " ", xml))
+    parts = re.split(r"</(?:p|title|article-title|abstract|td|caption)>", re.sub(r"<tex-math.*?</tex-math>", " ", re.sub(r"\s+", " ", xml)))
     lines = (re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", part))).strip() for part in parts)
     return "\n".join(ln for ln in lines if ln)
 
@@ -542,15 +542,19 @@ def pubmed_central(lad: Ladder) -> Optional[str]:
     """The article itself from NCBI, author manuscripts included. NCBI leaves the body out where the publisher forbids it."""
     url = f"https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/?ids={urllib.parse.quote(lad.doi, safe='')}&format=json"
     data = lad.json_route("pubmed-central", url)
-    pmcid = next((str(r["pmcid"]) for r in data.get("records") or [] if r.get("pmcid")), "")
+    pmcid = next((str(r["pmcid"]) for r in data.get("records") or [] if isinstance(r, dict) and r.get("pmcid")), "")
     if not re.fullmatch(r"PMC\d+", pmcid):
         if data:
             lad.log("pubmed-central", url, 200, "no-oa", "not in PubMed Central")
         return None
     xml_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id={pmcid[3:]}"
     status, body = lad.fetch(xml_url, {"Accept": "application/xml"})
-    if status != 200:
+    if status != 200 or "<article" not in body:
         lad.log("pubmed-central", xml_url, status, "failed", "no usable response")
+        return None
+    own = re.search(r'<article-id pub-id-type="doi">([^<]+)<', body)
+    if own and rosrefs.norm_doi(own[1]) != rosrefs.norm_doi(lad.doi):
+        lad.log("pubmed-central", xml_url, status, "mismatch", f"another article came back ({own[1][:80]})")
         return None
     if "<body" not in body:
         lad.log("pubmed-central", xml_url, status, "no-oa", "the publisher does not allow the full text here")

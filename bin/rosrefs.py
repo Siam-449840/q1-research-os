@@ -52,13 +52,14 @@ DEP_COLUMNS = ["package", "ecosystem", "status", "first_release", "latest_versio
 MIN_TITLE_SIMILARITY = 0.85
 USER_AGENT = f"Q1ResearchOS/{rosbase.VERSION} (+https://github.com/Siam-449840/q1-research-os)"
 TIMEOUT_S = 20
+FULL_TEXT_TIMEOUT_S, FULL_TEXT_URL = 75, re.compile(r"/fullTextXML|efetch\.fcgi\?db=pmc")  # a whole article took 35 s and was then "not available"
 OK_STATUSES = {"verified"}
 WEAK_OK_STATUSES = {"url_reachable"}
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
 
 
-MAX_FETCH_BYTES = 5_000_000
+MAX_FETCH_BYTES = 60_000_000  # PyPI's answer for wrapt has 6.4 MB, and a cut answer cannot be read
 
 
 def url_refusal(url: str) -> str:
@@ -133,7 +134,7 @@ def _get(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
         last = attempt == HTTP_ATTEMPTS - 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            with urllib.request.urlopen(req, timeout=FULL_TEXT_TIMEOUT_S if FULL_TEXT_URL.search(url) else TIMEOUT_S) as resp:
                 return resp.status, resp.read(MAX_FETCH_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             delay = retry_delay(exc, attempt)
@@ -237,6 +238,7 @@ def _fold_ascii(text: str) -> str:
 
 
 def norm_title(title: str) -> str:
+    title = re.sub("[\u2010-\u2015\u2212]", "-", title or "")  # '2014–2017' is not '20142017'
     return " ".join(re.findall(r"[a-z0-9]+", _fold_ascii(title).lower()))
 
 

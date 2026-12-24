@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -45,6 +46,12 @@ class TestReferenceVerification(unittest.TestCase):
     def test_a_real_doi_is_not_called_invented_when_the_metadata_service_fails(self):
         row = self.verify("title={Any},\n doi={10.5281/zenodo.1}", {"api/handles/10.5281": (200, '{"responseCode": 1}')})
         self.assertEqual(row["status"], "error_http_404")
+
+    def test_a_whole_article_gets_more_time_than_a_record(self):
+        for url, seconds in (("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC1/fullTextXML", 75), ("https://api.crossref.org/works/10.1/x", 20)):
+            with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=OSError) as opened, mock.patch.object(rosrefs.time, "sleep"):
+                rosrefs.http_fetch(url, {})
+            self.assertEqual(opened.call_args[1]["timeout"], seconds, url)
 
     def test_near_names(self):
         for a, b, near in (("akinbam", "akinbami", True), ("hansen", "hanson", True), ("rahman", "rehman", True), ("akinbami", "akinbam", True),

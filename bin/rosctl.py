@@ -1081,11 +1081,23 @@ def cmd_checklist(args: argparse.Namespace) -> int:
         return _change_checklist(root, args, stages)
 
 
+def _log_override(root: Path, action: str, at: str, row: Dict[str, str]) -> None:
+    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {**row, "action": action, "timestamp_utc": at, "by": "rosctl" if action == "add" else "researcher"})
+
+
 def _change_checklist(root: Path, args: argparse.Namespace, stages: List[str]) -> int:
+    listed, back = {r.get("manifest") for r in read_csv(root / OVERRIDES)}, []
+    for e in read_manifest(root)[0]:  # a row lost by a kill or a deletion comes back from the manifest, as in the change log
+        if e.get("event") in {"checklist-add", "checklist-remove"} and e["hash"] not in listed:
+            back.append(e)
+            _log_override(root, e["event"].split("-")[1], e["at"], {**{k: e.get(k, "") for k in ("stage", "item_id", "text", "reason")}, "manifest": e["hash"]})
+            print(f"Written back to {OVERRIDES}: {e['event']} {e.get('item_id')} of {e['at']}.")
     problems = checklist_overrides(root)[1]
     if problems:
         print(f"error: {problems[0]}. Restore {OVERRIDES} from git first.")
         return 2
+    if args.action == "add" and any(e["event"] == "checklist-add" and e.get("text") == (args.text or "").strip() for e in back):
+        return 0  # this very command had been stopped half-way
     if args.action == "add":
         stage = stage_id(args.target)
         if stage not in stages or words(args.text or "") < MIN_ITEM_WORDS:
@@ -1107,7 +1119,7 @@ def _change_checklist(root: Path, args: argparse.Namespace, stages: List[str]) -
         row = {"action": "remove", "stage": stage, "item_id": args.target, "text": "", "reason": args.reason.strip()}
     row["manifest"] = append_manifest(root, f"checklist-{row['action']}", stage, item_id=row["item_id"],
                                       text=row["text"], reason=row["reason"])
-    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": "rosctl" if row["action"] == "add" else "researcher", **row})
+    _log_override(root, row["action"], now_utc(), row)
     print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}."
           + (f" An approval of {stage} must now confirm the new checklist; regenerate its packet." if row["action"] == "add"
              else " It is not asked any more; every packet and the final report show that you took it off."))
@@ -1604,6 +1616,9 @@ def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
     for b in blockers:
         rel, line = roscontext.locate(root, b)
         hint = next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX)
+        if rel == UNDERSTANDING and line:
+            above = re.findall(r"^## .+$", "\n".join(read_text(root / rel).splitlines()[:line]), re.M)
+            hint = next((h for needle, h in NEXT_HINTS if above and above[-1].strip() in needle), hint)  # never the AI's to fill
         items.append({"text": b, "file": rel, "line": line, "fix": hint, "human": bool(FOR_RESEARCHER.search(hint + b))})
     if not items:
         return {}
@@ -1624,7 +1639,7 @@ def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
     brief = f"{roscontext.CONTEXT_DIR}/{stage}{roscontext.BRIEF_SUFFIX}"
     read = [f"{step} (the playbook step)"] if step else []
     if head["file"] and head["line"]:
-        read.append(f"{head['file']} from line {max(1, head['line'] - 5)}")
+        read.append(f"{head['file']} from line {1 if 'PRE_REVIEW' in head['file'] else max(1, head['line'] - 5)}")
     read.append(f"{brief} (question, hypotheses, decisions)" if (root / brief).is_file() else
                 f"`rosctl context {stage} --read` once per session")
     return {"who": "researcher" if head["human"] else "ai", "items": shown, "same": len(same), "file": head["file"],
@@ -1671,8 +1686,11 @@ def cmd_next(args: argparse.Namespace) -> int:
               f"or in Studio: rosctl approve {stage})")
     else:
         print(f"NEXT ACTION: rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
-    for why in returned[-10:]:
+    latest = [why for why in returned if why.rsplit("(files ", 1)[-1] == returned[-1].rsplit("(files ", 1)[-1]]
+    for why in latest:
         print(f"THE RESEARCHER SENT THIS BACK: {why}")
+    if len(returned) > len(latest):
+        print(f"  ({len(returned) - len(latest)} older point(s) from earlier rounds: {RETURNED})")
     print(f"\nCurrent stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:
@@ -1744,6 +1762,19 @@ def cmd_screen(args: argparse.Namespace) -> int:
             f"imported into {rosscreen.SCREENING_LEDGER}: +{res['added_unique']} unique, "
             f"+{res['added_duplicates']} duplicates ({res['total_rows']} total)"
         )
+        return 0
+    if args.action == "show":
+        try:
+            shown = rosscreen.abstracts(root, args.record_id, rosrefs.http_fetch)
+        except (ValueError, RuntimeError) as exc:
+            print(f"FAILED: {exc}")
+            return 1
+        for r, text in shown:
+            cut = text.split()
+            print(f"{r['record_id']} [{r['decision']}] {r['title']} ({r['year']}) {r['doi']}\n  "
+                  + (" ".join(cut[:rosscreen.ABSTRACT_WORDS]) + (" ..." if len(cut) > rosscreen.ABSTRACT_WORDS else "")
+                     if cut else "no abstract at OpenAlex: open the paper's page before you exclude it"))
+        print(f"{len(shown)} record(s), at most {rosscreen.SHOW_AT_ONCE} at once. Then: rosctl screen decide --id <ids> --decision include|exclude --reason \"...\"")
         return 0
     if args.action == "decide":
         if not args.record_id or not args.decision:
@@ -3798,9 +3829,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--direction", choices=list(rossnowball.VALID_DIRECTIONS), default="both")
     s.add_argument("--limit", type=int, default=25, help="max citing/referenced records per seed per direction")
     s.set_defaults(fn=cmd_snowball)
-    s = sub.add_parser("screen", help="literature screening ledger & exact PRISMA 2020 flow: init|import|decide|prisma|check [C133]")
-    s.add_argument("action", choices=["init", "import", "decide", "prisma", "check"])
-    s.add_argument("--id", dest="record_id", default="", help="record(s) for decide: R00001, or a list with ranges: R00001,R00004,R00010-R00025")
+    s = sub.add_parser("screen", help="literature screening ledger & exact PRISMA 2020 flow: init|import|show|decide|prisma|check [C133]")
+    s.add_argument("action", choices=["init", "import", "show", "decide", "prisma", "check"])
+    s.add_argument("--id", dest="record_id", default="", help="record(s) for decide and show (show without it: the pending ones): R00001, or a list with ranges: R00001,R00004,R00010-R00025")
     s.add_argument("--decision", default="", help="include | exclude | duplicate | pending")
     s.add_argument("--stage-screened", dest="stage_screened", default="title_abstract",
                    help="title_abstract | full_text | dedup")

@@ -195,6 +195,10 @@ def stage_understanding(root: Path, state: dict) -> Report:
     if thin:
         rep.warn(f"{UNDERSTANDING}: {len(thin)} cited source(s) were read as abstracts only ({', '.join(thin[:5])}): what stands here must be in "
                  f"the abstract, or somebody has to read the paper [C81]")
+    stale = [k for ln in text.splitlines() if re.search(r"\babstract (?:read )?only\b|\bonly the abstract\b", ln, re.I) for k in CITE_RE.findall(ln)
+             if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: full-text")]
+    if stale:
+        rep.warn(f"{UNDERSTANDING}: says that only the abstract of {', '.join(dict.fromkeys(stale))} was read, but its full text is saved now: read it [C81]")
     unknowns = [b for b in _bullets(find_section(sections, "what i do not know yet") or "") if words(b) >= MIN_REAL_WORDS]
     if len(unknowns) < MIN_UNKNOWNS:
         rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge, "
@@ -250,9 +254,10 @@ def stage_literature(root: Path, state: dict) -> Report:
     if contrary.strip() and not any(cited_refs(contrary, bib)) and rosloop.NONE_FOUND not in contrary.lower():
         newer(f"NOVELTY_VERDICT.md: 'Contrary evidence' names no source: cite the work that speaks against the gap "
               f"([@citekey]), or write '{rosloop.NONE_FOUND}' and the queries that looked for it [C20,E86]")
+    _check_verdict(root, verdict, closest, rep, newer)
     _check_search_log(root, log, rep, newer)
     _check_closest_numbers(root, closest, rep)
-    rep.extend(check_screening(root))
+    rep.extend(check_screening(root, "literature" in state.get("approvals", {})))
     rep.extend(check_quick_leak(root))
     rep.extend(check_extracted_figures(root))
     rep.extend(check_graph_sync(root))
@@ -266,16 +271,44 @@ def stage_literature(root: Path, state: dict) -> Report:
 SEARCH_MAX_AGE_DAYS = 365
 
 
+def numbers_not_in(claim: str, source: str) -> List[str]:
+    """Numbers of the claim, in figures or words, that the source text does not hold. Years and single digits are not judged."""
+    source, claim = source.replace(",", ""), re.sub(r"\b(?:1[5-9]|20)\d\d\b", " ", claim.replace(",", ""))
+    spelled = number_words(source)
+    return [n for n in re.findall(r"\d+\.\d+|\d{2,}", claim) + [w for w in number_words(claim) if w != "2"]
+            if n not in spelled and not re.search(rf"(?<![\d.]){re.escape(n)}(?!\d)", source)]
+
+
+FIRST_EVER = re.compile(r"\b(?:the )?first (?:ever|stud(?:y|ies)|work|paper|research)\b|\b(?:nobody|no one|no study|no paper|no work)\b[^.\n]{0,30}\b(?:has|have|had|ever)\b"
+                        r"|\bnever (?:been )?(?:studied|done|tested|examined)\b", re.I)
+
+
+def _check_verdict(root: Path, verdict: str, closest: List[Dict[str, str]], rep: Report, newer: Callable[[str], None]) -> None:
+    """The verdict and the table of the closest works tell the same story, and 'first' is said only as far as the search reaches."""
+    overlap = {r.get("citekey"): r.get("overlap_with_us") for r in closest}
+    hidden = [k for k in dict.fromkeys(CITE_RE.findall(heading_body(verdict, "closest work"))) if overlap.get(k, "none") == "none"]
+    if hidden:
+        newer(f"NOVELTY_VERDICT.md calls {', '.join('@' + k for k in hidden[:4])} closest work, but CLOSEST_WORK.csv has no row for it or says "
+              f"overlap 'none': one of the two is wrong [E17]")
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", verdict):
+        said = FIRST_EVER.search(sentence)
+        if said and not re.search(r"to (?:our|my) knowledge|search|we found|I found|did not find", sentence, re.I):
+            newer(f"NOVELTY_VERDICT.md says '{said[0]}' as a fact: a search cannot prove it. Write what was searched and not found [E17,E18]")
+            break
+
+
 def _check_closest_numbers(root: Path, closest: List[Dict[str, str]], rep: Report) -> None:
+    thin = [r["citekey"] for r in closest if r.get("overlap_with_us") in {"partial", "direct"}
+            and re.match(r"ACCESS: (?:abstract-only|partial)", read_text(root / f"literature/text/{r.get('citekey')}.txt"))]
+    if thin:
+        rep.warn(f"CLOSEST_WORK: only the abstract of {', '.join(thin)} was read, and each overlaps with this study: ask the researcher for the "
+                 f"legal PDF now (`rosctl access-help <key>`); until then what you call new stays provisional [E17]")
     for r in closest:
-        text = read_text(root / "literature/text" / f"{r.get('citekey')}.txt").replace(",", "")
+        text = read_text(root / "literature/text" / f"{r.get('citekey')}.txt")
         if not text and r.get("overlap_with_us") in {"partial", "direct"}:
             rep.warn(f"CLOSEST_WORK '{r.get('citekey')}' overlaps with this study and nobody has read it here (no literature/text/"
                      f"{r.get('citekey')}.txt): get its text, or what you call new stays provisional, in the paper too [E17]")
-        result = r.get("key_result", "").replace(",", "")
-        spelled = number_words(text)
-        odd = [n for n in re.findall(r"\d+\.\d+|\d{2,}", result) + [w for w in number_words(result) if w != "2"]
-               if text and n not in spelled and not re.search(rf"(?<![\d.]){re.escape(n)}(?!\d)", text)]
+        odd = numbers_not_in(r.get("key_result", ""), text) if text else []
         if odd:
             rep.warn(f"CLOSEST_WORK '{r.get('citekey')}': {', '.join(odd[:4])} in key_result is not in the saved text of that paper: "
                      f"open it and copy the number, or say how it was computed [E4]")
@@ -634,7 +667,7 @@ METHODS_HEAD = r"\bmethod|\bmaterials?\b|\bdata\b|\bdesign\b|\bexperiment|\bset-
 
 
 CONFIDENCE_LEVEL = re.compile(r"\b(?:50|68|80|89|9\d(?:\.\d+)?)\s?%\s*-?(?=(?:bootstrap(?:ped)?|simultaneous|Bayesian|posterior|robust|"
-                              r"percentile|profile|two-sided|one-sided)?\s*(?:CI|CrI|HDI|(?:confidence|credible|prediction|"
+                              r"percentile|profile|two-sided|one-sided|highest[- ](?:posterior[- ])?density|HPD|[tz])?[-\s]*(?:CI|CrI|HDI|HPD|intervals?|(?:confidence|credible|prediction|"
                               r"uncertainty)\s+(?:intervals?|limits?|levels?|bounds?|regions?))s?\b)", re.I)
 SPACED_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?![\d])")
 SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
@@ -645,20 +678,31 @@ def result_numbers(text: str, spaced: bool = False) -> List[str]:
     text = CONFIDENCE_LEVEL.sub("", re.sub(r"(?<=\d)\s*per\s?cent\b", "%", text))
     if spaced:
         text = SPACED_THOUSANDS.sub(lambda m: re.sub(r"\s", "", m.group(0)), text)
-    return [re.sub(r"[-−](?=[\d.])", "", tok, count=1) for _, tok in manuscript_numbers(text)]
+    return [re.sub(r"^[-−](?=[\d.])", "", tok) for _, tok in manuscript_numbers(text)]
 
 
 ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen "
         "nineteen").split()
 TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
-NUMBER_WORD = re.compile(rf"\b(?:({'|'.join(TENS)})(?:[- ]({'|'.join(ONES[1:10])}))?|({'|'.join(ONES[2:])}))\b(?![- ]hundred)", re.I)
+_BELOW_100 = rf"(?:(?:{'|'.join(TENS)})(?:[- ](?:{'|'.join(ONES[1:10])}))?|(?:{'|'.join(ONES[1:][::-1])}))"
+_BELOW_1000 = rf"(?:(?:{'|'.join(ONES[1:10])})[- ]hundred(?:(?: and)?[- ]{_BELOW_100})?|{_BELOW_100})"
+NUMBER_WORD = re.compile(rf"\b{_BELOW_1000}(?:[- ]million)?(?:[- ]thousand)?(?:(?<=thousand),?(?: and)? {_BELOW_1000})?\b", re.I)
 
 
 def number_words(text: str) -> List[str]:
-    """'Twenty-four plots' -> ['24']: a sentence may not begin with a figure. Below one hundred only, and
-    not 'one', which is an ordinary word."""
-    return [str(ONES.index(m[3].lower()) if m[3] else 20 + 10 * TENS.index(m[1].lower()) + (ONES.index(m[2].lower()) if m[2] else 0))
-            for m in NUMBER_WORD.finditer(text)]
+    """'Twenty-four plots' -> ['24']: a sentence may not begin with a figure. Not 'one' alone, which is an ordinary word."""
+    out = []
+    for m in NUMBER_WORD.finditer(text):
+        total = now = 0
+        for w in re.findall(r"[a-z]+", m[0].lower()):
+            if w in ONES or w in TENS:
+                now += ONES.index(w) if w in ONES else 20 + 10 * TENS.index(w)
+            elif w == "hundred":
+                now *= 100
+            elif w != "and":
+                total, now = total + now * int(SCALES[w]), 0
+        out.append(str(total + now))
+    return [n for n in out if n != "1"]
 
 
 def says_number(tok: str, among: List[str], context: str = "") -> bool:
@@ -1095,6 +1139,10 @@ NO_CONSENT = re.compile(r"\b(?:no|without(?: any)?)\s+(?:\w+\s+){0,2}consent\b|\
                         r"|\b(?:did|do|does)\s+not\s+(?:\w+\s+){0,2}consent\b", re.I)
 
 
+# "No interview took place without consent", "if a person did not consent, ...": the rule was kept
+CONSENT_RULE = re.compile(r"\b(?:no|none|nobody|never|not|nor|neither)\b[^|]*\|without\b|\b(?:if|when|who|whoever|unless|those|anyone)\b[^|]*\|(?:did|do|does)\b", re.I)
+
+
 def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
     """Human or animal participants: an approval or exemption reference and a consent procedure. [C80, E124]"""
     rep = Report("participant ethics")
@@ -1108,7 +1156,8 @@ def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
     text = require_file(root, "data/ETHICS.md", rep, 120)
     if text and not re.search(r"\bconsent\b", text, re.I):
         rep.block("data/ETHICS.md must describe how consent was obtained and recorded (or why it was waived) [C80]")
-    denied = NO_CONSENT.search(text)
+    denied = next((m for part in re.split(r"(?<=[.!?])\s+|\n\s*\n", text) for m in NO_CONSENT.finditer(part)
+                   if not CONSENT_RULE.search(part[:m.start()] + "|" + m.group(0))), None)
     if denied and not re.search(r"\bwaive[rd]?\b|\bexempt", text, re.I):
         rep.block(f"data/ETHICS.md says '{denied.group(0)}' and names no waiver or exemption: data from people cannot be used "
                   f"without one of them [C80,E124]")
@@ -1496,14 +1545,24 @@ def check_gap_hunt(root: Path, stage: str) -> Report:
                 err = lesson_evidence_error(root, tok.split("#")[0])
                 if err:
                     rep.block(f"{rel} ({cat}): evidence {err} [C91]")
+            cited = CITE_RE.findall(evidence)
+            texts = [read_text(root / f"literature/text/{k}.txt") for k in cited]
+            odd = numbers_not_in(item.split("[" + kind)[0], "\n".join(texts)) if cited and len(cited) == len(tokens) and all(texts) else []
+            if odd:
+                rep.warn(f"{rel} ({cat}): {', '.join(odd[:4])} is not in the saved text of @{', @'.join(cited[:3])}: open it and copy the "
+                         f"number, or say how it was computed: '{item[:60]}' [E4]")
     if open_items:
         rep.warn(f"{rel}: {open_items} HYPOTHESIS/UNKNOWN item(s) remain open; the owner must see them before deciding")
     return rep
 
 
 def _norm_model(name: str) -> str:
-    clean = re.sub(r"\([^)]*\)", "", name)
+    clean = re.sub(r"\([^)]*\)|\[[^\]]*\]|[-_@]20\d{6}\b", "", name)  # '[1m]' and the release date name no other model
     return re.sub(r"[\s._-]+", "", clean.strip().lower())
+
+
+def _no_vendor(key: str) -> str:
+    return re.sub(r"^(?:anthropic|claude|openai|google)+", "", key)
 
 
 def _model_keys(rows: List[Dict[str, str]]) -> set:
@@ -1569,11 +1628,12 @@ def check_pre_review(root: Path, stage: str) -> Report:
     who = _REVIEWER_LINE_RE.search(text)
     all_ai = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
     used = _model_keys(_authoring_ai_rows(root))
-    used |= {short for k in used if len(short := re.sub(r"^(?:anthropic|claude|openai|google)+", "", k)) > 4}  # 'Opus 5.6' is claude-opus-5-6
+    signer = _norm_model(who.group(1)) if who else ""
+    used |= {short for k in used if len(short := _no_vendor(k)) > 4}  # 'Opus 5.6' is claude-opus-5-6
     tools = {_norm_model(r.get("tool", "")) for r in _authoring_ai_rows(root)}
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
-    elif any(re.search(re.escape(k) + r"(?!\d)", _norm_model(who.group(1))) for k in used if len(k) > 4 or k == _norm_model(who.group(1))) or _norm_model(who.group(1)) in tools:
+    elif any(re.search(re.escape(k) + r"(?!\d)", signer) for k in used if len(k) > 4 or k in {signer, _no_vendor(signer)}) or signer in tools:
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
     elif not all_ai:
@@ -1751,7 +1811,7 @@ def current_stage(state: dict) -> str:
 def decision_letter(root: Path) -> bool:
     """The journal has answered: until then nobody may change the text the researcher signed. [C126]"""
     text = read_text(root / "review/DECISION_LETTER.md")
-    return words(text) >= 20 and not placeholders(text)
+    return words(text) >= 20 and "<the decision letter, pasted unchanged>" not in text  # the letter's own <address> or 'TBD' is no blank
 
 
 def owned_by_later_stage(root: Path, state: dict, stage: str, rel: str) -> bool:
@@ -2101,7 +2161,7 @@ def sealed(root: Path, rel: str, rewrite: bool = False):
         known = recorded_seals(read_manifest(root)[0]).get(rel)
         cut = cut_off(root, rel, known)
         if cut:  # on record for good: a made-up row must not enter this way unseen
-            append_manifest(root, INTERRUPTED, stage_now(root), file=rel, sha256=sha256_file(path))
+            append_manifest(root, INTERRUPTED, stage_now(root), file=rel, sha256=sha256_file(path), **({"rows": _rows_after_mark(root)} if rel == OUTPUT_MANIFEST.as_posix() else {}))
         edited = known is not None and not rewrite and not cut and known != (sha256_file(path) if path.is_file() else "")
         if not edited and not cut and (root / STATE_FILE).is_file():
             mark.parent.mkdir(parents=True, exist_ok=True)
@@ -2122,12 +2182,18 @@ INTERRUPTED = "interrupted"
 WRITING = ".ros/writing"  # one mark per ledger being written: its length before the new row
 
 
+def _rows_after_mark(root: Path) -> List[str]:
+    """Fingerprints of the output records that were added and never confirmed."""
+    data = (root / OUTPUT_MANIFEST).read_bytes()[int(read_text(root / WRITING / OUTPUT_MANIFEST.name)):]
+    return [hashlib.sha256(ln.encode("utf-8")).hexdigest() for ln in data.decode("utf-8", "replace").splitlines()]
+
+
 def cut_off(root: Path, rel: str, known: Optional[str]) -> bool:
     """rosctl was stopped between adding a row and recording it: everything up to the mark is as recorded, and only whole
     lines follow (before the first record: the header at most). The row is real: it is kept, named in every check, and recorded with the next one."""
     before, path = read_text(root / WRITING / Path(rel).name).strip(), root / rel
-    if not before.isdigit() or not path.is_file():
-        return False
+    if not before.isdigit() or not path.is_file() or rel in {rosrefs.LEDGER.as_posix(), rosrefs.DEP_LEDGER.as_posix()}:
+        return False  # those two are made anew by one command: nothing in them has to be taken on trust
     data = path.read_bytes()
     old, new = data[:int(before)], data[int(before):]
     return bool(new) and new.endswith(b"\n") and (hashlib.sha256(old).hexdigest() == known if known else old.count(b"\n") <= rel.endswith(".csv"))
@@ -2160,6 +2226,12 @@ def check_seals(root: Path, entries: List[dict]) -> Report:
     for rel in sorted(stopped):
         rep.warn(f"rosctl was stopped while it wrote {rel}: the last row is kept and is recorded with the next one. Look at it, and "
                  f"run that command again if its result is missing")
+    unsure = {row for e in entries if e.get("event") == INTERRUPTED for row in e.get("rows", [])}
+    unsure |= set(_rows_after_mark(root)) if OUTPUT_MANIFEST.as_posix() in stopped else set()
+    loose = sorted(p for p, r in output_manifest(root).items() if r["row"] in unsure and (root / p).is_file()) if unsure else []
+    if loose:
+        rep.block(f"{', '.join(loose[:4])}: recorded while rosctl was being stopped, so nothing proves which command made {len(loose)} file(s): "
+                  f"run that command again [C54]")
     signed = max((i for i, e in enumerate(entries) if e.get("event") == "approve"), default=-1)
     for e in entries[signed + 1:]:
         if e.get("event") == INTERRUPTED:

@@ -109,6 +109,15 @@ button was pressed. What broke was fixed at its cause.
 - Before a protocol exists, the stage brief of Track A shows the researcher's own question idea; `add-ref` points at a title that lost a space.
 - References: a metadata service that fails no longer makes a real DOI "not found"; a name the registry misspells passes with a warning when the
   fetched paper itself prints it; an empty first author is dropped; the message says which field differs.
+- After an independent code review: a journal letter that holds an e-mail address opens the revision; a `checklist` command killed half-way can be
+  repeated; "no interview took place without consent" is no missing consent; an output record left by a stopped run blocks until the command runs again;
+  the sign of an exponent and numbers such as "one hundred and twenty-four" are compared in the abstract; the writer's model is known by its dated name too.
+- Screening: `rosctl screen show` prints the abstracts; one paper cannot be in and out, or counted twice; a dash in a title hides no duplicate.
+- `verify-deps` reads long registry answers whole (wrapt was called "possible hallucinated"), and a registry that fails accuses no package.
+- `rosctl next` never tells the AI to write the researcher's own part of UNDERSTANDING.md.
+- Literature: the novelty verdict and the table of closest works must agree, "the first study ever" is stopped, numbers in the gap hunt are compared
+  with the cited text, papers found through citations without a decision are named, and a slow full-text server gets 75 seconds.
+- `rosctl next` shows every point of the newest return and counts the older ones.
 - `rosctl search --limit N`; hits that were not saved are named, and a long query without hits is called no evidence of a gap.
 - "Twenty-four plots" in Results counts as the 24 of the abstract.
 - Pins of indirect packages go into `constraints.txt` (`-c constraints.txt` in requirements.txt) and are verified too.

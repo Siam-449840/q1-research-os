@@ -702,7 +702,8 @@ def output_manifest(root: Path) -> Dict[str, dict]:
         except ValueError:
             continue
         for p, sha in entry.get("outputs", {}).items():
-            latest[p] = {"sha": sha, "inputs": entry.get("inputs", {}), "command": entry.get("command"), "at": entry.get("at")}
+            latest[p] = {"sha": sha, "inputs": entry.get("inputs", {}), "command": entry.get("command"), "at": entry.get("at"),
+                         "row": hashlib.sha256(line.encode("utf-8")).hexdigest()}
     return latest
 
 
@@ -854,7 +855,9 @@ def check_environment(root: Path) -> Report:
         if row is None:
             rep.block(f"dependency '{name}' ({eco}) not verified - run `rosctl verify-deps` before installing [E105]")
         elif row.get("status") != "verified":
-            rep.block(f"dependency '{name}' failed verification: {row.get('status')} (possible hallucinated or squatted package) [E105]")
+            rep.block(f"dependency '{name}' failed verification: {row.get('status')} "
+                      + ("(the registry gave no usable answer: run `rosctl verify-deps` again) [E105]" if str(row.get("status")).startswith("error_")
+                         else "(possible hallucinated or squatted package) [E105]"))
     return rep
 
 
