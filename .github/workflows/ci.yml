@@ -72,3 +72,58 @@ jobs:
           ! grep -q "Traceback" gate.log
       - name: Full suite on Windows
         run: python -m unittest discover -s tests -v
+  # a computer that never saw this program: the real installer, from a folder with a space and Bangla letters in its name,
+  # then a new terminal, a first project and the Studio page
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      PLACE: ${{ github.workspace }}/আমার গবেষণা
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: আমার গবেষণা/q1-research-os
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install.sh
+        if: runner.os != 'Windows'
+        run: |
+          "$PLACE/q1-research-os/install.sh"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: install.ps1 (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          & "$env:PLACE\q1-research-os\install.ps1" -Shortcut
+          $mine = [Environment]::GetEnvironmentVariable("Path", "User") -split ";" | Where-Object { $_ -like "*q1-research-os*" }
+          if (-not $mine) { throw "rosctl was not put on the user PATH" }
+          Add-Content -Path $env:GITHUB_PATH -Value $mine -Encoding utf8
+          Get-ChildItem ([Environment]::GetFolderPath("Desktop"))
+      - name: First project from a new terminal (Windows, cmd and PowerShell)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          rosctl --version
+          if ($LASTEXITCODE -ne 0) { throw "rosctl does not start" }
+          rosctl init "$env:PLACE\প্রথম পেপার" --track B
+          if ($LASTEXITCODE -ne 0) { throw "init failed" }
+          cmd /c rosctl --version
+          if ($LASTEXITCODE -ne 0) { throw "rosctl does not start in cmd" }
+      - name: First project from a new terminal
+        if: runner.os != 'Windows'
+        run: rosctl --version && rosctl init "$PLACE/প্রথম পেপার" --track B
+      - name: The project works and the Studio page opens
+        shell: bash
+        run: |
+          cd "$PLACE/প্রথম পেপার"
+          python "$PLACE/q1-research-os/bin/rosctl.py" status
+          python "$PLACE/q1-research-os/bin/rosctl.py" doctor || true
+          python "$PLACE/q1-research-os/bin/rosctl.py" gate intake > gate.log 2>&1 && exit 1  # an empty proposal must not pass
+          ! grep -q Traceback gate.log
+          python -u "$PLACE/q1-research-os/bin/rosctl.py" studio --no-browser > studio.log 2>&1 &
+          for n in $(seq 1 30); do URL=$(grep -oE 'http://127[^ ]+' studio.log | head -1 | tr -d '\r'); [ -n "$URL" ] && break; sleep 1; done
+          cat studio.log; test "$(curl -s -o page.html -w '%{http_code}' "$URL")" = 200; grep -qi "Research Studio" page.html; kill %1

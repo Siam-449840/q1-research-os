@@ -20,7 +20,9 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw "git is requir
 $Bin = Join-Path $env:LOCALAPPDATA "q1-research-os\bin"
 New-Item -ItemType Directory -Force -Path $Bin | Out-Null
 Say "Writing rosctl.cmd into $Bin"
-Set-Content -Encoding ASCII -Path (Join-Path $Bin "rosctl.cmd") -Value "@echo off`r`n`"$pyExe`" `"$Here\bin\rosctl.py`" %*"
+# UTF-8 without BOM, and the console told so before the line with the paths: a folder or user name may be in any language
+$cmd = "@echo off`r`n@chcp 65001 >nul`r`n`"$pyExe`" `"$Here\bin\rosctl.py`" %*`r`n"
+[IO.File]::WriteAllText((Join-Path $Bin "rosctl.cmd"), $cmd, (New-Object Text.UTF8Encoding $false))
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (-not ($userPath -split ";" | Where-Object { $_ -eq $Bin })) {
