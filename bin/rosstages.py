@@ -41,6 +41,7 @@ import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verba
 import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
 import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
 import rosscreen  # noqa: E402  (v4.1 structured literature screening & PRISMA 2020 gate)
+import rossnowball  # noqa: E402  (v4.1 citation tracing)
 import rosquick  # noqa: E402  (v4.1 5-min exploratory mode & quick-leak guard)
 import rospdfimg  # noqa: E402  (v4.1 Poppler PDF figure extraction & manifest check)
 import rosgraph  # noqa: E402  (v4.1 offline citation graph & derived Obsidian export)
@@ -341,6 +342,10 @@ def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report, newer:
     if empty:
         rep.warn(f"{len(empty)} logged search(es) with a long query found nothing ('{empty[0]['query'][:60]}'): most sources want every word, "
                  f"so this shows no gap. Repeat with 2 to 4 words [E13,E86]")
+    cut = rossnowball.still_cut(log)
+    if cut:
+        rep.warn(f"{len(cut)} citation list(s) were not read to the end ({', '.join(cut)}): a paper that did the same may be in the rest. "
+                 f"Repeat `rosctl snowball` for that paper with a higher --limit, or say in SEARCH_PROTOCOL.md that you stopped there [E81,E86]")
     purposes = " ".join(r.get("purpose", "").lower() for r in log)
     if "counter" not in purposes:
         rep.block("SEARCH_LOG needs >= 1 query with purpose 'counter-evidence' (search against your own hypothesis) [E86]")

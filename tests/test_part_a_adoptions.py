@@ -6,6 +6,7 @@ double-blind residue verifier [C137], and verified-only Zotero 7 local connector
 from __future__ import annotations
 
 import json
+import urllib.parse
 import sys
 import unittest
 import zipfile
@@ -152,6 +153,47 @@ class TestSnowballing(ProjectCase):
         slog = rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv")
         self.assertEqual(slog[-1]["purpose"], "snowball")
         self.assertTrue((self.proj / slog[-1]["raw_output"]).is_file())
+        self.assertEqual(slog[-1]["source"], "openalex+semantic_scholar_snowball")
+
+    def test_a_record_two_searches_returned_is_counted_twice_and_a_second_import_adds_nothing(self):
+        paper = {"title": "Found by both searches", "doi": "10.1000/both", "year": 2020}
+        for name, source, more in (("a", "openalex", "One"), ("b", "openalex", "Two"), ("s1", "snowball:openalex", "Three"), ("s2", "snowball:openalex", "Three")):
+            papers = [{**paper, "source": source}, {"title": f"Only {more} has this", "doi": f"10.1000/{more}", "year": 2021, "source": source}]
+            self.write(f"literature/search_raw/{name}.json", json.dumps({"total": 2, "papers": papers}))
+        rosscreen = rosctl.rosscreen
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_unique"], res["added_duplicates"]), (4, 2))
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_unique"], res["added_duplicates"]), (0, 0))
+
+    def test_a_citation_list_that_was_cut_off_is_said_logged_and_warned_about(self):
+        works = [{"id": f"https://openalex.org/W{i}", "doi": f"https://doi.org/10.1000/c.{i}", "display_name": f"Citing {i}"} for i in range(100, 330)]
+
+        def fake_fetch(url, headers):
+            if "/works/doi:" in url:
+                return 200, json.dumps({"id": "https://openalex.org/W1", "cited_by_count": 230,
+                                        "referenced_works": [f"https://openalex.org/W{i}" for i in range(2, 42)]})
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+            if q.get("filter") == "cites:W1":
+                size, page = int(q["per-page"]), int(q.get("page", 1))
+                return 200, json.dumps({"meta": {"count": 230}, "results": works[(page - 1) * size:page * size]})
+            return 200, json.dumps({"results": []})
+
+        seed, log = "10.1000/seed(1);2-x", self.proj / "ledgers/SEARCH_LOG.csv"
+        info = rossnowball.snowball_seeds(self.proj, [seed], limit=30, fetch=fake_fetch)
+        self.assertEqual(info["cut"], [f"30 of 230 citing of {seed}", f"30 of 40 references of {seed}"])
+        rows = rosctl.read_csv(log)
+        self.assertEqual((rows[-1]["source"], rossnowball.still_cut(rows)), ("openalex_snowball", info["cut"]))
+        self.assertIn("2 citation list(s) were not read to the end (30 of 230 citing", " ".join(rosctl.stage_literature(self.proj, {}).warnings))
+        info = rossnowball.snowball_seeds(self.proj, [seed], direction="citing", limit=500, fetch=fake_fetch)
+        self.assertEqual((info["fetched"], info["cut"]), (230, []))  # three pages
+        self.assertEqual(rossnowball.still_cut(rosctl.read_csv(log)), [f"30 of 40 references of {seed}"])
+
+    def test_semantic_scholar_says_when_there_is_more_or_no_answer(self):
+        def fake_fetch(url, headers):
+            return (200, json.dumps({"next": 5, "data": [{"citingPaper": {"title": "T"}}]})) if "/citations" in url else (429, "")
+        _, raw = rossnowball._s2_snowball("10.1/x", "both", 5, fake_fetch)
+        self.assertEqual(raw["cut"], [(1, "more", "citing"), (0, "an unknown number", "references")])
 
 
 class TestScreeningAndPrisma(ProjectCase):

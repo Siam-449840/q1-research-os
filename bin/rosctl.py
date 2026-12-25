@@ -1753,6 +1753,9 @@ def cmd_snowball(args: argparse.Namespace) -> int:
         f"snowball ({info['direction']}): {info['fetched']} edge hits, {info['new_candidates']} new "
         f"({info['total_unique']} unique total) -> {info['ledger']} (raw: {info['raw_output']})"
     )
+    if info["cut"]:
+        print(f"NOT COMPLETE: fetched only {', '.join(info['cut'])}. The rest was not seen: run it again with a higher --limit "
+              f"(now {args.limit})")
     return 0
 
 

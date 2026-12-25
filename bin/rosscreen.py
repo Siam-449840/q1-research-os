@@ -149,10 +149,13 @@ def import_candidates(root: Path) -> Dict[str, int]:
             })
 
     added_unique = added_dup = 0
-    existing_fps = {
+    # A record that two searches returned stands twice in the ledger (PRISMA counts both), yet a second import adds nothing:
+    # each one is skipped only as often as it is already there.
+    logged = Counter(
         (rosrefs.norm_doi(r.get("doi") or ""), rosrefs.norm_title(r.get("title") or ""), (r.get("source") or "").strip())
         for r in rows
-    }
+    )
+    seen: Counter = Counter()
     max_id = 0
     for r in rows:
         m_id = re.fullmatch(r"R(\d+)", (r.get("record_id") or "").strip())
@@ -172,9 +175,10 @@ def import_candidates(root: Path) -> Dict[str, int]:
     for cand in incoming:
         c_title = rosrefs.norm_title(cand["title"])
         fp = (cand["doi"], c_title, cand["source"])
-        if fp in existing_fps:
+        seen[fp] += 1
+        # every snowball file repeats the whole list so far, so there a second sight is not a second find
+        if seen[fp] <= logged[fp] or (seen[fp] > 1 and cand["source"].startswith("snowball:")):
             continue
-        existing_fps.add(fp)
         near = sorted(set(by_key.get(f"doi:{rosrefs.norm_doi(cand['doi'] or '')}", []) + by_key.get(f"title:{c_title}", [])))
         is_dup, match_id, note = _is_duplicate(cand, [rows[i] for i in near])
         max_id += 1

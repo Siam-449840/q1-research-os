@@ -19,7 +19,7 @@ import time
 import urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import rosio
 import rosbase
@@ -122,23 +122,34 @@ def _oa_snowball(doi: str, direction: str, limit: int, fetch: Fetch) -> Tuple[Li
         return [], {"seed_status": status}
     oa_id = str(seed_obj.get("id") or "").rsplit("/", 1)[-1]
     records: List[Dict[str, object]] = []
-    raw: dict = {"seed": seed_obj, "citing": [], "references": []}
+    cut: List[Tuple[int, str, str]] = []  # (fetched, there are, direction): a list that was not read to its end
+    raw: dict = {"seed": seed_obj, "citing": [], "references": [], "cut": cut}
 
     if direction in ("both", "citing") and oa_id:
-        c_url = (
-            "https://api.openalex.org/works?"
-            + urllib.parse.urlencode({"filter": f"cites:{oa_id}", "per-page": str(min(limit, 100)), "select": _OA_SELECT})
-        )
-        cs, cdata = _fetch_json(c_url, fetch)
-        if cs == 200 and cdata:
-            raw["citing"] = cdata.get("results") or []
-            for w in raw["citing"]:
-                rec = _oa_work_record(w, "citing")
-                if rec:
-                    records.append(rec)
+        total, page = int(seed_obj.get("cited_by_count") or 0), 1
+        while len(raw["citing"]) < limit:
+            query = {"filter": f"cites:{oa_id}", "per-page": str(min(limit, 100)), "select": _OA_SELECT}
+            if page > 1:
+                query["page"] = str(page)
+            cs, cdata = _fetch_json("https://api.openalex.org/works?" + urllib.parse.urlencode(query), fetch)
+            batch = (cdata or {}).get("results") or []
+            if cs != 200 or not batch:
+                break
+            total = int((cdata.get("meta") or {}).get("count") or 0)
+            raw["citing"].extend(batch[:limit - len(raw["citing"])])
+            if len(batch) < int(query["per-page"]):
+                break
+            page += 1
+        for w in raw["citing"]:
+            rec = _oa_work_record(w, "citing")
+            if rec:
+                records.append(rec)
+        if len(raw["citing"]) < total:
+            cut.append((len(raw["citing"]), str(total), "citing"))
 
     if direction in ("both", "references"):
-        ref_ids = [str(u).rsplit("/", 1)[-1] for u in (seed_obj.get("referenced_works") or []) if u][:limit]
+        all_refs = [str(u).rsplit("/", 1)[-1] for u in (seed_obj.get("referenced_works") or []) if u]
+        ref_ids, asked = all_refs[:limit], 0
         for i in range(0, len(ref_ids), 25):
             chunk = ref_ids[i:i + 25]
             r_url = (
@@ -147,12 +158,15 @@ def _oa_snowball(doi: str, direction: str, limit: int, fetch: Fetch) -> Tuple[Li
             )
             rs, rdata = _fetch_json(r_url, fetch)
             if rs == 200 and rdata:
+                asked += len(chunk)
                 batch = rdata.get("results") or []
                 raw["references"].extend(batch)
                 for w in batch:
                     rec = _oa_work_record(w, "references")
                     if rec:
                         records.append(rec)
+        if asked < len(all_refs):
+            cut.append((asked, str(len(all_refs)), "references"))
     return records, raw
 
 
@@ -163,7 +177,8 @@ def _s2_snowball(doi: str, direction: str, limit: int, fetch: Fetch) -> Tuple[Li
         headers["x-api-key"] = api_key
     fields = "title,year,venue,citationCount,externalIds,url"
     records: List[Dict[str, object]] = []
-    raw: dict = {}
+    cut: List[Tuple[int, str, str]] = []
+    raw: dict = {"cut": cut}
     edges = []
     if direction in ("both", "citing"):
         edges.append(("citations", "citingPaper", "citing"))
@@ -172,12 +187,15 @@ def _s2_snowball(doi: str, direction: str, limit: int, fetch: Fetch) -> Tuple[Li
     for endpoint, key_name, dir_label in edges:
         url = (
             f"https://api.semanticscholar.org/graph/v1/paper/DOI:{urllib.parse.quote(doi)}/{endpoint}"
-            f"?fields={urllib.parse.quote(fields)}&limit={min(limit, 100)}"
+            f"?fields={urllib.parse.quote(fields)}&limit={min(limit, 1000)}"
         )
         st, data = _fetch_json(url, fetch, headers)
         if st != 200 or not data:
+            cut.append((0, "an unknown number", dir_label))
             continue
         items = data.get("data") or []
+        if data.get("next"):
+            cut.append((len(items), "more", dir_label))
         raw[endpoint] = items
         for row in items:
             paper = (row.get(key_name) or {}) if isinstance(row, dict) else {}
@@ -233,6 +251,24 @@ def _load_existing(root: Path) -> Dict[str, Dict[str, object]]:
     return out
 
 
+CUT = re.compile(r"(\d+) of ([\w ]+?) (citing|references) of (\S+?)(?=; |$)")
+
+
+def still_cut(log: List[Dict[str, str]]) -> List[str]:
+    """Citation lists the newest run over that paper did not read to their end (from the notes of SEARCH_LOG)."""
+    open_: Dict[Tuple[str, str], str] = {}
+    for row in log:
+        m = re.match(r"snowball\((\w+)\): (.*)", row.get("query") or "")
+        if not m:
+            continue
+        for seed in m.group(2).split("; "):
+            for way in ("citing", "references") if m.group(1) == "both" else (m.group(1),):
+                open_.pop((seed, way), None)
+        for got, total, way, seed in CUT.findall(row.get("notes") or ""):
+            open_[(seed, way)] = f"{got} of {total} {way} of {seed}"
+    return list(open_.values())
+
+
 def snowball_seeds(
     root: Path,
     seeds: List[str],
@@ -260,6 +296,8 @@ def snowball_seeds(
         if m_sb:
             max_sb = max(max_sb, int(m_sb.group(1)))
     any_ok = False
+    used: Set[str] = set()
+    cuts: List[str] = []
     for idx, sdoi in enumerate(resolved_seeds):
         if idx > 0 and pause_s > 0:
             time.sleep(pause_s)
@@ -269,6 +307,9 @@ def snowball_seeds(
             recs, s2_raw = _s2_snowball(sdoi, direction, limit, fetch)
         if recs or oa_raw.get("seed"):
             any_ok = True
+            from_s2 = bool(recs) and any(k in s2_raw for k in ("citations", "references"))
+            used.add("semantic_scholar" if from_s2 else "openalex")
+            cuts += [f"{got} of {total} {way} of {sdoi}" for got, total, way in (s2_raw if from_s2 else oa_raw).get("cut", [])]
         all_raw["results"][sdoi] = {"openalex": oa_raw, "semantic_scholar": s2_raw}
         total_fetched += len(recs)
         for rec in recs:
@@ -347,7 +388,7 @@ def snowball_seeds(
         rosauto.SEARCH_HEADER,
         {
             "date": rosauto.today(),
-            "source": "openalex+s2_snowball",
+            "source": "+".join(sorted(used)) + "_snowball",
             "query": f"snowball({direction}): " + "; ".join(resolved_seeds),
             "filters": f"limit={limit}",
             "purpose": "snowball",
@@ -355,13 +396,14 @@ def snowball_seeds(
             "screened": "",
             "included": "",
             "raw_output": raw_path.relative_to(root).as_posix(),
-            "notes": f"new_candidates={new_hits}; total_unique={len(ranked)}",
+            "notes": "; ".join([f"new_candidates={new_hits}", f"total_unique={len(ranked)}", *cuts]),
         },
     )
     return {
         "seeds": resolved_seeds,
         "direction": direction,
         "fetched": total_fetched,
+        "cut": cuts,
         "new_candidates": new_hits,
         "total_unique": len(ranked),
         "raw_output": raw_path.relative_to(root).as_posix(),
