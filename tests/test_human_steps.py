@@ -358,6 +358,12 @@ class TestHumanSteps(ProjectCase):
         self.assertIn("1 record(s) judged on a full text that is not saved here (R00001)", said())
         self.assertNotIn("no screening log", said())
 
+    def test_the_note_too_says_that_only_the_title_was_read(self):
+        row = "10.1/{},2020,x,title_abstract,exclude,{},,{}"
+        self.screening("A," + row.format("a", "title shows no crop", ""), "B," + row.format("b", "other subject", "judged by title only"),
+                       "C," + row.format("c", "abstract read: other crop", ""))
+        self.assertIn("2 record(s) excluded on the title alone (R00001, R00002", " ".join(rosstages.rosscreen.check_screening(self.proj).warnings))
+
     def test_an_old_flow_file_with_other_full_text_counts_is_refused(self):
         self.screening("A,10.1/a,2020,x,title_abstract,include,,,")
         flow = rosstages.rosscreen.write_prisma_flow(self.proj)[0]
