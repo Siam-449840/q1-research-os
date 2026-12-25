@@ -554,6 +554,14 @@ class TestHumanSteps(ProjectCase):
         ignored = subprocess.run(["git", "check-ignore", "uv.lock", "renv.lock", "poetry.lock"], cwd=self.proj, capture_output=True, text=True)
         self.assertEqual(ignored.stdout, "")
 
+    def test_the_same_checklist_item_is_not_added_twice(self):
+        add = ["checklist", "add", "protocol", "--text", "confirm that the map matches the paper"]
+        quiet(rosctl.main, add)
+        code, out = quiet(rosctl.main, add)
+        self.assertEqual((code, "already on the protocol checklist as P01" in out), (0, True), out)
+        self.assertEqual([i for i, _ in rosctl.effective_checklist(self.proj, "protocol") if i.startswith("P")], ["P01"])
+        self.assertIn("add P02", quiet(rosctl.main, [*add[:4], "confirm that the table matches the paper"])[1])
+
     def test_two_checklist_items_added_at_once_both_stay(self):
         texts = [f"confirm that map number {i} matches the paper" for i in range(6)]
         cmds = [subprocess.Popen([sys.executable, str(Path(rosctl.__file__)), "checklist", "add", "protocol", "--text", t],

@@ -973,7 +973,10 @@ def send_back(root: Path, stage: str, cid: str) -> None:
     print(f"  Not approved. What must change first? One point per line, in at least three words; an empty line ends.\n"
           f"  What you type here is for the AI and is saved as plain text in {RETURNED}: never your passphrase.")
     points: List[str] = []
-    while len(points) < MAX_RETURN_POINTS and (why := input("  > ").strip()):
+    for _ in range(MAX_RETURN_POINTS):  # a refused line counts too: an input that never changes must not ask for ever
+        why = input("  > ").strip()
+        if not why:
+            break
         if re.match(r"I (?:APPROVE|ACCEPT)\b", why):
             print("  This is not the approval: nothing was approved and nothing was saved. Run the command again.")
             return
@@ -1087,23 +1090,24 @@ def _log_override(root: Path, action: str, at: str, row: Dict[str, str]) -> None
 
 
 def _change_checklist(root: Path, args: argparse.Namespace, stages: List[str]) -> int:
-    listed, back = {r.get("manifest") for r in read_csv(root / OVERRIDES)}, []
+    listed = {r.get("manifest") for r in read_csv(root / OVERRIDES)}
     for e in read_manifest(root)[0]:  # a row lost by a kill or a deletion comes back from the manifest, as in the change log
         if e.get("event") in {"checklist-add", "checklist-remove"} and e["hash"] not in listed:
-            back.append(e)
             _log_override(root, e["event"].split("-")[1], e["at"], {**{k: e.get(k, "") for k in ("stage", "item_id", "text", "reason")}, "manifest": e["hash"]})
             print(f"Written back to {OVERRIDES}: {e['event']} {e.get('item_id')} of {e['at']}.")
     problems = checklist_overrides(root)[1]
     if problems:
         print(f"error: {problems[0]}. Restore {OVERRIDES} from git first.")
         return 2
-    if args.action == "add" and any(e["event"] == "checklist-add" and e.get("text") == (args.text or "").strip() for e in back):
-        return 0  # this very command had been stopped half-way
     if args.action == "add":
         stage = stage_id(args.target)
         if stage not in stages or words(args.text or "") < MIN_ITEM_WORDS:
             print(f"error: add needs an approval stage ({', '.join(stages)}) and --text of >= {MIN_ITEM_WORDS} words")
             return 2
+        same = next((i for i, text in effective_checklist(root, stage) if text == args.text.strip()), "")
+        if same:  # typed twice, or stopped half-way the first time
+            print(f"This item is already on the {stage} checklist as {same}; nothing was added.")
+            return 0
         n = 1 + sum(r["action"] == "add" for r in read_csv(root / OVERRIDES))
         row = {"action": "add", "stage": stage, "item_id": f"P{n:02d}", "text": args.text.strip(), "reason": ""}
     else:
