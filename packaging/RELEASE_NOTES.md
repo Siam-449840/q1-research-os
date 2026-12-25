@@ -47,6 +47,8 @@ An installed app does not update to a Beta by itself: you download it here on pu
   before it is left out.
 - The program does not notice that a text was changed after the outside review of it, nor whether a review with the right form makes sense.
   Read the review, and ask for a new one after larger changes.
+- The program does not ask whether you, or the AI, had already seen results from the data before the hypotheses were written.
+  Write that down yourself before the protocol is frozen.
 - Some gaps are only warned about, not blocked: a deleted row of the search log, a run stopped by force right after it was written
   down, an unknown name of a language in the writing profile. Read the warnings before you approve.
 - What you type as the reason for a "no" is saved as plain text once you confirm it. Never type your passphrase there.
