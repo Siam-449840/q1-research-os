@@ -348,6 +348,57 @@ class TestHumanSteps(ProjectCase):
         head = ",".join(rosstages.rosscreen.SCREENING_HEADER) + "\n"
         self.write("ledgers/SCREENING_LOG.csv", head + "".join(f"R{i:05d},{r}\n" for i, r in enumerate(rows, 1)))
 
+    def test_screening_left_out_or_a_full_text_nobody_saved_is_named(self):
+        said = lambda: " | ".join((r := rosstages.rosscreen.check_screening(self.proj)).warnings + r.blockers)
+        self.write("ledgers/SEARCH_LOG.csv", "date,source,query,hits\n2026-01-01,openalex,rice,12\n")
+        self.assertIn("no screening log", said())
+        self.write("refs/refs.bib", "@article{a2020,\n title={A},\n doi={10.1/A}\n}\n@article{b2020,\n title={B},\n doi={10.1/b}\n}\n")
+        self.write("literature/text/b2020.txt", "ACCESS: full-text\n\nText.\n")
+        self.screening("A,10.1/a,2020,x,full_text,include,,,", "B,10.1/b,2020,x,full_text,include,,,")
+        self.assertIn("1 record(s) judged on a full text that is not saved here (R00001)", said())
+        self.assertNotIn("no screening log", said())
+
+    def test_an_old_flow_file_with_other_full_text_counts_is_refused(self):
+        self.screening("A,10.1/a,2020,x,title_abstract,include,,,")
+        flow = rosstages.rosscreen.write_prisma_flow(self.proj)[0]
+        text = flow.read_text(encoding="utf-8")
+        self.assertNotIn("disagrees", self.blockers(rosstages.rosscreen.check_screening(self.proj)))
+        flow.write_text(text.replace("| Full-text assessed | 0 |", "| Full-text assessed | 27 |"), encoding="utf-8")
+        self.assertIn("count for 'Full-text assessed' disagrees", self.blockers(rosstages.rosscreen.check_screening(self.proj)))
+        approved = rosstages.rosscreen.check_screening(self.proj, True)
+        self.assertEqual((approved.blockers, any("Full-text assessed" in w for w in approved.warnings)), ([], True))
+
+    def test_the_examiners_word_on_an_answer_is_not_the_answer(self):
+        said = lambda: self.blockers(rosstages.stage_understanding(self.proj, rosctl.load_state(self.proj)))
+        exam = "Q1: Why?\nA1: Because the soil dries out first.\n\n## Examiner\n- A1: Good.\n"
+        self.write("review/PRE_REVIEW_understanding.md", exam)
+        self.assertNotIn("have fewer than", said())
+        self.write("review/PRE_REVIEW_understanding.md", exam.replace("Because the soil dries out first.", "Yes."))
+        self.assertIn("1 answer(s) have fewer than", said())
+
+    def test_only_the_source_marked_abstract_only_is_called_stale(self):
+        for k in ("a2020", "b2020"):
+            self.write(f"literature/text/{k}.txt", "ACCESS: full-text\n\nText.\n")
+        said = lambda line: " ".join(w for w in (self.write("understanding/UNDERSTANDING.md", line), rosstages.stage_understanding(
+            self.proj, rosctl.load_state(self.proj)))[1].warnings if "says that only the abstract" in w)
+        self.assertRegex(said("- Yield falls [@a2020]; heat adds to it [@b2020, abstract only].\n"), r"abstract of b2020 was read")
+        self.assertRegex(said("- Only the abstract of @a2020 was read. Heat adds to it [@b2020].\n"), r"abstract of a2020 was read")
+
+    def test_a_wrong_number_in_the_verdict_is_named(self):
+        self.write("literature/text/dewit2010.txt", "ACCESS: full-text\n\nThe tau was 0.62 in 39 sites.\n")
+        def warned(text):
+            rep = rosctl.Report("literature")
+            rosstages._check_verdict(self.proj, text, [], rep, rep.block)
+            return " ".join(rep.warnings)
+        self.assertEqual(warned("They found 0.62 [@dewit2010] (literature/text/dewit2010.txt line 210)."), "")
+        for cited in ("[@dewit2010]", "(literature/text/dewit2010.txt:L5)"):
+            self.assertIn("1 number(s) are not in the saved text", warned(f"They found 0.92 {cited}."), cited)
+
+    def test_a_number_said_to_be_computed_is_not_asked_for_again(self):
+        self.assertEqual(rosstages.numbers_not_in("more than the product (24 x 20 = 480) suggests", "24 sites, 20 years"), [])
+        self.assertEqual(rosstages.numbers_not_in("2.67, computed here from the bound", "a bound"), [])
+        self.assertEqual(rosstages.numbers_not_in("yield fell by 480 kg", "24 sites, 20 years"), ["480"])
+
     def test_one_paper_has_one_decision(self):
         a, b = "Yield 2014-2017,10.1/A,2020,x,title_abstract", "Yield 2014\u20132017,,2020,y,title_abstract"
         for first, second, wrong in (("include,", "include,", True), ("exclude,other crop", "include,", True), ("exclude,other crop", "exclude,other crop", False),

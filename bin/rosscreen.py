@@ -27,6 +27,7 @@ import rosauto
 import rosio
 from rosbase import Report, atomic_open, now_utc, read_csv, read_text, sha256_file
 import rosrefs
+from roschecks import parse_bib
 
 SCREENING_LEDGER = Path("ledgers/SCREENING_LOG.csv")
 PRISMA_DOC = Path("literature/PRISMA_FLOW.md")
@@ -378,10 +379,13 @@ def check_screening(root: Path, approved: bool = False) -> Report:
               and (r.get("in_refs_bib") or "").strip().lower() != "yes" and (r.get("doi") or r.get("title") or "").strip().lower() not in known]
     if unseen:
         rep.warn(f"{len(unseen)} paper(s) found through citations have no decision (first: '{(unseen[0].get('title') or '')[:70]}'): one of them may be "
-                 f"your study. rosctl screen import, then decide each [C133,E17]")
+                 f"your study. rosctl screen import (it takes every saved search result too), then decide each [C133,E17]")
     if not ledger.is_file():
         if prisma.is_file():
             rep.block(f"{PRISMA_DOC} exists without {SCREENING_LEDGER}: PRISMA counts must come from the screening ledger [C133, E151]")
+        elif read_csv(root / "ledgers/SEARCH_LOG.csv"):
+            rep.warn(f"searches were run, but there is no screening log: nobody can see which papers were left out, and why. "
+                     f"rosctl screen import, then decide each [C133,E17]")
         return rep
 
     with rosio.open_csv(ledger) as fh:
@@ -444,6 +448,14 @@ def check_screening(root: Path, approved: bool = False) -> Report:
                           f"keep one decision and mark the other record as duplicate [C133, E151]")
                 break
 
+    saved = {rosrefs.norm_doi(rosrefs.bib_fields(e).get("doi", "")) for k, e in parse_bib(root / "refs/refs.bib").items()
+             if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: full-text")}
+    unread = [r["record_id"] for r in rows if r.get("stage_screened", "").lower() == "full_text" and r.get("decision", "").lower() in {"include", "exclude"}
+              and rosrefs.norm_doi(r.get("doi", "")) not in saved]
+    if unread:
+        rep.warn(f"{SCREENING_LEDGER}: {len(unread)} record(s) judged on a full text that is not saved here ({', '.join(unread[:4])}): `rosctl fetch-text <key>`, "
+                 f"or set them back to title_abstract unless a person read the paper elsewhere. The flow counts them as read in full [C133]")
+
     counts = prisma_counts(root)
     if counts["ta_included"]:
         rep.warn(f"{SCREENING_LEDGER}: {counts['ta_included']} study(ies) are included on title and abstract only. Read the full text, then: rosctl screen "
@@ -461,11 +473,14 @@ def check_screening(root: Path, approved: bool = False) -> Report:
             ("Duplicates removed", counts["duplicates"]),
             ("Records screened", counts["screened"]),
             ("Title/abstract excluded", counts["ta_excluded"]),
+            ("Full-text assessed", counts["ft_assessed"]),
             ("Full-text excluded", counts["ft_excluded"]),
+            ("Of these, without a full-text assessment", counts["ta_included"]),
             ("Studies included", counts["included"]),
         ]
         for label, expected in expected_rows:
             m = re.search(rf"\|\s*{re.escape(label)}\s*\|\s*(\d+)\s*\|", ptext)
             if not m or int(m.group(1)) != expected:
-                rep.block(f"{PRISMA_DOC}: count for '{label}' disagrees with {SCREENING_LEDGER} (expected {expected}); regenerate with `rosctl screen prisma` [C133, E151]")
+                # an approval given before the full-text rows were compared is shown, not reopened
+                (rep.warn if approved and "full-text assess" in label.lower() else rep.block)(f"{PRISMA_DOC}: count for '{label}' disagrees with {SCREENING_LEDGER} (expected {expected}); regenerate with `rosctl screen prisma` [C133, E151]")
     return rep

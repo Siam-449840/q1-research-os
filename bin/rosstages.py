@@ -195,7 +195,9 @@ def stage_understanding(root: Path, state: dict) -> Report:
     if thin:
         rep.warn(f"{UNDERSTANDING}: {len(thin)} cited source(s) were read as abstracts only ({', '.join(thin[:5])}): what stands here must be in "
                  f"the abstract, or somebody has to read the paper [C81]")
-    stale = [k for ln in text.splitlines() if re.search(r"\babstract (?:read )?only\b|\bonly the abstract\b", ln, re.I) for k in CITE_RE.findall(ln)
+    only = re.compile(r"\babstract (?:read )?only\b|\bonly the abstract\b", re.I)
+    said = [s for s in re.split(r"(?<=[.;])\s+|\n", text) if only.search(s)]  # the bracket that says it, else its sentence
+    stale = [k for s in said for part in ([b for b in re.findall(r"\[[^\]]*\]", s) if only.search(b) and CITE_RE.search(b)] or [s]) for k in CITE_RE.findall(part)
              if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: full-text")]
     if stale:
         rep.warn(f"{UNDERSTANDING}: says that only the abstract of {', '.join(dict.fromkeys(stale))} was read, but its full text is saved now: read it [C81]")
@@ -208,7 +210,12 @@ def stage_understanding(root: Path, state: dict) -> Report:
     qs = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:Q\d*|Question\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
     ans = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
     said = re.split(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(Q\d*|Question\s*\d*|A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, flags=re.M | re.I)
-    short = [a for mark, a in zip(said[1::2], said[2::2]) if mark[0] in "Aa" and words(a.split("\n#")[0]) < MIN_REAL_WORDS]
+    longest: Dict[str, int] = {}  # the examiner may judge each answer ("A1: Good."): the longest text under a mark counts
+    for i, (mark, a) in enumerate(zip(said[1::2], said[2::2])):
+        if mark[0] in "Aa":
+            key = re.sub(r"\D", "", mark) or f"no number {i}"
+            longest[key] = max(longest.get(key, 0), words(a.split("\n#")[0]))
+    short = [k for k, n in longest.items() if n < MIN_REAL_WORDS]
     if short:
         newer(f"review/PRE_REVIEW_understanding.md: {len(short)} answer(s) have fewer than {MIN_REAL_WORDS} words: one word does not "
               f"show that you understand [C81]")
@@ -272,7 +279,11 @@ SEARCH_MAX_AGE_DAYS = 365
 
 
 def numbers_not_in(claim: str, source: str) -> List[str]:
-    """Numbers of the claim, in figures or words, that the source text does not hold. Years and single digits are not judged."""
+    """Numbers of the claim, in figures or words, that the source text does not hold. Years and single digits are not judged, nor
+    a number whose computation the claim gives."""
+    if re.search(r"\b(?:computed|calculated) (?:here|by us|from)\b", claim, re.I):
+        return []
+    claim = re.sub(r"(\d\s*[-+*/x\u00d7\u2212]\s*\d[\d.,]*\s*=\s*)\d[\d.,]*", r"\1", claim)
     source, claim = source.replace(",", ""), re.sub(r"\b(?:1[5-9]|20)\d\d\b", " ", claim.replace(",", ""))
     spelled = number_words(source)
     return [n for n in re.findall(r"\d+\.\d+|\d{2,}", claim) + [w for w in number_words(claim) if w != "2"]
@@ -290,6 +301,13 @@ def _check_verdict(root: Path, verdict: str, closest: List[Dict[str, str]], rep:
     if hidden:
         newer(f"NOVELTY_VERDICT.md calls {', '.join('@' + k for k in hidden[:4])} closest work, but CLOSEST_WORK.csv has no row for it or says "
               f"overlap 'none': one of the two is wrong [E17]")
+    odd = []
+    for s in re.split(r"(?<=[.!?])\s+|\n", verdict):
+        texts = [read_text(root / f"literature/text/{k}.txt") for k in {*CITE_RE.findall(s), *re.findall(r"literature/text/([\w:.\-]+?)\.txt", s)}]
+        odd += [f"{n} ('{s.strip()[:60]}')" for n in numbers_not_in(re.sub(r"literature/\S+|\b(?:lines?|pp?\.|pages?) ?\d[\d\u2013-]*|@\S+", " ", s), "\n".join(texts))] if texts and all(texts) else []
+    if odd:
+        rep.warn(f"NOVELTY_VERDICT.md: {len(odd)} number(s) are not in the saved text of the source cited beside them: {'; '.join(odd[:3])}. Open it and "
+                 f"copy the number, or say how it was computed [E4]")
     for sentence in re.split(r"(?<=[.!?])\s+|\n", verdict):
         said = FIRST_EVER.search(sentence)
         if said and not re.search(r"to (?:our|my) knowledge|search|we found|I found|did not find", sentence, re.I):
