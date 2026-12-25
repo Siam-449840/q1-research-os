@@ -294,6 +294,7 @@ class TestHumanSteps(ProjectCase):
                 out = quiet(lambda: rosctl.send_back(self.proj, "literature", "H01"))[1]
             self.assertFalse((self.proj / rosctl.RETURNED).exists(), typed)
             self.assertIn("never your passphrase", out)
+            self.assertEqual("Not saved: the answer was not 'yes'" in out, typed[-1] == "no", typed)
 
     def test_a_source_text_nobody_fetched_blocks_where_the_reading_is_judged(self):
         self.write("literature/text/k.txt", "ACCESS: full-text\n\nInvented reading.\n")

@@ -989,6 +989,8 @@ def send_back(root: Path, stage: str, cid: str) -> None:
         for why in points:
             rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
         print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
+    elif points:
+        print("  Not saved: the answer was not 'yes'. To give your reasons again, run the same command.")
 
 
 def sent_back(root: Path, state: dict, stage: str) -> List[str]:
