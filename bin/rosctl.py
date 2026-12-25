@@ -1772,6 +1772,9 @@ def cmd_screen(args: argparse.Namespace) -> int:
             f"imported into {rosscreen.SCREENING_LEDGER}: +{res['added_unique']} unique, "
             f"+{res['added_duplicates']} duplicates ({res['total_rows']} total)"
         )
+        if res["found_again"]:
+            print(f"  {res['found_again']} of the duplicates are records already listed that another saved search returned too "
+                  "(before v4.2.0 they were left out). Run `rosctl screen prisma` again and correct counts you already wrote down.")
         return 0
     if args.action == "show":
         try:

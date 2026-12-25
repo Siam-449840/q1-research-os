@@ -165,6 +165,11 @@ class TestSnowballing(ProjectCase):
         self.assertEqual((res["added_unique"], res["added_duplicates"]), (4, 2))
         res = rosscreen.import_candidates(self.proj)
         self.assertEqual((res["added_unique"], res["added_duplicates"]), (0, 0))
+        path = self.proj / rosscreen.SCREENING_LEDGER  # as an older version left it: without the second find
+        rows = [r for r in rosctl.read_csv(path) if (r["decision"], r["source"]) != ("duplicate", "openalex")]
+        rosscreen._write_rows(path, rows)
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_duplicates"], res["found_again"]), (1, 1))
 
     def test_a_citation_list_that_was_cut_off_is_said_logged_and_warned_about(self):
         works = [{"id": f"https://openalex.org/W{i}", "doi": f"https://doi.org/10.1000/c.{i}", "display_name": f"Citing {i}"} for i in range(100, 330)]

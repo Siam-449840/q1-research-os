@@ -148,7 +148,7 @@ def import_candidates(root: Path) -> Dict[str, int]:
                 "source": f"snowball:{r.get('source_api') or 'openalex'}",
             })
 
-    added_unique = added_dup = 0
+    added_unique = added_dup = again = 0
     # A record that two searches returned stands twice in the ledger (PRISMA counts both), yet a second import adds nothing:
     # each one is skipped only as often as it is already there.
     logged = Counter(
@@ -185,6 +185,7 @@ def import_candidates(root: Path) -> Dict[str, int]:
         rid = f"R{max_id:05d}"
         if is_dup:
             added_dup += 1
+            again += logged[fp] > 0
             rows.append({
                 "record_id": rid, "title": cand["title"], "doi": cand["doi"], "year": cand["year"],
                 "source": cand["source"], "stage_screened": "dedup", "decision": "duplicate",
@@ -199,7 +200,7 @@ def import_candidates(root: Path) -> Dict[str, int]:
             })
         index(len(rows) - 1, rows[-1])
     _write_rows(path, rows)
-    return {"added_unique": added_unique, "added_duplicates": added_dup, "total_rows": len(rows)}
+    return {"added_unique": added_unique, "added_duplicates": added_dup, "found_again": again, "total_rows": len(rows)}
 
 
 def expand_ids(spec: str, known: List[str]) -> List[str]:
