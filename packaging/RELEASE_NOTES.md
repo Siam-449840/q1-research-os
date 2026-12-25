@@ -14,9 +14,13 @@ An installed app does not update to a Beta by itself: you download it here on pu
 - The source install runs on empty Linux, macOS and Windows computers, in a folder with spaces and Bangla letters. There
   `rosctl setup --install` installs every missing tool, and those tools then make a Word file, a LaTeX PDF and page images.
 - Approvals by an AI are refused by the code, and a forged approval is found by the gates.
+- Five made-up test papers from five fields were started with real literature searches. A separate simulated researcher judged them
+  and sent weak work back many times. They showed dozens of faults in the program, which were fixed at their cause.
 
 ### Not verified
 
+- None of the five test papers has reached the end: they stand in the first stages (understanding, literature, proposal, protocol).
+  The later stages were passed by the automated tests and by one earlier test paper, with older code.
 - A real researcher's own approvals, answers and AI statement.
 - The app on a real Windows or Linux desktop, used by a person.
 - Codex and OpenCode as the assistant, and changing from Claude Code to one of them or to Antigravity in the middle of a stage.
@@ -38,6 +42,11 @@ An installed app does not update to a Beta by itself: you download it here on pu
   so, and you open it in its window.
 - Some rules read words, not meaning: an ordinary word can call for a check that does not apply to your study, and nonsense that has
   the right form is found only by the reviewers and by you.
+- Screening: the program does not notice that two papers of the same kind got opposite decisions, and background searches are counted in
+  the same flow as those for your question. Read the list of excluded titles yourself.
+- Some gaps are only warned about, not blocked: a deleted row of the search log, a run stopped by force right after it was written
+  down, an unknown name of a language in the writing profile. Read the warnings before you approve.
+- What you type as the reason for a "no" is saved as plain text once you confirm it. Never type your passphrase there.
 - DBLP, Harvard Dataverse and OpenReview often turn programs away, and Semantic Scholar limits requests without a key. The program
   says so and logs nothing; use another source.
 
