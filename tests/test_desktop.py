@@ -32,6 +32,16 @@ def load_build():
     return mod
 
 
+class TestSmokeSearch(unittest.TestCase):
+    def test_one_real_answer_is_needed_and_a_busy_service_is_not_the_end(self):
+        build = load_build()
+        with mock.patch.object(build, "_step", side_effect=[1, 0]) as step:
+            build._https_step(["app"], {})
+        self.assertEqual([c.args[1][-1] for c in step.call_args_list], ["openalex", "crossref"])
+        with mock.patch.object(build, "_step", return_value=1), self.assertRaises(SystemExit):
+            build._https_step(["app"], {})
+
+
 class TestRunScript(unittest.TestCase):
     def test_refuses_a_script_outside_the_app(self):
         with tempfile.TemporaryDirectory() as tmp:
