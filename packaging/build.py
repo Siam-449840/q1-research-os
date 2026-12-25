@@ -104,7 +104,7 @@ def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> i
 
 def _https_step(argv: list, env: dict, cwd=None) -> None:
     """One real search must succeed. A service may limit a shared build machine (HTTP 429), so the next one is asked."""
-    for source in ("openalex", "crossref", "europepmc"):
+    for source in ("openalex", "crossref", "europe_pmc"):
         if _step(f"frozen https ({source})", [*argv, "--source", source], env, cwd=cwd, ok=(0, 1)) == 0:
             return
     sys.exit("smoke: frozen https failed: no source answered")

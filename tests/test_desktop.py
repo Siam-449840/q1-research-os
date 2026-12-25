@@ -38,8 +38,11 @@ class TestSmokeSearch(unittest.TestCase):
         with mock.patch.object(build, "_step", side_effect=[1, 0]) as step:
             build._https_step(["app"], {})
         self.assertEqual([c.args[1][-1] for c in step.call_args_list], ["openalex", "crossref"])
-        with mock.patch.object(build, "_step", return_value=1), self.assertRaises(SystemExit):
+        with mock.patch.object(build, "_step", return_value=1) as step, self.assertRaises(SystemExit):
             build._https_step(["app"], {})
+        import rossearch
+        for call in step.call_args_list:
+            self.assertIn(call.args[1][-1], rossearch.BUILTIN_SOURCES)
 
 
 class TestRunScript(unittest.TestCase):
