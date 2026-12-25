@@ -1657,6 +1657,10 @@ def check_pre_review(root: Path, stage: str) -> Report:
     elif not all_ai:
         rep.warn("AI_USAGE_LOG is empty: log the working models (`rosctl log-ai`) so reviewer independence is checkable")
     verdict = _VERDICT_LINE_RE.search(text)
+    rounds = [v.lower() for v in _VERDICT_LINE_RE.findall(re.sub(r"^\s*>+ ?", "", text, flags=re.M))]
+    if len(set(rounds)) > 1:
+        rep.warn(f"{rel} holds {len(rounds)} verdicts, from top to bottom: {', '.join(rounds)}. The first one outside a quotation counts: "
+                 f"check that it is the newest before you approve [C68]")
     if not verdict or verdict.group(1).lower() != "proceed":
         rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
                   f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")

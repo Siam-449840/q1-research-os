@@ -384,6 +384,14 @@ class TestHumanSteps(ProjectCase):
         self.assertRegex(said("- Yield falls [@a2020]; heat adds to it [@b2020, abstract only].\n"), r"abstract of b2020 was read")
         self.assertRegex(said("- Only the abstract of @a2020 was read. Heat adds to it [@b2020].\n"), r"abstract of a2020 was read")
 
+    def test_several_verdicts_in_one_review_are_all_shown(self):
+        body = "Reviewer: Rahim Khan\n\nVerdict: proceed\n\n" + " ".join(f"word{i}" for i in range(200))
+        for more, shown in (("", False), ("\n\nVerdict: proceed\n", False), ("\n\n> Verdict: revise\n", True), ("\n\nVerdict: revise\n", True)):
+            self.write("review/PRE_REVIEW_literature.md", body + more)
+            rep = rosstages.check_pre_review(self.proj, "literature")
+            self.assertEqual("holds 2 verdicts, from top to bottom: proceed, revise" in " ".join(rep.warnings), shown, more)
+            self.assertNotIn("needs 'Verdict: proceed'", self.blockers(rep))
+
     def test_a_wrong_number_in_the_verdict_is_named(self):
         self.write("literature/text/dewit2010.txt", "ACCESS: full-text\n\nThe tau was 0.62 in 39 sites.\n")
         def warned(text):
