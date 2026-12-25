@@ -43,7 +43,10 @@ An installed app does not update to a Beta by itself: you download it here on pu
 - Some rules read words, not meaning: an ordinary word can call for a check that does not apply to your study, and nonsense that has
   the right form is found only by the reviewers and by you.
 - Screening: the program does not notice that two papers of the same kind got opposite decisions, and background searches are counted in
-  the same flow as those for your question. Read the list of excluded titles yourself.
+  the same flow as those for your question. Read the list of excluded titles yourself. A paper without an abstract is easily lost: open its page
+  before it is left out.
+- The program does not notice that a text was changed after the outside review of it, nor whether a review with the right form makes sense.
+  Read the review, and ask for a new one after larger changes.
 - Some gaps are only warned about, not blocked: a deleted row of the search log, a run stopped by force right after it was written
   down, an unknown name of a language in the writing profile. Read the warnings before you approve.
 - What you type as the reason for a "no" is saved as plain text once you confirm it. Never type your passphrase there.
