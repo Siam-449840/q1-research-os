@@ -264,6 +264,14 @@ def record_decisions(
 SHOW_AT_ONCE, ABSTRACT_WORDS = 25, 150
 
 
+def shorten(text: str, rid: str, limit: int) -> str:
+    """A long abstract keeps its start and its end, where the result stands."""
+    cut, half = text.split(), limit // 2
+    if len(cut) <= limit:
+        return " ".join(cut) or "no abstract at OpenAlex: open the paper's page before you exclude it"
+    return f"{' '.join(cut[:half])} [... {len(cut) - 2 * half} words left out; all of it: rosctl screen show --id {rid}] {' '.join(cut[-half:])}"
+
+
 def abstracts(root: Path, record_ids: str, fetch: rosrefs.Fetch) -> List[Tuple[Dict[str, str], str]]:
     """The records with their abstracts from OpenAlex, one request for all: no search source hands its abstracts over."""
     rows = read_csv(root / SCREENING_LEDGER)

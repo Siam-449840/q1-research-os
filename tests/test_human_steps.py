@@ -459,6 +459,13 @@ class TestHumanSteps(ProjectCase):
         act = rosctl.next_action(self.proj, "understanding", ["review/PRE_REVIEW_understanding.md:48: needs 'Verdict: proceed'"])
         self.assertIn("review/PRE_REVIEW_understanding.md from line 1", " ".join(act["read"]) + "review/PRE_REVIEW_understanding.md from line 1" * (not act["file"]))
 
+    def test_a_long_abstract_keeps_its_end(self):
+        text = " ".join(f"w{i}" for i in range(400))
+        short = rosstages.rosscreen.shorten(text, "R00001", 150)
+        self.assertEqual((short.split()[0], short.split()[-1], "250 words left out" in short, "--id R00001" in short), ("w0", "w399", True, True))
+        self.assertEqual(rosstages.rosscreen.shorten(text, "R00001", 400), text)
+        self.assertIn("no abstract at OpenAlex", rosstages.rosscreen.shorten("", "R00001", 150))
+
     def test_an_abstract_only_note_is_old_when_the_full_text_has_come(self):
         self.write("refs/refs.bib", "@article{k1,\n title={T},\n doi={10.1/x}\n}\n")
         self.write("understanding/UNDERSTANDING.md", "# U\n\n## Core concepts\n\n- Yield fell in dry years (abstract read only) [@k1]\n")

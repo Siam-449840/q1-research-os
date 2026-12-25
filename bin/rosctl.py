@@ -1777,10 +1777,8 @@ def cmd_screen(args: argparse.Namespace) -> int:
             print(f"FAILED: {exc}")
             return 1
         for r, text in shown:
-            cut = text.split()
             print(f"{r['record_id']} [{r['decision']}] {r['title']} ({r['year']}) {r['doi']}\n  "
-                  + (" ".join(cut[:rosscreen.ABSTRACT_WORDS]) + (" ..." if len(cut) > rosscreen.ABSTRACT_WORDS else "")
-                     if cut else "no abstract at OpenAlex: open the paper's page before you exclude it"))
+                  + rosscreen.shorten(text, r["record_id"], rosscreen.ABSTRACT_WORDS if len(shown) > 1 else 10**6))
         print(f"{len(shown)} record(s), at most {rosscreen.SHOW_AT_ONCE} at once. Then: rosctl screen decide --id <ids> --decision include|exclude --reason \"...\"")
         return 0
     if args.action == "decide":

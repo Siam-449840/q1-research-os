@@ -193,7 +193,7 @@ def stage_understanding(root: Path, state: dict) -> Report:
     thin = [k for k in sorted(set(cited_refs(text, parse_bib(root / "refs/refs.bib"))[0]))
              if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: abstract-only")]
     if thin:
-        rep.warn(f"{UNDERSTANDING}: {len(thin)} cited source(s) were read as abstracts only ({', '.join(thin[:5])}): what stands here must be in "
+        rep.warn(f"{UNDERSTANDING}: {len(thin)} cited source(s) were read as abstracts only ({', '.join(thin)}): what stands here must be in "
                  f"the abstract, or somebody has to read the paper [C81]")
     only = re.compile(r"\babstract (?:read )?only\b|\bonly the abstract\b", re.I)
     said = [s for s in re.split(r"(?<=[.;])\s+|\n", text) if only.search(s)]  # the bracket that says it, else its sentence
