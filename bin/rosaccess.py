@@ -1,7 +1,7 @@
 """Legal full-text access ladder for `rosctl fetch-text` (P11). [C69, E7]
 
 Order: local PDF -> local Zotero (optional) -> OpenAlex OA locations -> Semantic Scholar -> Europe PMC full text
--> Unpaywall (needs a configured email) -> CORE (needs a configured key) -> abstract only + human handoff
+-> PubMed Central (NCBI) -> Unpaywall (needs a configured email) -> CORE (needs a configured key) -> abstract only + human handoff
 (institutional login, Research4Life, author request). Every attempt is one row in literature/ACCESS_LOG.csv,
 with emails and keys redacted. Shadow libraries are refused by host, whatever route suggested them.
 """
@@ -13,11 +13,11 @@ import http.client
 import json
 import os
 import re
-import secrets
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+import rosio
 import rosconfig
 import rosrefs
 
@@ -101,6 +102,11 @@ def pdf_page_preflight(data: bytes, extracted_text: str) -> Tuple[str, str]:
     return "PASS", f"{declared} pages verified"
 
 
+def _page1(text: str) -> str:
+    """Page 1 without white space, to look a DOI up in: a narrow column breaks it over two lines."""
+    return re.sub(r"\s+", "", text[:3500]).lower()
+
+
 def check_extracted_quality(
     text: str,
     expected_title: str = "",
@@ -125,14 +131,18 @@ def check_extracted_quality(
     head = text[:6000]
     head_low = head.lower()
     exp_doi = rosrefs.norm_doi(expected_doi) if expected_doi else ""
-    if exp_doi and exp_doi not in text[:3500].lower():
+    if exp_doi and exp_doi not in _page1(text):
         p1_dois = []
         for m in _PAGE1_DOI_RE.finditer(text[:3500]):
             d = m.group(1).rstrip(".,;:)]>").lower()
             if d and d != exp_doi:
                 p1_dois.append(d)
         if p1_dois:
-            return "MISMATCH", f"page-1 DOI '{p1_dois[0]}' disagrees with expected '{exp_doi}'"
+            note = f"page-1 DOI '{p1_dois[0]}' disagrees with expected '{exp_doi}'"
+            if "zenodo." in exp_doi and "zenodo." in p1_dois[0]:
+                note += (f"; a Zenodo record has one DOI for all versions and one for each version: cite the one printed on the "
+                         f"paper: {p1_dois[0]}")
+            return "MISMATCH", note
 
     title_toks = [w for w in re.findall(r"[a-z0-9]{4,}", expected_title.lower()) if w not in _STOPWORDS]
     if len(title_toks) >= 3:
@@ -182,8 +192,13 @@ def _sanitize_url(url: str) -> str:
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path, query, frag))
 
 
+BAD_CERTIFICATE = b"bad certificate"
+MAX_SECONDS = 180
+
+
 def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
-    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure. Never retries a 403 or shadow redirect."""
+    """GET a file with an honest User-Agent and a size cap. Status 0 on network failure (the body is BAD_CERTIFICATE when
+    the site's certificate is why; the check itself is never switched off). Never retries a 403 or shadow redirect."""
     url = _sanitize_url(url)
     if not _is_http(url) or is_blocked(url):
         return 403, b""
@@ -196,15 +211,22 @@ def http_get_bytes(url: str, headers: Dict[str, str]) -> Tuple[int, bytes]:
         with opener.open(req, timeout=60) as resp:
             if not _is_http(resp.geturl()) or is_blocked(resp.geturl()):
                 return 403, b""
-            data = resp.read(MAX_PDF_BYTES + 1)
+            data, end = b"", time.monotonic() + MAX_SECONDS  # `timeout` is per read: a server that drips would hold us for hours
+            while len(data) <= MAX_PDF_BYTES:
+                part = resp.read1(1 << 20)
+                if not part:
+                    break
+                data += part
+                if time.monotonic() > end:
+                    return 0, b""
             return (resp.status, data) if len(data) <= MAX_PDF_BYTES else (413, b"")
     except urllib.error.HTTPError as exc:
         code = exc.code
         if getattr(exc, "fp", None) is not None:
             exc.close()
         return code, b""
-    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError):
-        return 0, b""
+    except (urllib.error.URLError, http.client.InvalidURL, http.client.HTTPException, TimeoutError, OSError, ValueError) as exc:
+        return 0, BAD_CERTIFICATE if "CERTIFICATE" in repr(exc).upper() else b""
 
 
 def pdf_to_text(data: bytes) -> str:
@@ -218,7 +240,9 @@ def pdf_to_text(data: bytes) -> str:
 
 
 def _pdf_to_text(data: bytes) -> str:
-    r = subprocess.run(["pdftotext", "-layout", "-", "-"], input=data, capture_output=True, timeout=300)
+    # reading order, not "-layout": side by side, a two-column paper mixes two sentences on every line, so neither an
+    # AI nor the quote check can read it
+    r = subprocess.run(["pdftotext", "-", "-"], input=data, capture_output=True, timeout=300)
     text = r.stdout.decode("utf-8", "replace")
     if r.returncode == 0 and text.strip():
         return text
@@ -227,7 +251,7 @@ def _pdf_to_text(data: bytes) -> str:
         tmp = Path(td) / "in.pdf"
         out_txt = Path(td) / "out.txt"
         tmp.write_bytes(data)
-        r2 = subprocess.run(["pdftotext", "-layout", str(tmp), "-"], capture_output=True, timeout=300)
+        r2 = subprocess.run(["pdftotext", str(tmp), "-"], capture_output=True, timeout=300)
         if r2.returncode == 0 and r2.stdout.strip():
             return r2.stdout.decode("utf-8", "replace")
         r3 = subprocess.run(["pdftotext", str(tmp), str(out_txt)], capture_output=True, timeout=300)
@@ -237,7 +261,10 @@ def _pdf_to_text(data: bytes) -> str:
 
 
 def xml_to_text(xml: str) -> str:
-    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", xml))).strip()
+    """Plain text with one line per paragraph or title, so that a quote can be named by its line."""
+    parts = re.split(r"</(?:p|title|article-title|abstract|td|caption)>", re.sub(r"<tex-math.*?</tex-math>", " ", re.sub(r"\s+", " ", xml)))
+    lines = (re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", part))).strip() for part in parts)
+    return "\n".join(ln for ln in lines if ln)
 
 
 def zotero_pdf(data_dir: Path, doi: str) -> Optional[Path]:
@@ -286,9 +313,12 @@ class Ladder:
         self._pending_preflight: str = ""
         self.q = urllib.parse.quote(doi)
         self.work: dict = {}
+        self.down: List[str] = []  # services that did not answer: the paper may still be open there
 
     def log(self, route: str, url: str, status: object, outcome: str, note: str = "") -> None:
         import rosauto  # rosauto imports this module; the CSV helper lives there
+        if outcome == "failed" and route not in self.down and (status in (0, 429) or isinstance(status, int) and status >= 500):
+            self.down.append(route)
         rosauto.append_row(self.root / ACCESS_LOG, ACCESS_HEADER, {
             "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "citekey": self.key,
             "doi": self.doi, "route": route, "url": redact(url), "http_status": str(status), "outcome": outcome,
@@ -302,7 +332,7 @@ class Ladder:
             extra += f"PREFLIGHT: {preflight}\n"
         if content_match:
             extra += f"CONTENT_MATCH: {content_match}\n"
-        self.out.write_text(f"ACCESS: {access}\nSOURCE: {source}\nVERSION: {version}\n{extra}\n{text}", encoding="utf-8")
+        rosio.atomic_write_text(self.out, f"ACCESS: {access}\nSOURCE: {source}\nVERSION: {version}\n{extra}\n{text}")
         return access
 
     def write_partial(self) -> str:
@@ -352,6 +382,10 @@ class Ladder:
             self.log(route, url, "", "skipped", "no downloader (offline run)")
             return None
         status, data = self.get_bytes(url, {"Accept": "application/pdf"})
+        if data == BAD_CERTIFICATE:
+            self.log(route, url, status, "failed", f"the certificate of {urllib.parse.urlparse(url).hostname} could not be checked: "
+                     f"open this address in your browser, save the PDF, then `rosctl deposit <file> --key {self.key}`")
+            return None
         if status != 200:
             self.log(route, url, status, "failed", "access denied, rate limited or not found" if status else "network error")
             return None
@@ -373,7 +407,7 @@ class Ladder:
         pf_hdr = f"{pf_status} ({pf_note})" if pf_status in {"PASS", "OCR_NEEDED"} else ""
         if len(text.split()) >= FULL_TEXT_MIN_WORDS:
             self.pdf.parent.mkdir(parents=True, exist_ok=True)
-            self.pdf.write_bytes(data)  # later runs and the closest-work check read the local copy
+            rosio.atomic_write_bytes(self.pdf, data)  # later runs and the closest-work check read the local copy
             origin = f"literature/pdfs/{self.key}.pdf"
         else:
             origin = redact(url)
@@ -421,7 +455,8 @@ def run(root: Path, key: str, doi: str, fetch: Fetch, get_bytes: Optional[GetByt
             return got, lad.work
     if lad.partial:
         return lad.write_partial(), lad.work
-    lad.log("human-handoff", "", "", "pending", HANDOFF.format(key=key))
+    later = f"{', '.join(lad.down)} did not answer now: run this again later first. " if lad.down else ""
+    lad.log("human-handoff", "", "", "pending", later + HANDOFF.format(key=key))
     return None, lad.work
 
 
@@ -442,7 +477,7 @@ def zotero(lad: Ladder) -> Optional[str]:
         lad.log("zotero", "", "", "no-match", "no PDF attached to this DOI")
         return None
     lad.pdf.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(found, lad.pdf)
+    rosio.atomic_copy(found, lad.pdf)
     return lad.local_pdf("zotero", "; copied from the local Zotero library")
 
 
@@ -503,6 +538,30 @@ def europe_pmc(lad: Ladder) -> Optional[str]:
     return lad.from_text("europe-pmc", xml_url, xml_to_text(body), f"Europe PMC {hit['pmcid']} full-text XML ({xml_url})")
 
 
+def pubmed_central(lad: Ladder) -> Optional[str]:
+    """The article itself from NCBI, author manuscripts included. NCBI leaves the body out where the publisher forbids it."""
+    url = f"https://pmc.ncbi.nlm.nih.gov/tools/idconv/api/v1/articles/?ids={urllib.parse.quote(lad.doi, safe='')}&format=json"
+    data = lad.json_route("pubmed-central", url)
+    pmcid = next((str(r["pmcid"]) for r in data.get("records") or [] if isinstance(r, dict) and r.get("pmcid")), "")
+    if not re.fullmatch(r"PMC\d+", pmcid):
+        if data:
+            lad.log("pubmed-central", url, 200, "no-oa", "not in PubMed Central")
+        return None
+    xml_url = f"https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=pmc&id={pmcid[3:]}"
+    status, body = lad.fetch(xml_url, {"Accept": "application/xml"})
+    if status != 200 or "<article" not in body:
+        lad.log("pubmed-central", xml_url, status, "failed", "no usable response")
+        return None
+    own = re.search(r'<article-id pub-id-type="doi">([^<]+)<', body)
+    if own and rosrefs.norm_doi(own[1]) != rosrefs.norm_doi(lad.doi):
+        lad.log("pubmed-central", xml_url, status, "mismatch", f"another article came back ({own[1][:80]})")
+        return None
+    if "<body" not in body:
+        lad.log("pubmed-central", xml_url, status, "no-oa", "the publisher does not allow the full text here")
+        return None
+    return lad.from_text("pubmed-central", xml_url, xml_to_text(body), f"PubMed Central {pmcid} full-text XML ({xml_url})")
+
+
 def hal(lad: Ladder) -> Optional[str]:
     """Legal open-access PDF lookup via HAL (archives-ouvertes.fr; no API key required)."""
     safe_doi = lad.doi.replace("\\", "\\\\").replace('"', '\\"')
@@ -556,7 +615,7 @@ def zenodo(lad: Ladder) -> Optional[str]:
     return lad.candidates("zenodo", url, locs)
 
 
-ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, hal, zenodo, unpaywall, core)
+ROUTES = (zotero, openalex, semantic_scholar, europe_pmc, pubmed_central, hal, zenodo, unpaywall, core)
 
 
 # ----------------------------------------------------------------------------- legal smart deposit & access help (v4.1)
@@ -602,7 +661,7 @@ def _match_pdf_to_bib(text: str, bib_index: Dict[str, Dict[str, str]]) -> Tuple[
 
     Never matches DOIs buried in the References section of an unrelated citing paper.
     """
-    p1_low = text[:3500].lower()
+    p1_low = _page1(text)
     head_low = text[:8000].lower()
     p1_doi_hits = [k for k, f in bib_index.items() if f["doi_norm"] and f["doi_norm"] in p1_low]
     if len(p1_doi_hits) == 1:
@@ -680,13 +739,7 @@ def _deposit_verified_bytes(
 
     had_existing = dest.is_file()
     prev_bytes = dest.read_bytes() if had_existing else None
-    tmp_dest = pdf_dir / f".{key}.pdf.tmp.{os.getpid()}.{secrets.token_hex(4)}"
-    try:
-        tmp_dest.write_bytes(raw)
-        os.replace(tmp_dest, dest)
-    finally:
-        if tmp_dest.exists():
-            tmp_dest.unlink()
+    rosio.atomic_write_bytes(dest, raw)
     digest = hashlib.sha256(raw).hexdigest()
 
     lad = Ladder(
@@ -699,7 +752,7 @@ def _deposit_verified_bytes(
         access = lad.write_partial() if lad.partial else ""
     if not access:
         if had_existing and prev_bytes is not None:
-            dest.write_bytes(prev_bytes)
+            rosio.atomic_write_bytes(dest, prev_bytes)
         else:
             dest.unlink(missing_ok=True)
         raise RuntimeError(f"failed to extract and write literature/text/{key}.txt; deposit rolled back")
@@ -842,7 +895,7 @@ def access_help(
         f"  Year: {year}\n"
         f"  DOI: {doi or 'N/A'}\n\n"
         f"My institution does not currently have subscription access to the published PDF, and no open-access\n"
-        f"copy was found via OpenAlex, Europe PMC, HAL, or Unpaywall. If permitted by your publisher agreement,\n"
+        f"copy was found via OpenAlex, Europe PMC, PubMed Central, HAL, or Unpaywall. If permitted by your publisher agreement,\n"
         f"would you be willing to share an accepted manuscript or personal reprint copy for research review?\n\n"
         f"Thank you for your time,\n"
         f"<Your Name & Affiliation>\n"
@@ -857,7 +910,7 @@ def access_help(
         out = raw_out.resolve()
         if out.parent != out_dir:
             raise ValueError("refused reprint draft outside literature/reprint_requests")
-        out.write_text(draft_text, encoding="utf-8")
+        rosio.atomic_write_text(out, draft_text)
         draft_rel = out.relative_to(root.resolve()).as_posix()
     return {
         "citekey": key,

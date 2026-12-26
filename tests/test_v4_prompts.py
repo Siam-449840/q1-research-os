@@ -12,7 +12,7 @@ from test_rosctl import EXAMPLE, ProjectCase, rosctl  # noqa: E402
 import rosprompts  # noqa: E402
 
 
-REQUIRED_TEMPLATES = ("stage_task", "resume_checkpoint", "human_review_suggest", "review_panel", "blinded_review_5seat")
+REQUIRED_TEMPLATES = ("stage_task", "resume_checkpoint", "human_review_suggest", "review_panel")
 MIN_PROMPT_CHARS = 500
 MAX_PROMPT_CHARS = 8000
 
@@ -102,6 +102,17 @@ class TestVersionedPromptTemplates(ProjectCase):
             self.assertTrue(MIN_PROMPT_CHARS <= len(rv) <= MAX_PROMPT_CHARS)
             self.assertIn("SCORE|<dimension_id>|<1-5>|<evidence with file:line>", rv)
             self.assertIn("UNKNOWN — needs researcher", rv)
+
+    def test_after_a_round_of_human_edits_the_brain_gets_the_suggestions_only_task(self):
+        import rosstudio
+        ask = lambda: rosstudio.agent_prompt(self.proj, "human_review", "Human review", {}, "", [], extra="Note from the researcher.")
+        self.assertNotIn("Suggestions-Only Task", ask())  # no round yet: the ordinary stage task
+        self.write("review/HUMAN_REVIEW_ROUNDS.csv", "round,suggestions_file\nr1,review/HUMAN_REVIEW_SUGGESTIONS_r1.md\n"
+                                                     "r2,review/HUMAN_REVIEW_SUGGESTIONS_r2.md\n")
+        prompt = ask()
+        self.assertIn("Suggestions-Only Task", prompt)
+        self.assertIn("Write ONLY to `review/HUMAN_REVIEW_SUGGESTIONS_r2.md`", prompt)
+        self.assertIn("Note from the researcher.", prompt)
 
 
 if __name__ == "__main__":

@@ -7,9 +7,11 @@ import json
 import os
 import shutil
 import sqlite3
+import ssl
 import stat
 import sys
 import unittest
+import urllib.error
 from contextlib import closing
 from pathlib import Path
 from unittest import mock
@@ -115,6 +117,38 @@ class TestLadder(AccessCase):
         self.assertTrue(self.text().endswith(f"word{rosaccess.FULL_TEXT_MIN_WORDS + 9} & more"))
         self.assertNotIn("<p>", self.text())
 
+    def test_pubmed_central_gives_what_europe_pmc_cannot(self):
+        record = json.dumps({"records": [{"doi": "x", "pmcid": "PMC77"}]})
+        down = {"rest/search?": (500, ""), "idconv/api": (200, record)}
+        fetch = api({**down, "efetch.fcgi?db=pmc&id=77": (200, f"<article><front/><body><p>{LONG}</p></body></article>")})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "full-text")
+        self.assertIn("SOURCE: PubMed Central PMC77 full-text XML", self.text())
+        self.assertEqual(rosaccess.xml_to_text("<title>A</title><p>One\n <i>two</i></p><p>3 &lt; 4</p>").splitlines(), ["A", "One two", "3 < 4"])
+
+    def test_a_publisher_s_no_and_a_service_that_is_down_are_not_the_same(self):
+        record = json.dumps({"records": [{"pmcid": "PMC77"}]})
+        fetch = api({"api.openalex.org": (200, json.dumps(ABSTRACT)), "rest/search?": (500, ""), "idconv/api": (200, record),
+                     "efetch.fcgi": (200, f"<article><!--The publisher does not allow it--><front>{LONG}</front></article>")})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "abstract-only")
+        rows = {r["route"]: r for r in self.log()}
+        self.assertEqual(rows["pubmed-central"]["outcome"], "no-oa")
+        self.assertRegex(rows["human-handoff"]["note"], r"^[^.]*europe-pmc[^.]* did not answer now: run this again later first\.")
+
+    def test_the_abstract_comes_from_crossref_when_openalex_has_only_a_citation_line(self):
+        line = "(1978). The effect of preliminary tests. Journal of Simulation: Vol. 8, No. 1, pp. 1-11."
+        work = {"abstract_inverted_index": {w: [i] for i, w in enumerate(line.split())}}
+        self.assertEqual(rosauto.abstract_from_openalex(work), "")
+        crossref = json.dumps({"message": {"abstract": "<jats:p>We test &amp; report coverage.</jats:p>"}})
+        fetch = api({"api.openalex.org": (200, json.dumps(work)), "api.crossref.org/works/": (200, crossref)})
+        self.assertEqual(rosauto.fetch_text(self.proj, KEY, fetch, files({})), "abstract-only")
+        self.assertIn("SOURCE: Crossref abstract", self.text())
+        self.assertTrue(self.text().endswith("We test & report coverage.\n"))
+
+    def test_an_older_text_that_stays_is_named(self):
+        self.write(f"literature/text/{KEY}.txt", "ACCESS: abstract-only\n\nVol. 8, No. 1, pp. 1-11.\n")
+        with self.assertRaisesRegex(RuntimeError, "from an earlier run stays as it was"):
+            rosauto.fetch_text(self.proj, KEY, api({}), files({}))
+
     def test_unconfigured_optional_routes_are_skipped_and_the_paper_handed_to_a_human(self):
         level = rosauto.fetch_text(self.proj, KEY, api({"api.openalex.org": (200, json.dumps(ABSTRACT))}), files({}))
         self.assertEqual(level, "abstract-only")
@@ -192,6 +226,25 @@ class TestLadder(AccessCase):
         self.assertIn("full-text", out)
         self.assertIn(rosaccess.ACCESS_LOG, out)
 
+    def test_the_screen_says_why_a_free_copy_was_not_taken(self):
+        """Seen in a real run: a free PDF behind a broken certificate, and a Zenodo record cited by its all-versions DOI."""
+        broken = "https://uni.example.org/a.pdf"
+        error = urllib.error.URLError(ssl.SSLCertVerificationError(1, "unable to get local issuer certificate"))
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=error):
+            self.assertEqual(rosaccess.http_get_bytes(broken, {}), (0, rosaccess.BAD_CERTIFICATE))
+        zenodo = {"doi": "10.5281/zenodo.100", "best_oa_location": {"pdf_url": "https://zenodo.org/r.pdf"}, **ABSTRACT}
+        for bib, pdf, got, words in (
+                (BIB, broken, (0, rosaccess.BAD_CERTIFICATE), "certificate of uni.example.org"),
+                (BIB.replace(DOI, "10.5281/zenodo.100"), "https://zenodo.org/r.pdf",
+                 (200, fake_pdf("doi: 10.5281/zenodo.101 " + LONG)), "cite the one printed on the paper: 10.5281/zenodo.101")):
+            self.write("refs/refs.bib", bib)
+            work = {**zenodo, "best_oa_location": {"pdf_url": pdf}}
+            with mock.patch.object(rosctl.rosrefs, "http_fetch", api({"api.openalex.org": (200, json.dumps(work))})), \
+                    mock.patch.object(rosaccess, "http_get_bytes", files({pdf: got})):
+                out = quiet(rosctl.main, ["fetch-text", KEY])[1]
+            self.assertIn(pdf, out)
+            self.assertIn(words, out)
+
     def test_owner_pdf_still_wins_and_needs_no_network(self):
         self.write(f"literature/pdfs/{KEY}.pdf", "")
         (self.proj / f"literature/pdfs/{KEY}.pdf").write_bytes(fake_pdf(LONG))
@@ -259,7 +312,7 @@ class TestConfig(ProjectCase):
 
     def test_bad_values_are_refused(self):
         for key, value in (("unpaywall_email", "not-an-email"), ("zotero_data_dir", self.tmp.name), ("nope", "x"),
-                           ("core_api_key", "  ")):
+                           ("core_api_key", "  "), ("auto_update", "no")):
             with self.assertRaises(ValueError, msg=key):
                 rosconfig.validate(key, value)
 

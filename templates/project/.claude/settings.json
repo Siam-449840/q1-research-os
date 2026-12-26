@@ -1,4 +1,9 @@
 {
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "permissions": {
     "deny": [
       "Edit(/data/raw/**)",
@@ -39,6 +44,9 @@
       "Bash(rosctl checklist remove *)",
       "Bash(rosctl retain-run *)",
       "Bash(rosctl rehash-data *)",
+      "Bash(rosctl owner-key setup*)",
+      "Bash(rosctl owner-key adopt*)",
+      "Read(~/.config/q1-research-os/owner_key)",
       "Bash(rosctl track set *)",
       "Bash(rosctl knowledge accept *)",
       "Bash(rosctl knowledge rollback *)",

@@ -1,15 +1,20 @@
 """v4.1.1: all 13 stages end to end, through the CLI and the Studio HTTP API, with the researcher editing the manuscript
 in human_review and again in revision (showstoppers 1, 2 and 5). Each test fails on 4e1b222."""
+import contextlib
 import json
+import re
 import sys
 import threading
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_e2e as e2e  # noqa: E402
 from test_rosctl import quiet, rosctl  # noqa: E402
+
+import rosstages  # noqa: E402
 
 HR_EDIT = "We add one clarifying sentence about site coverage here."
 REV_EDIT = "Revised after peer review: one more limitation sentence."
@@ -45,7 +50,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
                                    [{"page": 1, "ink": 0.05, "issues": []}],
                                    (self.proj / "manuscript/manuscript.md").read_text(encoding="utf-8"))
 
-    def through_review(self):
+    def through_manuscript(self):
         self.write("PROPOSAL.md", e2e.EXAMPLE.read_text(encoding="utf-8"))
         self.assert_gate("intake")
         self.s_understanding(); self.approve("understanding")
@@ -56,6 +61,9 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.s5_recompute(); self.assert_gate("recompute")
         self.s6_figures(); self.assert_gate("figures")
         self.s7_manuscript(); self.assert_gate("manuscript")
+
+    def through_review(self):
+        self.through_manuscript()
         self.s8_review(); self.approve("review")
 
     def no_manifests(self):
@@ -73,6 +81,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(self.no_manifests(), before)
 
         # Showstopper 1: the researcher edits the manuscript in human_review; the review approval stays valid
+        self.s10_declaration()
         self.edit_discussion(HR_EDIT)
         self.assertEqual(quiet(rosctl.main, ["human-review", "analyse"])[0], 0)
         code, out = self.gate("human_review")
@@ -83,6 +92,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
 
         # Showstopper 2: revision edits after submission: no freeze, no stale approvals, only a fresh render needed
         self.edit_discussion(REV_EDIT)
+        self.assertIn("moved", quiet(rosctl.main, ["provenance", "--apply"])[1])  # the evidence follows its sentence
         self.write("review/DECISION_LETTER.md", LETTER)
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add a limitation\n**Response:** Added; see "
                    f"Discussion.\n**Change:** Discussion now states \"{REV_EDIT}\"\n\n" + e2e.PROSE * 3)
@@ -93,6 +103,7 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertNotIn("human-review", out.split("== gate revision")[1].split("[warning]")[0].lower()
                          .replace("human-review analyse", ""))
         self.rerender()
+        self.approve("revision")
         self.assert_gate("revision")
         code, out = quiet(rosctl.main, ["status"])
         self.assertIn("Current stage: DONE", out)
@@ -114,8 +125,95 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertIn("review approval is stale", out)
         self.assertIn(script.relative_to(self.proj).as_posix(), out)
 
+    def test_a_new_abstract_needs_a_new_cold_reader_but_not_a_new_review_approval(self):
+        self.through_review()
+        self.s10_declaration()
+        ms = self.proj / "manuscript/manuscript.md"
+        ms.write_text(ms.read_text(encoding="utf-8").replace("How far does random", "By how much does random"), encoding="utf-8")
+        quiet(rosctl.main, ["human-review", "analyse"])
+        self.assertIn("a new reader reads the present text", self.gate("human_review")[1])
+        self.cold_read()
+        self.approve("human_review")  # the gate named no other blocker, so the review approval stayed valid
+        self.s9_submission()
+
+    def older_os(self):
+        """The OS as it was before C144-C146: it asks for no map and no cold reader, and nobody writes them."""
+        none = {n: lambda root: rosctl.Report("x") for n in ("check_argument_map", "check_abstract", "check_cold_reader")}
+        done = contextlib.ExitStack()
+        done.enter_context(mock.patch.multiple(rosstages, **none))
+        done.enter_context(mock.patch.multiple(self, argument_map=lambda: None, cold_read=lambda: None))
+        return done
+
+    def new_findings(self, stage):
+        code, out = self.gate(stage)
+        lines = [ln for ln in out.splitlines() if re.search(r"\[C14[456]\]", ln)]
+        return code, " ".join(ln for ln in lines if "[BLOCKER]" in ln), " ".join(ln for ln in lines if "[warning]" in ln)
+
+    def test_a_paper_approved_before_the_map_existed_is_shown_the_rules_and_not_reopened(self):
+        with self.older_os():
+            self.through_review()
+        for stage in ("manuscript", "review"):
+            code, blocks, warns = self.new_findings(stage)
+            self.assertEqual((code, blocks), (0, ""), stage)
+            self.assertIn("ARGUMENT_MAP.md missing: run `rosctl argument-map`", warns)
+            self.assertIn("this stage passed before the rule existed", warns)
+        self.assertIn("nobody outside this work has read", warns)
+        self.s10_declaration()
+        quiet(rosctl.main, ["human-review", "analyse"])
+        self.approve("human_review")  # the owner's next step is open too
+        self.assertEqual(self.new_findings("human_review")[:2], (0, ""))
+
+    def test_a_manuscript_passed_before_the_map_counts_once_the_owner_vouches_for_it(self):
+        with self.older_os():
+            self.through_manuscript()
+        code, blocks, _ = self.new_findings("manuscript")
+        self.assertEqual(code, 1)  # a chained line alone proves nothing: any program can append one
+        self.assertIn("[C144]", blocks)
+        rosctl.append_manifest(self.proj, rosctl.rosowner.ADOPT, "manuscript", covers=[])
+        code, blocks, warns = self.new_findings("manuscript")
+        self.assertEqual((code, blocks), (0, ""))
+        self.assertIn("[C144]", warns)
+        with mock.patch.object(self, "cold_read", lambda: None):
+            self.s8_review()
+        self.assertIn("[C146]", self.new_findings("review")[1])  # its review gate was never open: the new rule holds in full
+
+    def test_a_project_of_today_cannot_pose_as_an_older_one(self):
+        self.through_manuscript()
+        plan = self.proj / rosctl.ARGUMENT_MAP
+        text = plan.read_text(encoding="utf-8")
+        plan.unlink()
+        rosctl.append_manifest(self.proj, "pass", "manuscript", inputs={"manuscript/manuscript.md": "x"})  # forged by an AI
+        self.assertIn("[C144]", self.new_findings("manuscript")[1])
+        # ... and vouches for it in the owner's name, in a chain that is valid but for the signature
+        for event, stage in ((rosctl.rosowner.ADOPT, "manuscript"), ("approve", "review")):
+            with mock.patch.object(rosctl.rosowner, "sign", return_value="forged"):
+                rosctl.append_manifest(self.proj, event, stage, covers=[], inputs={"manuscript/manuscript.md": "x"})
+            self.assertEqual(rosctl.read_manifest(self.proj)[1], [])
+            self.assertIn("[C144]", self.new_findings("manuscript")[1], event)
+        plan.write_text(text, encoding="utf-8")
+
+    def test_deleting_the_map_after_the_approval_blocks(self):
+        self.through_review()
+        (self.proj / rosctl.ARGUMENT_MAP).unlink()
+        for cold in (self.proj / "review").glob("COLD_READER_v*"):
+            cold.unlink()
+        blocks = self.new_findings("review")[1]
+        self.assertIn("[C144]", blocks)
+        self.assertIn("[C146]", blocks)
+
+    def test_a_failed_earlier_gate_does_not_make_the_review_approval_stale(self):
+        self.through_review()
+        self.s10_declaration()  # the researcher's own edit in human_review
+        ms = self.proj / "manuscript/manuscript.md"
+        good = ms.read_text(encoding="utf-8")
+        ms.write_text(good.replace("Validation design matters.", "Validation design matters [@smith2019]."), encoding="utf-8")
+        self.assertEqual(self.gate("manuscript")[0], 1)
+        ms.write_text(good, encoding="utf-8")
+        self.assertNotIn("stale", self.gate("review")[1])
+
     def test_manuscript_edit_after_sign_off_is_frozen_until_submission(self):
         self.through_review()
+        self.s10_declaration()
         quiet(rosctl.main, ["human-review", "analyse"])
         self.approve("human_review")
         self.s9_submission()
@@ -124,12 +222,32 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(code, 1)
         self.assertIn("[C126]", out)
 
+    def test_the_signed_text_stays_signed_until_the_journal_answers_and_the_revised_text_is_signed_again(self):
+        """Seen in the human-step tests: after the submission approval any program could change the paper unnoticed."""
+        self.through_review()
+        self.s10_declaration()
+        quiet(rosctl.main, ["human-review", "analyse"])
+        self.approve("human_review")
+        self.s9_submission(); self.approve("submission")
+        ms = self.proj / "manuscript/manuscript.md"
+        signed = ms.read_text(encoding="utf-8")
+        self.edit_discussion("Nobody signed this sentence.")
+        quiet(rosctl.main, ["provenance", "--apply"])
+        self.rerender()
+        code, out = self.gate("submission")
+        self.assertEqual((code, "[C126]" in out), (1, True), out)
+        out = quiet(rosctl.main, ["change", "--reason", "one more sentence before it is sent"])[1]
+        self.assertIn("human_review", out)  # the way out that the blocker names
+        ms.write_text(signed, encoding="utf-8")
+
     def test_revision_needs_the_decision_letter_and_a_fresh_render(self):
         self.through_review()
+        self.s10_declaration()
         quiet(rosctl.main, ["human-review", "analyse"])
         self.approve("human_review")
         self.s9_submission(); self.approve("submission")
         self.edit_discussion(REV_EDIT)
+        quiet(rosctl.main, ["provenance", "--apply"])
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add a limitation\n**Response:** Added; see "
                    f"Discussion.\n**Change:** Discussion now states \"{REV_EDIT}\"\n\n" + e2e.PROSE * 3)
         self.rerender()
@@ -137,11 +255,16 @@ class TestThirteenStages(e2e.TestEndToEnd):
         self.assertEqual(code, 1)
         self.assertIn("review/DECISION_LETTER.md: placeholder", out)
         self.write("review/DECISION_LETTER.md", LETTER)
+        code, out = self.gate("revision")
+        self.assertIn("checks pass; waiting for owner: `rosctl approve revision`", out)  # the revised text is the researcher's
+        self.approve("revision")
         self.assert_gate("revision")
         self.edit_discussion("One more sentence after the render.")
         code, out = self.gate("revision")
         self.assertEqual(code, 1)
         self.assertIn("[C94]", out)
+        self.rerender()
+        self.assertIn("revision approval is stale", self.gate("revision")[1])
 
 
 if __name__ == "__main__":

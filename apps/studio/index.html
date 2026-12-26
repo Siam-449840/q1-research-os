@@ -8,13 +8,14 @@
 <link rel="stylesheet" href="/studio.css">
 </head>
 <body>
+<button class="skip" id="skip" data-t="skip_nav">Skip to the work</button>
 <div class="shell">
   <aside class="side">
     <div class="brand">
       <img class="logo" src="/icon.svg" alt="" aria-hidden="true">
       <div>
         <div class="brand-name">Research Studio</div>
-        <div class="brand-sub" data-t="brand_sub">Q1 Research OS</div>
+        <div class="brand-sub" id="brandSub">Q1 Research OS</div>
       </div>
     </div>
     <button class="project-switch" id="projectSwitch" title="Projects">
@@ -53,13 +54,15 @@
       <div class="drawer-sub" id="drawerSub"></div>
     </div>
     <div class="drawer-btns">
+      <button class="btn small" id="drawerCopy" data-t="copy_out">Copy output</button>
+      <button class="btn small primary" id="drawerAI" data-t="copy_ai">Copy for my AI</button>
       <button class="btn small" id="drawerStop" data-t="stop">Stop</button>
       <button class="btn small" id="drawerClose" data-t="close">Close</button>
     </div>
   </div>
-  <pre class="console" id="drawerOut"></pre>
+  <pre class="console" id="drawerOut" tabindex="0"></pre>
 </section>
-<div class="modal-wrap" id="modal" role="dialog" aria-modal="true" hidden><div class="modal" id="modalBox"></div></div>
+<div class="modal-wrap" id="modal" role="dialog" aria-modal="true" hidden><div class="modal" id="modalBox" tabindex="-1"></div></div>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <script src="/studio.js"></script>
 </body>

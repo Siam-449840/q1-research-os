@@ -4,6 +4,7 @@ knowledge changes only after a human accepts a proposal whose source resolves, a
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import tempfile
@@ -12,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_rosctl import ProjectCase, quiet, rosctl  # noqa: E402
+from test_rosctl import ProjectCase, quiet, rosctl, test_owner  # noqa: E402
 
 FW = rosctl.FRAMEWORK_ROOT
 OK = lambda url, headers: (200, "")  # noqa: E731
@@ -141,7 +142,7 @@ class TestKnowledge(unittest.TestCase):
         self.assertEqual((self.fw / self.target).read_bytes(), self.original)
         seen = []
         self.propose(fetch=lambda url, h: seen.append(url) or (200, ""))
-        self.assertEqual(seen, ["https://doi.org/10.2307/1942661"])
+        self.assertEqual(seen, ["https://doi.org/api/handles/10.2307/1942661"])
         for bad in [dict(fetch=GONE), dict(source="memory"), dict(source="http://x.org"), dict(text="too short")]:
             with self.subTest(bad), self.assertRaises(SystemExit):
                 self.propose(**bad)
@@ -211,7 +212,11 @@ class TestKnowledge(unittest.TestCase):
                 self.assertIn("REFUSED", out)
             self.assertEqual((self.fw / self.target).read_bytes(), self.original)
             self.assertIn("K0001  proposed", quiet(rosctl.main, ["knowledge", "list"])[1])
-            with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            home = tempfile.TemporaryDirectory()
+            self.addCleanup(home.cleanup)
+            test_owner(self, home.name)
+            with mock.patch.object(rosctl, "approval_refusal", return_value=""), \
+                    mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": home.name}):
                 code, out = quiet(rosctl.main, ["knowledge", "accept", "K0001"])
             self.assertEqual(code, 0, out)
             self.assertIn("knowledge version 1", out)

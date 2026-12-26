@@ -17,12 +17,14 @@ Stdlib only. `ros` is the rosctl module, passed in at runtime to avoid an import
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import re
 import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -30,6 +32,9 @@ import time
 from pathlib import Path
 from types import ModuleType
 from typing import Callable, Dict, List, Optional, Tuple
+
+import rosio
+import rossetup
 
 BIN = Path(__file__).resolve().parent
 ROSCTL = BIN / "rosctl.py"
@@ -56,7 +61,8 @@ CHECK_NAMES = ["numbers", "citations", "recompute", "review", "manuscript", "sta
                "ref-completeness", "hermes-rules", "human-review-lock", "latex-submission",
                "context", "scope-creep", "analysis-hygiene", "output-hygiene",
                "academic-language", "writing-profile", "screening", "stats-math", "blind-review",
-               "quick-leak", "extracted-figures", "graph-sync", "eval-integrity"]
+               "quick-leak", "extracted-figures", "graph-sync", "eval-integrity", "ai-declaration", "attribution", "bridge",
+               "argument-map", "abstract", "cold-reader"]
 
 ACTIONS: List[dict] = [
     # ---- everyday
@@ -80,6 +86,30 @@ ACTIONS: List[dict] = [
      "help_bn": "কোনো ধাপ না বদলে একটি check চালায় (সংখ্যা, citation, পড়ার সহজতা ...)।",
      "fields": [_f("what", "Verifier", "select", True, CHECK_NAMES, label_bn="Verifier")],
      "argv": lambda v: ["check", v["what"]]},
+    {"id": "review-run", "group": "everyday", "kind": "job", "careful": True, "label": "Get an independent review",
+     "label_bn": "স্বাধীন review নিন",
+     "help": "Another AI reads only the paper, in a fresh session, and writes one review. Uses that AI's plan. The model "
+             "and session are recorded, so you can see who really reviewed.",
+     "help_bn": "অন্য একটি AI আলাদা session-এ শুধু পেপারটি পড়ে একটি review লেখে। সেই AI-এর প্ল্যান খরচ হয়। কোন model, কোন "
+                "session, তা রেকর্ড থাকে।",
+     "fields": [_f("role", "Reviewer role", "select", True, ["editor", "methods", "domain", "reproducibility", "stats"],
+                   label_bn="reviewer-এর ভূমিকা"),
+                _f("brain", "AI", "select", True, ["claude", "codex", "opencode"], label_bn="AI"),
+                _f("model", "Model id (optional)", label_bn="Model id (ঐচ্ছিক)")],
+     "argv": lambda v: ["review-run", v["role"], "--brain", v["brain"], *_opt("--model", v.get("model", ""))]},
+    {"id": "cold-reader", "group": "everyday", "kind": "job", "careful": True, "label": "Ask a cold reader",
+     "label_bn": "নতুন পাঠককে পড়ান",
+     "help": "A fresh reader sees only the title, the abstract and the last paragraph of the Introduction and says what the "
+             "study is about. Choose an AI (uses its plan), or leave all empty: the text to paste into a new chat is written to "
+             "review/COLD_READER_PACKET.md; then bring the answer back here.",
+     "help_bn": "নতুন একজন পাঠক শুধু শিরোনাম, abstract আর Introduction-এর শেষ অনুচ্ছেদ পড়ে বলে গবেষণাটি কী নিয়ে। একটি AI "
+                "বাছুন (তার প্ল্যান খরচ হয়), অথবা সব ফাঁকা রাখুন: নতুন chat-এ paste করার লেখা review/COLD_READER_PACKET.md-এ "
+                "তৈরি হবে; পরে উত্তরটি এখানে দিন।",
+     "fields": [_f("brain", "AI (optional)", "select", choices=["claude", "codex", "opencode"], label_bn="AI (ঐচ্ছিক)"),
+                _f("answer", "File with the answer (optional)", "file", label_bn="উত্তরের ফাইল (ঐচ্ছিক)"),
+                _f("reader", "Who answered: model id or human: name", label_bn="কে উত্তর দিয়েছে: model id বা human: নাম")],
+     "argv": lambda v: ["cold-reader", *_opt("--brain", v.get("brain", "")), *_opt("--answer", v.get("answer", "")),
+                        *_opt("--reader", v.get("reader", ""))]},
     {"id": "verify", "group": "everyday", "kind": "job", "label": "Verify the record chain",
      "label_bn": "রেকর্ডের শৃঙ্খল যাচাই",
      "help": "Checks that the stage record (hash chain) is unbroken and every approval matches it.",
@@ -134,13 +164,23 @@ ACTIONS: List[dict] = [
      "help": "Finds citing and referenced papers from one or more seed DOIs or @citekeys, ranking co-citations.",
      "help_bn": "এক বা একাধিক DOI বা @citekey থেকে citing ও referenced পেপার খুঁজে সহ-উদ্ধৃতি ক্রমে সাজায়।",
      "fields": [_f("seeds", "Seed DOIs or @citekeys (space-separated)", required=True, label_bn="বীজ DOI বা @citekey"),
-                _f("direction", "Direction", "select", choices=["both", "citing", "references"], label_bn="দিক")],
-     "argv": lambda v: ["snowball", *shlex.split(v["seeds"]), *_opt("--direction", v.get("direction", ""))]},
+                _f("direction", "Direction", "select", choices=["both", "citing", "references"], label_bn="দিক"),
+                _f("limit", "At most this many papers per seed (empty: 25)", "select", choices=["25", "100", "500"], label_bn="প্রতি পেপারে সর্বোচ্চ কতটি (খালি: ২৫)")],
+     "argv": lambda v: ["snowball", *shlex.split(v["seeds"]), *_opt("--direction", v.get("direction", "")), *_opt("--limit", v.get("limit", ""))]},
     {"id": "screen-import", "group": "literature", "kind": "job", "label": "Import screening candidates",
      "label_bn": "স্ক্রিনিং তালিকা তৈরি",
      "help": "Imports raw search and snowball results into ledgers/SCREENING_LOG.csv with guarded deduplication.",
      "help_bn": "সার্চ ও স্নোবল ফলাফল যাচাইকৃত ডুপ্লিকেট বাদ দিয়ে ledgers/SCREENING_LOG.csv-এ আনে।",
      "fields": [], "argv": lambda v: ["screen", "import"]},
+    {"id": "screen-decide", "group": "literature", "kind": "job", "label": "Decide on papers found",
+     "label_bn": "পাওয়া পেপার রাখা বা বাদ দেওয়া",
+     "help": "Gives one or many records the same decision, for example R00004,R00010-R00025.",
+     "help_bn": "এক বা একাধিক রেকর্ডে একই সিদ্ধান্ত দেয়, যেমন R00004,R00010-R00025।",
+     "fields": [_f("records", "Records", required=True, label_bn="রেকর্ড"),
+                _f("decision", "Decision", "select", True, ["include", "exclude", "duplicate"], label_bn="সিদ্ধান্ত"),
+                _f("reason", "Reason (needed to exclude)", label_bn="কারণ (বাদ দিলে লাগবে)")],
+     "argv": lambda v: ["screen", "decide", "--id", v["records"], "--decision", v["decision"],
+                        *(["--reason", v["reason"]] if v.get("reason") else [])]},
     {"id": "screen-prisma", "group": "literature", "kind": "job", "label": "Build PRISMA 2020 flow",
      "label_bn": "PRISMA 2020 ফ্লো তৈরি",
      "help": "Computes exact PRISMA 2020 counts from ledgers/SCREENING_LOG.csv into literature/PRISMA_FLOW.md.",
@@ -224,8 +264,9 @@ ACTIONS: List[dict] = [
     {"id": "search-data", "group": "data", "kind": "job", "network": True, "label": "Find datasets",
      "label_bn": "ডেটাসেট খুঁজুন", "help": "Searches DataCite, Zenodo and Dataverse and logs the answers.",
      "help_bn": "DataCite, Zenodo আর Dataverse-এ খোঁজে আর উত্তর লগ করে।",
-     "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ")],
-     "argv": lambda v: ["search-data", v["query"]]},
+     "fields": [_f("query", "Search words", required=True, label_bn="খোঁজার শব্দ"),
+                _f("omics", "Gene, protein or microbe data instead (OmicsDI)", "check", label_bn="এর বদলে gene, protein বা microbe-এর ডেটা (OmicsDI)")],
+     "argv": lambda v: ["search-data", v["query"], *(["--source", "omicsdi"] if v.get("omics") else [])]},
     {"id": "fetch", "group": "data", "kind": "job", "network": True, "label": "Download a dataset",
      "label_bn": "ডেটাসেট ডাউনলোড", "help": "Downloads into data/raw/<id>/, hashes it and records provenance.",
      "help_bn": "data/raw/<id>/-এ ডাউনলোড করে, hash করে আর উৎস লিখে রাখে।",
@@ -254,6 +295,26 @@ ACTIONS: List[dict] = [
      "fields": [_f("command", "Command, e.g. python analysis/04_run.py", required=True, label_bn="Command"),
                 _f("note", "Note (optional)", label_bn="নোট (ঐচ্ছিক)")],
      "argv": lambda v: ["run", *_opt("--note", v.get("note", "")), "--", *_script_argv(v["command"])]},
+    {"id": "bridge-export", "group": "analysis", "kind": "job", "label": "Task for Claude Science",
+     "label_bn": "Claude Science-এর কাজ বানান", "help": "Writes a zip with your task and its public files. You attach it to a Claude chat yourself.",
+     "help_bn": "আপনার কাজ আর তার উন্মুক্ত ফাইল দিয়ে একটি zip বানায়। Claude-এর chat-এ আপনি নিজে সেটা দেবেন।",
+     "fields": [_f("task", "What should be done", "longtext", True, label_bn="কী করতে হবে"),
+                _f("files", "Project files it needs, separated by commas", label_bn="যে ফাইলগুলো লাগবে, কমা দিয়ে")],
+     "argv": lambda v: ["bridge", "export", v["task"], *(x for f in v.get("files", "").split(",") if f.strip() for x in ("--file", f.strip()))]},
+    {"id": "bridge-import", "group": "analysis", "kind": "job", "label": "Take in the Claude Science answer",
+     "label_bn": "Claude Science-এর উত্তর আনুন", "help": "Checks the answer zip and takes its code in. Its numbers do not count yet.",
+     "help_bn": "উত্তরের zip যাচাই করে কোড আনে। সংখ্যাগুলো তখনও গোনা হয় না।",
+     "fields": [_f("id", "Task, e.g. B01", required=True, label_bn="কাজ, যেমন B01"),
+                _f("answer", "The downloaded zip", "file", True, label_bn="ডাউনলোড করা zip")],
+     "argv": lambda v: ["bridge", "import", v["id"], v["answer"]]},
+    {"id": "bridge-verify", "group": "analysis", "kind": "job", "label": "Run the answer again here",
+     "label_bn": "উত্তরটি এখানে আবার চালান", "help": "Runs the answer's code on this computer and compares every value. Read the code first.",
+     "help_bn": "উত্তরের কোড এই কম্পিউটারে চালিয়ে প্রতিটি মান মেলায়। আগে কোডটি পড়ে নিন।",
+     "fields": [_f("id", "Task, e.g. B01", required=True, label_bn="কাজ, যেমন B01")],
+     "argv": lambda v: ["bridge", "verify", v["id"]]},
+    {"id": "bridge-list", "group": "analysis", "kind": "job", "label": "Claude Science tasks", "label_bn": "Claude Science-এর কাজের তালিকা",
+     "help": "Shows each task and where it stands.", "help_bn": "প্রতিটি কাজ এখন কোথায় আছে দেখায়।", "fields": [],
+     "argv": lambda v: ["bridge", "list"]},
     {"id": "verify-deps", "group": "analysis", "kind": "job", "network": True, "label": "Verify packages",
      "label_bn": "প্যাকেজ যাচাই", "help": "Checks that every declared package exists and is at least 90 days old.",
      "help_bn": "ঘোষিত প্রতিটি প্যাকেজ আছে আর অন্তত ৯০ দিন পুরোনো কি না দেখে।", "fields": [],
@@ -275,8 +336,12 @@ ACTIONS: List[dict] = [
      "help_bn": "লেখকের নির্দেশিকা বা একটি উদাহরণ পেপার submission/-এ সেভ করে।",
      "fields": [_f("url", "Page link", required=True, label_bn="পাতার লিংক"),
                 _f("to", "Save as", "select", True, ["guide", "exemplar"], label_bn="কী হিসেবে"),
-                _f("save_as", "File name", required=True, label_bn="ফাইলের নাম")],
+                _f("save_as", "File name (small letters, digits, dashes)", required=True, label_bn="ফাইলের নাম (ছোট হাতের ইংরেজি অক্ষর, সংখ্যা, ড্যাশ)")],
      "argv": lambda v: ["journal", "save", v["url"], "--to", v["to"], "--name", v["save_as"]]},
+    {"id": "journal-suggest", "group": "writing", "kind": "job", "label": "Draft the journal rules",
+     "label_bn": "জার্নালের নিয়মের খসড়া", "help": "Reads the saved author guide and drafts submission/REQUIREMENTS.csv with real quotes. Check each one.",
+     "help_bn": "সেভ করা নির্দেশিকা থেকে আসল উদ্ধৃতিসহ submission/REQUIREMENTS.csv-এর খসড়া লেখে। প্রতিটা মিলিয়ে দেখুন।",
+     "fields": [], "argv": lambda v: ["journal", "suggest"]},
     {"id": "export-docx", "group": "writing", "kind": "job", "label": "Build the Word file",
      "label_bn": "Word ফাইল তৈরি", "help": "Builds submission/out/manuscript.docx in the journal's style.",
      "help_bn": "জার্নালের স্টাইলে submission/out/manuscript.docx তৈরি করে।",
@@ -331,13 +396,31 @@ ACTIONS: List[dict] = [
                 _f("locator", "Locator (e.g. model=rf:rmse or $.metrics.rmse)", required=True, label_bn="Locator"),
                 _f("at", "Where in the manuscript (e.g. manuscript/manuscript.md:12)", required=True, label_bn="পাণ্ডুলিপির কোথায়"),
                 _f("script", "Script (optional)", label_bn="Script (ঐচ্ছিক)")],
-     "argv": lambda v: ["cite-number", v["value"], v["results_file"], v["locator"], "--at", v["at"],
-                        *_opt("--script", v.get("script", ""))]},
+     "argv": lambda v: ["cite-number", "--at", v["at"], *_opt("--script", v.get("script", "")),
+                        "--", v["value"], v["results_file"], v["locator"]]},  # "--": the value may start with a minus
+    {"id": "cite-claim", "group": "writing", "kind": "job", "label": "Bind a citation to the source's own words",
+     "label_bn": "একটি citation-কে উৎসের হুবহু কথার সাথে বাঁধুন",
+     "help": "Records the exact words of the saved source text that support a cited sentence. Words that are not in the text are refused.",
+     "help_bn": "যে বাক্যে citation আছে, তার পক্ষে উৎসের হুবহু কথা লিখে রাখে। উৎসের লেখায় না থাকলে নেয় না।",
+     "fields": [_f("citekey", "Citekey", required=True, label_bn="Citekey"),
+                _f("quote", "Words copied from literature/text/<citekey>.txt", required=True, label_bn="উৎস থেকে কপি করা কথা"),
+                _f("support", "Support", "select", choices=["supports", "partially_supports", "contrasts"],
+                   label_bn="সমর্থনের মাত্রা"),
+                _f("at", "Which line (optional, e.g. manuscript/manuscript.md:12)", label_bn="কোন লাইন (ঐচ্ছিক)")],
+     "argv": lambda v: ["cite-claim", "--support", v.get("support") or "supports", *_opt("--at", v.get("at", "")),
+                        "--", v["citekey"], v["quote"]]},
     {"id": "hash", "group": "data", "kind": "job", "label": "Fingerprint files", "label_bn": "ফাইলের fingerprint",
      "help": "Prints path, SHA-256 and size for files (for checking or for the provenance ledger).",
      "help_bn": "ফাইলের পথ, SHA-256 আর আকার দেখায় (যাচাই বা provenance ledger-এর জন্য)।",
      "fields": [_f("files", "Files (space-separated, inside the project)", required=True, label_bn="ফাইল (স্পেস দিয়ে আলাদা)")],
      "argv": lambda v: ["hash", *shlex.split(v["files"])]},
+    {"id": "argument-map", "group": "writing", "kind": "job", "label": "Start the argument map",
+     "label_bn": "যুক্তির ছক শুরু করুন",
+     "help": "Before writing: one form with gap, question, method, result, meaning and limit for every hypothesis, each with its "
+             "evidence. If the map exists it is checked, never overwritten.",
+     "help_bn": "লেখার আগে: প্রতিটি hypothesis-এর জন্য gap, প্রশ্ন, পদ্ধতি, ফল, অর্থ ও সীমার একটি ছক, প্রতিটির পাশে প্রমাণ। ছক "
+                "থাকলে শুধু যাচাই হয়, বদলায় না।",
+     "fields": [], "argv": lambda v: ["argument-map"]},
     {"id": "flowchart", "group": "writing", "kind": "job", "label": "Draw the study flowchart",
      "label_bn": "গবেষণার flowchart আঁকুন",
      "help": "Draws a clean, low-text flowchart (inputs, design and controls, analysis, verification, outputs) from "
@@ -363,14 +446,6 @@ ACTIONS: List[dict] = [
              "review/HUMAN_REVIEW_SUGGESTIONS_rN.md for AI suggestions only.",
      "help_bn": "আপনার সম্পাদনা diff করে, Hermes-কে শেখায়, সব gate চালায় আর AI পরামর্শের ফাইল তৈরি করে।",
      "fields": [], "argv": lambda v: ["human-review", "analyse"]},
-    {"id": "declare-ai", "group": "writing", "kind": "job", "label": "Write the AI declaration",
-     "label_bn": "AI ঘোষণা লিখুন",
-     "help": "Writes an accurate AI declaration from the AI usage log, worded and placed for your journal's publisher. "
-             "It names what the tools helped with; it never says the AI wrote the paper. Read and correct it.",
-     "help_bn": "AI ব্যবহারের লগ থেকে সঠিক AI ঘোষণা লেখে, আপনার journal-এর প্রকাশকের নিয়ম অনুযায়ী। টুল কোন কাজে সাহায্য "
-                "করেছে তা বলে; কখনো বলে না যে AI পেপার লিখেছে। পড়ে নিজে ঠিক করে নিন।",
-     "fields": [_f("authors", "Number of authors", "select", choices=["1", "2", "3", "4", "5", "6+"], label_bn="লেখকের সংখ্যা")],
-     "argv": lambda v: ["declare-ai", "--authors", "6" if v.get("authors") == "6+" else (v.get("authors") or "1")]},
     {"id": "brain-status", "group": "setup", "kind": "job", "label": "AI brain checkpoint status",
      "label_bn": "AI brain checkpoint-এর অবস্থা",
      "help": "Shows whether the last AI run finished, stopped, or paused because its quota ran out. Resume or switch "
@@ -417,12 +492,19 @@ ACTIONS: List[dict] = [
      "label_bn": "ইনস্টল করা টুল যাচাই", "help": "Lists required and optional tools and whether they are installed.",
      "help_bn": "দরকারি আর ঐচ্ছিক টুলের তালিকা দেয়, কোনটি ইনস্টল আছে তা দেখায়।", "fields": [],
      "argv": lambda v: ["doctor"], "no_project": True},
+    {"id": "selftest", "group": "setup", "kind": "job", "label": "Test this program",
+     "label_bn": "এই প্রোগ্রামটি পরীক্ষা করুন",
+     "help": "Runs every test again in throwaway projects; yours are not touched. About 3-5 minutes.",
+     "help_bn": "অস্থায়ী প্রজেক্টে সব পরীক্ষা আবার চালায়; আপনার প্রজেক্টে হাত দেয় না। ৩-৫ মিনিট লাগে।",
+     "fields": [_f("live", "Also ask each online source one question", "check",
+                   label_bn="প্রতিটি অনলাইন উৎসকেও একটি প্রশ্ন করুন")],
+     "argv": lambda v: ["selftest", *(["--live"] if v.get("live") else [])], "no_project": True},
     {"id": "setup-plan", "group": "setup", "kind": "job", "label": "Tool plan (size, cost, login)",
      "label_bn": "টুলের পরিকল্পনা (আকার, খরচ, লগইন)", "help": "Shows what is missing and what installing it costs.",
      "help_bn": "কী নেই আর ইনস্টল করতে কী লাগবে তা দেখায়।", "fields": [], "argv": lambda v: ["setup"],
      "no_project": True},
-    {"id": "setup-install", "group": "setup", "kind": "job", "careful": True, "label": "Install missing tools",
-     "label_bn": "অনুপস্থিত টুল ইনস্টল",
+    {"id": "setup-install", "group": "setup", "kind": "job", "careful": True, "label": "Install what is missing",
+     "label_bn": "যা নেই তা ইনস্টল করুন",
      "help": "Installs the missing free tools from the plan. Read the plan first.",
      "help_bn": "পরিকল্পনার অনুপস্থিত ফ্রি টুলগুলো ইনস্টল করে। আগে পরিকল্পনা পড়ুন।", "fields": [],
      "argv": lambda v: ["setup", "--install", "--yes"], "no_project": True},
@@ -499,6 +581,16 @@ HUMAN_ACTIONS: List[dict] = [
      "help_bn": "লুকানো নির্দেশের জন্য চিহ্নিত একটি উৎস পড়ে নিরাপদ মনে হলে।",
      "fields": [_f("file", "Flagged file", required=True, label_bn="চিহ্নিত ফাইল")],
      "argv": lambda v: ["ack-injection", v["file"]]},
+    {"id": "declare-ai", "label": "What to write about AI use", "label_bn": "AI ব্যবহার নিয়ে কী লিখবেন",
+     "help": "From human_review on: the journal's AI rule word for word, where the text goes, and your usage log. You write the "
+             "declaration yourself in the manuscript; nothing is written for you.",
+     "help_bn": "human_review থেকে: জার্নালের AI নিয়ম হুবহু, কোথায় লিখতে হবে, আর আপনার ব্যবহারের লগ। declaration আপনি নিজে "
+                "manuscript-এ লিখবেন; কিছুই আপনার হয়ে লেখা হয় না।",
+     "fields": [], "argv": lambda v: ["declare-ai"]},
+    {"id": "owner-key-adopt", "label": "Sign your earlier decisions", "label_bn": "আগের সিদ্ধান্তে স্বাক্ষর",
+     "help": "For a project started before signatures: lists the decisions recorded as yours; you sign them once.",
+     "help_bn": "স্বাক্ষর চালু হওয়ার আগের প্রজেক্টের জন্য: আপনার নামে লেখা সিদ্ধান্তগুলো দেখায়, আপনি একবার স্বাক্ষর করেন।",
+     "fields": [], "argv": lambda v: ["owner-key", "adopt"]},
     {"id": "track-set", "label": "Switch the proposal track", "label_bn": "প্রস্তাবের Track বদল",
      "help": "A = start from an idea, B = start from a written proposal. Switching resets every pass and approval.",
      "help_bn": "A = আইডিয়া থেকে, B = লেখা প্রস্তাব থেকে। বদলালে সব পাস আর অনুমোদন রিসেট হয়।",
@@ -593,6 +685,22 @@ def validate(action: dict, values: dict, stages: List[str]) -> Dict[str, object]
     return clean
 
 
+OWNER_WORK = re.compile(r"\b(the|by the) (owner|researcher) (explains|reads|reviews|writes|adds|\('A:'\))|only the (author|researcher)|"
+                        r"needs the owner's own decision|<your explanation>")
+
+
+def owner_step(blocker: str) -> Optional[dict]:
+    """What only the researcher can do about a blocker: the owner-only action it names first ({'id': ''} when it is work
+    in a file, such as an explanation in the researcher's own words). None: the AI may work on it."""
+    first = re.search(r"rosctl ([a-z-]+)(?: ([a-z_-]+))?", blocker)
+    if first:
+        ids = {a["id"] for a in HUMAN_ACTIONS}
+        for aid in (f"{first[1]}-{first[2]}", first[1]):
+            if aid in ids:
+                return {"id": aid, "values": {"stage": first[2]} if aid == "approve" else {}}
+    return {"id": "", "values": {}} if OWNER_WORK.search(blocker) else None
+
+
 def find_action(action_id: str, human: bool = False) -> dict:
     for a in (HUMAN_ACTIONS if human else ACTIONS):
         if a["id"] == action_id:
@@ -623,6 +731,18 @@ def display_command(argv: List[str]) -> str:
     return " ".join(shlex.quote(a) for a in argv)[:400]
 
 
+def end_tree(proc: subprocess.Popen) -> None:
+    """End a job and everything it started: a script's own child would go on, and hold the job open."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=20)
+        else:
+            os.killpg(proc.pid, signal.SIGTERM)  # start_new_session made the job the leader of its own group
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 class JobManager:
     """Background processes with captured output. One OS job at a time (they write the same ledgers)."""
 
@@ -631,6 +751,7 @@ class JobManager:
         self.order: List[str] = []
         self.lock = threading.Lock()
         self.popen = popen
+        atexit.register(self.stop_all)  # a job has its own process group: closing the app must still end it
 
     def _busy_unlocked(self, kind: str) -> Optional[Job]:
         return next((j for j in self.jobs.values() if j.ended is None and j.kind == kind), None)
@@ -650,7 +771,7 @@ class JobManager:
             run_env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8", "ROS_FROM_STUDIO": "1", **(env or {})}
             job.proc = self.popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=run_env, text=True,
-                                  encoding="utf-8", errors="replace", bufsize=1)
+                                  encoding="utf-8", errors="replace", bufsize=1, start_new_session=os.name != "nt")
             self.jobs[job.id] = job
             self.order.append(job.id)
             self.order[:] = self.order[-40:]
@@ -686,11 +807,13 @@ class JobManager:
             job = self.jobs.get(jid)
             if not job or job.ended is not None or job.proc is None:
                 raise ValueError("no running job with that id")
-            try:
-                job.proc.terminate()
-            except OSError:
-                pass
+            end_tree(job.proc)
             job.lines.append("[stopped by you in the Studio]")
+
+    def stop_all(self) -> None:
+        for job in list(self.jobs.values()):
+            if job.ended is None and job.proc is not None:
+                end_tree(job.proc)
 
     def listing(self) -> List[dict]:
         with self.lock:
@@ -733,13 +856,7 @@ def load_prefs() -> dict:
 def save_prefs(prefs: dict) -> None:
     path = _studio_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    rosio.atomic_write_text(path, json.dumps(prefs, indent=2, ensure_ascii=False))
 
 
 def remember_project(root: Path) -> None:
@@ -775,6 +892,13 @@ def _write_script(lines: List[str], suffix: str, encoding: str = "utf-8") -> Pat
     return path
 
 
+BAT_HEAD = ["@echo off", "chcp 65001 >nul"]  # cmd reads a batch file in its old code page; from line 3 on it reads UTF-8
+
+
+def _bat_quote(value: object) -> str:
+    return '"' + str(value).replace("%", "%%") + '"'
+
+
 def _ps_quote(value: object) -> str:
     s = str(value).replace("'", "''")
     for cp in (0x2018, 0x2019, 0x201A, 0x201B):  # PowerShell treats Unicode curly quotes as single-quote delimiters
@@ -794,10 +918,11 @@ def terminal_script(cwd: Path, argv: List[str], title: str, banner: List[str]) -
                     "& " + " ".join(_ps_quote(a) for a in argv),
                     "Write-Host ''", "Read-Host 'Press Enter to close this window' | Out-Null"]
         ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
-        ps1_bat = str(ps1).replace("%", "%%")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
+        bat = _write_script([*BAT_HEAD, f"powershell -NoProfile -ExecutionPolicy Bypass -File {_bat_quote(ps1)}"], ".bat")
         return bat, ["cmd", "/c", "start", "", str(bat)]
-    body = ["#!/bin/bash", f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
+    # a new window starts with the login settings: name the same key and settings folders as this app uses
+    same = [f"export {k}={shlex.quote(os.environ[k])}" for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME") if os.environ.get(k)]
+    body = ["#!/bin/bash", *same, f"printf '\\033]0;%s\\007' {shlex.quote(title)}", f"cd {shlex.quote(str(cwd))} || exit 1",
             "clear", *[f"echo {shlex.quote(b)}" for b in banner], "echo",
             " ".join(shlex.quote(a) for a in argv), "echo", "read -r -p 'Press Enter to close this window. ' _"]
     path = _write_script(body, ".command" if plat == "mac" else ".sh")
@@ -856,8 +981,10 @@ def copy_text(text: str) -> bool:
                                            (["xclip", "-selection", "clipboard"] if shutil.which("xclip") else []))
     if not cmd:
         return False
-    subprocess.run(cmd, input=text, text=True, timeout=10)
-    return True
+    # a double-clicked app has no locale, and then pbcopy garbles Bangla; clip reads UTF-16
+    done = subprocess.run(cmd, input=text.encode("utf-16" if plat == "windows" else "utf-8"), timeout=10,
+                          env={**os.environ, "LC_CTYPE": "UTF-8"})
+    return done.returncode == 0
 
 
 # --------------------------------------------------------------------------- AI assistants ("connect your brain")
@@ -870,7 +997,7 @@ AGENTS = [
      "how_bn": "প্রজেক্ট ফোল্ডারটি Antigravity-তে খোলে। কাজটি এর agent প্যানেলে পেস্ট করুন।"},
     {"id": "claude", "name": "Claude Code", "maker": "Anthropic", "kind": "cli", "mac_apps": ["Claude"],
      "cli": ["claude"], "reads": ["CLAUDE.md", "AGENTS.md"], "skills": [".claude/skills"],
-     "url": "https://claude.com/claude-code", "headless": ["-p"],
+     "url": "https://claude.com/claude-code", "headless": ["--strict-mcp-config", "--tools", "Read,Edit,Write,Bash,PowerShell", "-p"],
      "how": "Starts Claude Code in its own window, inside the project, with the task already typed.",
      "how_bn": "নিজের উইন্ডোতে, প্রজেক্টের ভেতরে, কাজটি লেখা অবস্থায় Claude Code চালু করে।"},
     {"id": "codex", "name": "Codex", "maker": "OpenAI", "kind": "cli", "mac_apps": ["Codex"], "cli": ["codex"],
@@ -908,9 +1035,19 @@ def auth_state(aid: str, home: Optional[Path] = None, env: Optional[Dict[str, st
 # Quota, rate-limit and token exhaustion as the four CLIs print it (HTTP 429, provider error names, plain text).
 QUOTA_RE = re.compile(
     r"\b429\b|rate[ _-]?limit|too many requests|quota (exceeded|exhausted)|exceeded (your |the )?(current )?quota|"
-    r"insufficient[_ ]quota|resource[_ ]exhausted|usage limit|(limit|cap) (has been )?reached|reached (your |the )?"
+    r"insufficient[_ ]quota|resource[_ ]exhausted|usage limit|(limit|cap) (has been )?reached|(?:reached|hit) (your |the )?"
     r"(usage |message |daily |weekly |5-hour )?limit|credit balance is too low|out of (credits|tokens)|"
     r"token limit (exceeded|reached)|overloaded_error|upgrade (your plan|to pro)", re.I)
+
+
+# A brain started without a window cannot be asked: it says so in its answer and ends with exit code 0, nothing done.
+NO_PERMISSION_RE = re.compile(
+    r"permission[^.\n]{0,40}\b(?:hasn.t|haven.t|not|wasn.t)\b[^.\n]{0,20}\bgranted|\bgrant (?:me )?(?:write |edit |file |shell |the )?permission|"
+    r"\b(?:shell |bash )?(?:commands?|edits?|operations?)\b[^.\n]{0,80}\b(?:need|requires?|blocked because)\b[^.\n]{0,30}\b(?:approval|permission)|"
+    r"\bneeds? (?:shell|bash|write) (?:approval|permission)|\bpermission to use \w+ (?:has been|was) denied", re.I)
+OWNER_STEP_RE = re.compile(r"\b(?:owner|researcher|ethics)\b|rosctl approve", re.I)  # the natural end of a stage, or a sentence about the study
+NO_PERMISSION = ("the AI had no permission to change files or run commands, so nothing was done. Open it in its own window (it asks you there), "
+                 "or allow it to work alone in its own settings (Claude Code: auto mode)")
 
 
 def quota_hit(lines: List[str]) -> str:
@@ -936,17 +1073,10 @@ def load_checkpoint(root: Optional[Path]) -> Optional[dict]:
 
 
 def save_checkpoint(root: Path, data: dict) -> dict:
-    """Atomic write (temp file + rename): a crash or quota stop never leaves half a checkpoint."""
     path = checkpoint_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {**data, "project": str(root), "updated": time.time()}
-    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    rosio.atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=1))
     return data
 
 
@@ -960,8 +1090,9 @@ def clear_checkpoint(root: Path) -> None:
 def finish_checkpoint(root: Path, cp: dict, lines: List[str], code: Optional[int]) -> dict:
     """Classify how a brain's run ended and keep the evidence: paused (quota), stopped (error) or finished."""
     hit = quota_hit(lines)
-    status = "paused_quota" if hit else ("finished" if code == 0 else "stopped_error")
-    return save_checkpoint(root, {**cp, "status": status, "reason": hit or (f"exit code {code}" if code else ""),
+    refused = not hit and any(NO_PERMISSION_RE.search(ln) and not OWNER_STEP_RE.search(ln) for ln in lines[-60:])
+    status = "paused_quota" if hit else ("finished" if code == 0 and not refused else "stopped_error")
+    return save_checkpoint(root, {**cp, "status": status, "reason": hit or (NO_PERMISSION if refused else f"exit code {code}" if code else ""),
                                   "tail": [ln[:400] for ln in lines[-40:]], "ended": time.time()})
 
 
@@ -979,15 +1110,16 @@ def _mac_app(names: List[str]) -> str:
     return ""
 
 
-def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[dict]:
+def detect_agents(root: Optional[Path], which: Callable = rossetup.find_tool) -> List[dict]:
     out = []
     for a in AGENTS:
         cli = next((c for c in a["cli"] if which(c)), "")
         app = _mac_app(a["mac_apps"]) if platform_name() == "mac" else ""
+        kind = "ide" if app and not cli else a["kind"]  # the app alone can not be started with a task: it is pasted
         files = {f: bool(root and (root / f).is_file()) for f in a["reads"]}
         skills = any(root and (root / s).is_dir() for s in a["skills"])
         public = {k: v for k, v in a.items() if k not in {"cli", "mac_apps"}}
-        out.append({**public, "installed": bool(cli or app), "cli_found": cli, "app_found": app,
+        out.append({**public, "kind": kind, "installed": bool(cli or app), "cli_found": cli, "app_found": app,
                     "rule_files": files, "skills_installed": bool(skills), "auth": auth_state(a["id"]),
                     "can_open": bool(cli or app), "can_background": bool(cli and a.get("headless"))})
     return out
@@ -996,7 +1128,13 @@ def detect_agents(root: Optional[Path], which: Callable = shutil.which) -> List[
 def agent_prompt(root: Path, stage: str, stage_name: str, guide: dict, playbook: str, blockers: List[str],
                  extra: str = "", learned_lessons: Optional[List[str]] = None,
                  writing_profile: Optional[Dict[str, str]] = None) -> str:
+    import rosbase
+    import roshuman
     import rosprompts
+    rounds = rosbase.read_csv(root / roshuman.ROUNDS_REL) if stage == "human_review" else []
+    if rounds:  # the researcher is editing: the AI only suggests, in the file of the last round
+        return rosprompts.render_human_review_suggest(root, rounds[-1]["round"], rounds[-1]["suggestions_file"], extra=extra,
+                                                      learned_lessons=learned_lessons, writing_profile=writing_profile)
     return rosprompts.render_stage_task(
         root, stage, stage_name, guide, playbook, blockers,
         extra=extra, learned_lessons=learned_lessons,
@@ -1012,20 +1150,20 @@ def rosctl_shim_dir() -> Path:
     """
     folder = cache_dir() / "bin"
     folder.mkdir(parents=True, exist_ok=True)
-    if os.name == "nt":
-        body, name = f'@echo off\r\n"{sys.executable}" "{ROSCTL}" %*\r\n', "rosctl.cmd"
+    if platform_name() == "windows":
+        body, name = "\r\n".join([*BAT_HEAD, f"{_bat_quote(sys.executable)} {_bat_quote(ROSCTL)} %*", ""]), "rosctl.cmd"
     else:
         body, name = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(ROSCTL))} "$@"\n', "rosctl"
     shim = folder / name
     if not shim.exists() or shim.read_text(encoding="utf-8") != body:
-        shim.write_text(body, encoding="utf-8")
+        rosio.atomic_write_text(shim, body)
         shim.chmod(0o755)
     return folder
 
 
 def shim_command() -> str:
     folder = rosctl_shim_dir()
-    return str(folder / ("rosctl.cmd" if os.name == "nt" else "rosctl"))
+    return str(folder / ("rosctl.cmd" if platform_name() == "windows" else "rosctl"))
 
 
 def agent_env() -> Dict[str, str]:
@@ -1052,8 +1190,7 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
                     f"Set-Location -LiteralPath {_ps_quote(root)}",
                     "& " + " ".join([_ps_quote(cli), *(_ps_quote(x) for x in flag), "$p"])]
         ps1 = _write_script(ps_lines, ".ps1", encoding="utf-8-sig")
-        ps1_bat = str(ps1).replace("%", "%%")
-        bat = _write_script(["@echo off", f'powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File "{ps1_bat}"'], ".bat")
+        bat = _write_script([*BAT_HEAD, f"powershell -NoProfile -NoExit -ExecutionPolicy Bypass -File {_bat_quote(ps1)}"], ".bat")
         return ["cmd", "/c", "start", "", str(bat)]
     inner = (f"export PATH={shlex.quote(str(rosctl_shim_dir()))}:\"$PATH\"; "
              f"{shlex.quote(cli)} {' '.join(flag)} \"$(cat {shlex.quote(str(pfile))})\"")
@@ -1062,10 +1199,14 @@ def agent_window(agent: dict, root: Path, prompt: str) -> List[str]:
     return cmd
 
 
-def agent_background_argv(agent: dict, prompt: str) -> List[str]:
+def agent_background_argv(agent: dict, prompt: str, root: Path) -> List[str]:
+    """The project's own .mcp.json stays; the user's other connectors and the built-in tools no stage needs do not load:
+    their descriptions alone took 18k of a small model's context before the first word. The project's rules file, its
+    deny list and the user's own permission settings load as always."""
     if not agent.get("can_background"):
         raise ValueError(f"{agent['name']} cannot run in the background here")
-    return [agent["cli_found"], *agent["headless"], prompt]
+    own = ["--mcp-config", ".mcp.json"] if agent["id"] == "claude" and (root / ".mcp.json").is_file() else []
+    return [agent["cli_found"], *own, *agent["headless"], prompt]
 
 
 # --------------------------------------------------------------------------- desktop shortcut
@@ -1076,17 +1217,17 @@ def make_shortcut(desktop: Optional[Path] = None) -> Path:
     py = sys.executable
     if plat == "windows":
         target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.bat"
-        target.write_text(f'@echo off\r\nstart "" /min "{py}" "{ROSCTL}" studio\r\n', encoding="utf-8")
+        rosio.atomic_write_text(target, "\r\n".join([*BAT_HEAD, f'start "" /min {_bat_quote(py)} {_bat_quote(ROSCTL)} studio', ""]))
     elif plat == "mac":
         target = (desktop or Path.home() / "Desktop") / "Q1 Research Studio.command"
-        target.write_text(f"#!/bin/bash\nexec {shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\n", encoding="utf-8")
+        rosio.atomic_write_text(target, f"#!/bin/bash\nexec {shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\n")
         target.chmod(0o755)
     else:
         apps = desktop or Path.home() / ".local" / "share" / "applications"
         apps.mkdir(parents=True, exist_ok=True)
         target = apps / "q1-research-studio.desktop"
-        target.write_text("[Desktop Entry]\nType=Application\nName=Q1 Research Studio\n"
-                          f"Exec={shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\nTerminal=true\n", encoding="utf-8")
+        rosio.atomic_write_text(target, "[Desktop Entry]\nType=Application\nName=Q1 Research Studio\n"
+                          f"Exec={shlex.quote(py)} {shlex.quote(str(ROSCTL))} studio\nTerminal=true\n")
         target.chmod(0o755)
     return target
 
@@ -1098,7 +1239,7 @@ TEXT_SUFFIXES = {".md", ".txt", ".csv", ".json", ".jsonl", ".bib", ".py", ".r", 
 
 class Studio:
     def __init__(self, ros: ModuleType, root: Optional[Path], jobs: Optional[JobManager] = None,
-                 launcher: Callable[[List[str]], None] = launch, which: Callable = shutil.which):
+                 launcher: Callable[[List[str]], None] = launch, which: Callable = rossetup.find_tool):
         self.ros = ros
         self._root_lock = threading.Lock()
         self._root: Optional[Path] = None
@@ -1155,19 +1296,28 @@ class Studio:
         self._stale = (time.time(), key, value)
         return value
 
+    def _state_version(self, root: Path) -> Tuple[int, str]:
+        """(schema version, '') or (0, what is wrong and the way back) when the project's record can not be read."""
+        path = root / self.ros.STATE_FILE
+        try:
+            return int(json.loads(path.read_text(encoding="utf-8")).get("version", 1)), ""
+        except (OSError, ValueError, TypeError, AttributeError):
+            return 0, str(rosio.Unreadable(path, "it is damaged"))
+
     # ---- views
     def overview(self, q, b):
         ros, root = self.ros, self.root
         if not root:
-            return 200, {"project": None, "platform": platform_name()}
-        try:
+            return 200, {"project": None, "platform": platform_name(), "version": ros.VERSION}
+        version, damaged = self._state_version(root)
+        if damaged:
+            return 200, {"project": str(root), "name": root.name, "damaged": damaged, "platform": platform_name(),
+                         "version": ros.VERSION, "current": "", "stages": [], "items": []}
+        if version < ros.STATE_VERSION:
             raw_st = json.loads((root / ros.STATE_FILE).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            raw_st = {}
-        if int(raw_st.get("version", 1)) < ros.STATE_VERSION:
             return 200, {
                 "project": str(root), "name": root.name, "domain": raw_st.get("domain"),
-                "current": "intake", "needs_migration": True, "state_version": raw_st.get("version", 1),
+                "current": "intake", "needs_migration": True, "state_version": version, "version": ros.VERSION,
                 "platform": platform_name(), "stages": [
                     {"id": st, "position": pos, "name": ros.STAGE_NAMES[st], "passed": False,
                      "stale": False, "needs_approval": st in ros.APPROVAL_STAGES, "approved": False}
@@ -1187,14 +1337,17 @@ class Studio:
                             "approved": st in state.get("approvals", {})} for pos, st in enumerate(ros.STAGES)]}
         cur = data["current"]
         blocked = state.get("blocked") or {}
-        items = [ros.plain_item(x) for x in self.saved_blockers(state, cur)]
+        items = [{**ros.plain_item(x), "you": owner_step(x)} for x in self.saved_blockers(state, cur)]
+        rounds = ros.read_csv(root / ros.roshuman.ROUNDS_REL)
         needs = cur in ros.APPROVAL_STAGES and cur not in state.get("approvals", {})
         if cur == "DONE":
             who, step = "you", "submit"
         elif items:
             who, step = "ai", "fix"
-        elif needs:
-            who, step = "you", "approve_or_check"
+        elif needs and (state.get("ready") or {}).get("stage") == cur:
+            who, step = "you", "approve"
+        elif cur in state.get("approvals", {}):
+            who, step = "you", "record"  # approved: one more check writes the pass and opens the next stage
         else:
             who, step = "ai", "work"
         prop_ok = bool(state.get("proposal_approval")) and ros.check_proposal_lock(root, state, ros.read_manifest(root)[0]).ok
@@ -1202,7 +1355,10 @@ class Studio:
                      "blocked_at": blocked.get("at", "") if blocked.get("stage") == cur else "",
                      "blocked_count": blocked.get("count", len(items)) if blocked.get("stage") == cur else 0,
                      "items": items, "next_who": who, "next_step": step, "needs_approval": needs,
-                     "proposal_approved": prop_ok,
+                     "proposal_approved": prop_ok, "version": ros.VERSION, "owner_key": bool(ros.rosowner.public_key()),
+                     "human_round": rounds[-1].get("status", "") if rounds else "",
+                     "proposal_blank": ros.read_text(root / "PROPOSAL.md") == ros.read_text(
+                         ros.FRAMEWORK_ROOT / "templates/project/PROPOSAL.md"),
                      "passed_at": {k: v.get("at", "") for k, v in state.get("passed", {}).items()},
                      "approved_at": {k: v.get("at", "") for k, v in state.get("approvals", {}).items()}})
         return 200, data
@@ -1356,8 +1512,15 @@ class Studio:
             if stage != "DONE":
                 prompt = self._prompt(stage, state, "")
         return 200, {"agents": detect_agents(root, self.which), "prompt": prompt, "lang": lang,
-                     "checkpoint": load_checkpoint(root),
+                     "checkpoint": self._checkpoint(root),
                      "project": str(root) if root else None}
+
+    def _checkpoint(self, root: Optional[Path]) -> Optional[dict]:
+        cp = load_checkpoint(root)
+        if root and cp and cp.get("status") == "running" and not self.jobs.busy("agent"):
+            cp = save_checkpoint(root, {**cp, "status": "stopped_error",
+                                        "reason": "the Studio was closed while the AI was working"})
+        return cp
 
     def _prompt(self, stage: str, state: dict, extra: str) -> str:
         ros = self.ros
@@ -1381,9 +1544,12 @@ class Studio:
         # the task is really handed to an AI (Open / Run in background).
         rc = self.ros.roscontext
         manifest = rc.build_reading_manifest(root, stage, state)
-        extra = str(b.get("extra", ""))[:MAX_FIELD]
+        extra = str(b.get("extra", ""))
+        prompt = self._prompt(stage, state, extra)
+        if b.get("handed_over"):  # the researcher copies the task into another AI's chat
+            self._dispatch_context(root, stage, prompt)
         return 200, {
-            "prompt": self._prompt(stage, state, extra),
+            "prompt": prompt,
             "context_manifest": rc.manifest_path(root, stage).relative_to(root).as_posix(),
             "manifest_files": [item["path"] for item in manifest.get("files", [])],
         }
@@ -1405,21 +1571,21 @@ class Studio:
     def agent_open(self, q, b):
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
-        prompt = str(b.get("prompt", ""))[:20000]
+        prompt = str(b.get("prompt", ""))
         self._dispatch_context(root, str(b.get("stage", "")), prompt)
         try:
             cmd = agent_window(agent, root, prompt)
         except ValueError as exc:
             raise ValueError(f"{exc}. Or start {agent['name']} yourself in {root} and paste the task (Copy button)") from exc
-        if agent["kind"] == "ide" and prompt:
-            copy_text(prompt)
+        paste = agent["kind"] == "ide" and bool(prompt)
+        copied = paste and copy_text(prompt)
         self.launcher(cmd)
-        return 200, {"opened": True, "copied": agent["kind"] == "ide" and bool(prompt)}
+        return 200, {"opened": True, "paste": paste, "copied": copied}
 
     def agent_background(self, q, b):
         root = self.need_root()
         agent = self._agent(str(b.get("agent", "")))
-        prompt = str(b.get("prompt", ""))[:20000]
+        prompt = str(b.get("prompt", ""))
         if not prompt.strip():
             raise ValueError("the task is empty")
         self._dispatch_context(root, str(b.get("stage", "")), prompt)
@@ -1432,7 +1598,7 @@ class Studio:
         cp = save_checkpoint(root, {"stage": stage, "agent": agent["id"], "agent_name": agent["name"], "status": "running",
                                     "task": task, "started": time.time(), "tail": old.get("tail", []),
                                     "history": (old.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
-        job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt), root, "agent",
+        job = self.jobs.start(f"{agent['name']}: background task", agent_background_argv(agent, prompt, root), root, "agent",
                               env=agent_env(), on_end=lambda j: finish_checkpoint(root, cp, list(j.lines), j.code))
         return job.summary()
 
@@ -1449,10 +1615,10 @@ class Studio:
         if b.get("mode") == "open" or not agent.get("can_background"):
             save_checkpoint(root, {**cp, "agent": agent["id"], "agent_name": agent["name"], "status": "open_in_window",
                                    "history": (cp.get("history", []) + [{"agent": agent["name"], "at": time.time()}])[-20:]})
-            if agent["kind"] == "ide":
-                copy_text(prompt)
+            paste = agent["kind"] == "ide"
+            copied = paste and copy_text(prompt)
             self.launcher(agent_window(agent, root, prompt))
-            return 200, {"opened": True, "agent": agent["name"]}
+            return 200, {"opened": True, "agent": agent["name"], "paste": paste, "copied": copied, "prompt": prompt}
         return 200, {"job": self._run_brain(root, agent, prompt, cp.get("task", ""), cp.get("stage", "")),
                      "agent": agent["name"]}
 
@@ -1469,8 +1635,11 @@ class Studio:
             row = {"path": p, "name": path.name, "exists": is_project(path), "current": str(self.root) == p}
             if row["exists"]:
                 try:
-                    raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
-                    if int(raw_st.get("version", 1)) < self.ros.STATE_VERSION:
+                    version, damaged = self._state_version(path)
+                    if damaged:
+                        row["damaged"] = True
+                    elif version < self.ros.STATE_VERSION:
+                        raw_st = json.loads((path / self.ros.STATE_FILE).read_text(encoding="utf-8"))
                         row.update({"stage": "needs_migration", "passed": len(raw_st.get("passed", {})),
                                     "needs_migration": True})
                     else:
@@ -1503,8 +1672,10 @@ class Studio:
             raise ValueError("use letters, digits, spaces, dots, dashes or underscores for the project name")
         if track not in {"A", "B"}:
             raise ValueError("choose track A or B")
-        if not parent.is_dir():
-            raise ValueError("the parent folder does not exist")
+        if not parent.is_absolute():
+            raise ValueError("write the full path of the folder, or choose it with Browse")
+        if not parent.parent.is_dir():
+            raise ValueError(f"the folder {parent.parent} does not exist. Choose another folder with Browse")
         valid_dom = bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,63}", domain)) and ".." not in domain
         if not valid_dom or (not (self.ros.FRAMEWORK_ROOT / "domains" / domain).is_dir()
                              and domain not in self.ros.load_disciplines(self.ros.FRAMEWORK_ROOT)):
@@ -1536,12 +1707,12 @@ class Studio:
     def open_file(self, q, b):
         path = self.inside(str(b.get("rel", "")))
         if not path.exists():
-            raise ValueError("that file does not exist yet")
+            raise ValueError(f"{b.get('rel')} does not exist yet: the AI (or you) makes it in this step")
         open_path(path, bool(b.get("reveal")))
         return 200, {"ok": True}
 
     def clipboard(self, q, b):
-        return 200, {"copied": copy_text(str(b.get("text", ""))[:50000])}
+        return 200, {"copied": copy_text(str(b.get("text", "")))}
 
     def shortcut(self, q, b):
         return 200, {"path": str(make_shortcut())}
@@ -1575,12 +1746,21 @@ class Studio:
         self.ros.rosapps.set_hermes(bool(b.get("on")))
         return 200, {"enabled": self.ros.rosapps.hermes_enabled()}
 
+    def _install_results(self) -> Dict[str, str]:
+        """{tool: result and reason} of the last 'Install what is missing' of this session."""
+        job = next((self.jobs.jobs[j] for j in reversed(self.jobs.order)
+                    if self.jobs.jobs[j].label == find_action("setup-install")["label"]), None)
+        text = "\n".join(job.lines) + "\n" if job else ""
+        return {m[1]: m[2].strip() for m in re.finditer(r"^  install (\S+): (.*?)(?=^\[\d+/|^  verify |^RESULT|\Z)", text, re.M | re.S)}
+
     def tools(self, q, b):
-        rows = []
+        rows, last = [], self._install_results()
         for r in self.ros.rossetup.load_tools(self.ros.FRAMEWORK_ROOT):
             found = bool(r["check"]) and bool(self.which(r["check"]))
             rows.append({"id": r["id"], "group": r["group"], "purpose": r["purpose"], "check": r["check"],
-                         "found": found, "service": not r["check"], "cost": r["cost"], "login": r["login"]})
+                         "step": self.ros.rossetup.manual_step(r),
+                         "auto": self.ros.rossetup.can_install(r, self.ros.FRAMEWORK_ROOT, self.which),
+                         "last": last.get(r["id"], ""), "found": found, "service": not r["check"], "cost": r["cost"], "login": r["login"]})
         return 200, {"tools": rows}
 
     # ---- Hermes inside the Studio
@@ -1618,7 +1798,7 @@ class Studio:
             "lessons_dir": str(rh.lessons_dir()),
             "lessons": rh.load_lessons()[-100:][::-1],
             "proposals": list(rh.load_proposals().values()),
-            "active_rules": list(store.get("rules", {}).values()),
+            "active_rules": rh.signed_rules()[0],
             "rule_set_version": store.get("version", 0),
             "pinned": pin is not None,
             "pinned_version": (pin or {}).get("rule_set_version") if pin else None,
@@ -1646,27 +1826,10 @@ class Studio:
         min_r = max(1, int(b.get("min_repeats", 2) or 2))
         return 200, {"proposals": self.ros.roshermes.propose_rules(min_repeats=min_r)}
 
-    def human_review_state(self, q, b):
-        root = self.need_root()
-        rh = self.ros.roshuman
-        state = self.ros.load_state(root)
-        rounds = self.ros.read_csv(root / rh.ROUNDS_REL)
-        return 200, {
-            "brief_exists": (root / rh.BRIEF_REL).is_file(),
-            "brief_path": rh.BRIEF_REL,
-            "rounds": rounds,
-            "freeze": state.get("human_review_freeze"),
-            "sign_off_phrase": rh.SIGN_OFF_PHRASE,
-        }
-
-    def citation_graph(self, q, b):
-        root = self.need_root()
-        return 200, self.ros.rosgraph.build_citation_graph(root)
-
     def routes(self) -> Dict[Tuple[str, str], Callable]:
         # Route names avoid approval words on purpose (tests check it): nothing here approves, freezes or submits.
         return {
-            ("GET", "/api/overview"): self.overview, ("GET", "/api/status"): self.status_compat,
+            ("GET", "/api/overview"): self.overview,
             ("GET", "/api/stage"): self.stage_detail, ("GET", "/api/doc"): self.doc,
             ("GET", "/api/next"): self.checks_now, ("GET", "/api/reader"): self.reader,
             ("GET", "/api/runs"): self.runs, ("GET", "/api/approvals"): self.approvals,
@@ -1687,10 +1850,4 @@ class Studio:
             ("POST", "/api/hermes/describe"): self.hermes_describe,
             ("GET", "/api/hermes/learning"): self.hermes_learning, ("POST", "/api/hermes/learn"): self.hermes_learn,
             ("POST", "/api/hermes/propose"): self.hermes_propose,
-            ("GET", "/api/human-review"): self.human_review_state,
-            ("GET", "/api/graph"): self.citation_graph,
         }
-
-    def status_compat(self, q, b):
-        root = self.need_root()
-        return 200, self.ros.status_dict(root, self.ros.load_state(root))

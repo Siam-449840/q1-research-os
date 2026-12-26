@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+import rosio
 from rosstages import *  # noqa: F401,F403  (layered: ... <- stages <- packet <- rosctl)
 
 PACKET_FP_RE = re.compile(r"<!-- packet-fingerprint: ([0-9a-f]{64}) -->")
@@ -45,6 +46,10 @@ DECISION: Dict[str, Tuple[str, str]] = {
         "every rendered page is clean, and the AI declaration is accurate. You submit it yourself.",
         "আপনি নিশ্চিত করছেন যে এই package আপনার নামে journal-এ পাঠানো যায়: সব বিবৃতি সত্য, journal যাচাই করা, "
         "render করা প্রতিটি page পরিষ্কার, আর AI ব্যবহারের ঘোষণা সঠিক। Submit আপনি নিজে করবেন।"),
+    "revision": (
+        "You sign the revised paper and the response to the reviewers: every change since the journal's letter is yours. "
+        "You send them yourself.",
+        "আপনি সংশোধিত পেপার ও reviewer-দের উত্তরে স্বাক্ষর করছেন: journal-এর চিঠির পরের প্রতিটি বদল আপনার। পাঠাবেন আপনি নিজে।"),
 }
 
 QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
@@ -97,6 +102,12 @@ QUESTIONS: Dict[str, List[Tuple[str, str]]] = {
          "Ethics, data availability, funding আর AI ব্যবহারের বিবৃতিগুলো কি সম্পূর্ণ ও সত্য?"),
         ("Is any text, figure or table too close to previously published work?",
          "কোনো লেখা, figure বা table কি আগে প্রকাশিত কাজের খুব কাছাকাছি?"),
+    ],
+    "revision": [
+        ("Does each answer reply to what the reviewer really asked, and does the paper now say what the answer claims?",
+         "প্রতিটি উত্তর কি reviewer আসলে যা চেয়েছেন তারই জবাব, আর উত্তরে যা বলা হয়েছে পেপারে কি এখন তা-ই লেখা আছে?"),
+        ("Which change alters a result or a conclusion, and do you agree with it?",
+         "কোন বদলটি কোনো ফল বা সিদ্ধান্ত পাল্টায়, আর আপনি কি তার সঙ্গে একমত?"),
     ],
 }
 
@@ -192,11 +203,34 @@ def packet_text(root: Path, state: dict, stage: str) -> Tuple[str, Report]:
     lines += [f"- BLOCKER: {b}" for b in rep.blockers]
     lines += ["", f"Files this approval judges ({len(fp)}; stages {', '.join(approval_window(stage))}):", ""]
     lines += _summarize_packet_inputs(fp)
+    brief = read_text(root / rosloop.BRIEF) if stage == "understanding" and rosloop.project_track(state) == "A" else ""
+    if brief:
+        lines += ["", "Is this your own idea, in your own words? If an AI chose it, change it now. / এটি কি আপনার নিজের ভাবনা, "
+                  "আপনার নিজের ভাষায়? AI বেছে দিয়ে থাকলে এখনই বদলান।", ""]
+        lines += [f"> {x}" for x in brief.split("\n## ", 1)[-1].splitlines() if x.strip()]
+    if stage == "literature":
+        lines += ["", "The closest work, with the overlap the AI claims (is any of them closer to yours than it says?) / সবচেয়ে কাছের কাজ, "
+                  "আর AI যতটা মিল আছে বলছে (কোনোটি কি আসলে আরও কাছের?):", ""]
+        for r in read_csv(root / "literature/CLOSEST_WORK.csv"):
+            read = re.match(r"ACCESS: ([\w-]+)", read_text(root / f"literature/text/{r.get('citekey')}.txt"))
+            lines.append(f"- **{r.get('overlap_with_us')}** | {r.get('citekey')} ({r.get('year')}) {r.get('title')} | read: {read[1] if read else 'NOTHING'} | "
+                         f"found: {r.get('key_result')}")
+    if stage in {"review", "human_review", "submission"}:
+        lines += ["", "Who wrote the reviews (H20) / কে review লিখেছে:", ""]
+        lines += [f"- {x}" for x in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0]))]
+        lines += ["", "What a cold reader understood (C146) / নতুন পাঠক কী বুঝেছে:", ""]
+        cold = latest_cold_read(root)[1]
+        lines += [f"> {x}" for x in read_text(cold).splitlines() if x.strip()] if cold else ["- Nobody has read it yet."]
+        lines += ["", "Is this your study? Where the reader is wrong, the title, abstract or Introduction is unclear. / "
+                  "এটি কি আপনারই গবেষণা? পাঠক যেখানে ভুল বুঝেছে, সেখানে লেখা অস্পষ্ট।"]
+    if stage in {"human_review", "submission"}:
+        lines += ["", "The AI declaration: only you write it / AI declaration: শুধু আপনি লিখবেন", ""]
+        lines += [f"- {x}" for x in ai_declaration_brief(root)]
     risks = risk_lines(root, stage, rep)
     lines += ["", "## 3. Risks still open / যে ঝুঁকি এখনো খোলা", ""]
     lines += [f"- {r}" for r in risks] or ["- None recorded. Ask yourself what a hostile reviewer would attack first."]
     lines += ["", "## 4. Questions a reviewer is likely to ask / reviewer-এর সম্ভাব্য প্রশ্ন", "",
-              "Answer each in your own words, with the file and line that proves it. / প্রতিটির উত্তর নিজের ভাষায় "
+              "Answer each for yourself, with the file and line that proves it (nothing you write here is kept). / প্রতিটির উত্তর নিজের ভাষায় "
               "লিখুন, সাথে প্রমাণের file ও line দিন।", ""]
     for n, (q_en, q_bn) in enumerate(QUESTIONS[stage], 1):
         lines += [f"{n}. {q_en}", f"   {q_bn}", "   - Answer / উত্তর:", "   - Evidence (file#line) / প্রমাণ:", ""]
@@ -211,7 +245,7 @@ def write_packet(root: Path, state: dict, stage: str) -> Report:
     text, rep = packet_text(root, state, stage)
     path = root / packet_rel(stage)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    rosio.atomic_write_text(path, text)
     return rep
 
 
@@ -230,6 +264,7 @@ def ethics_audit(root: Path, state: dict) -> Report:
     if "primary-data" in project_modes(state):
         rep.extend(check_participant_ethics(root, rows))
     rep.extend(check_ai_log(root))
+    rep.extend(check_ai_declaration(root))
     return rep
 
 

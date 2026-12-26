@@ -146,7 +146,7 @@ class TestJson(ProjectCase):
         self.assertEqual(data["command"], "next")
         self.assertFalse(data["report"]["ok"])
         item = data["report"]["blockers"][0]
-        self.assertEqual(set(item), {"text", "codes", "check", "fix"})
+        self.assertEqual(set(item), {"text", "codes", "check", "where", "fix"})
         self.assertNotRegex(item["text"], r"\[[CEH]\d+\]$")
 
     def test_plain_item_strips_trailing_codes(self):

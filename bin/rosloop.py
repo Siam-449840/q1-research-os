@@ -14,6 +14,7 @@ from __future__ import annotations
 from roschecks import *  # noqa: F401,F403  (helpers from rosbase/rosproposal/roschecks)
 from roschecks import _wrap  # private names are not star-exported
 import rosdata
+import rosio
 
 PROPOSAL = "PROPOSAL.md"
 SUGGESTIONS = "proposal/SUGGESTIONS.csv"
@@ -78,12 +79,15 @@ def track_problems(root: Path, state: dict, entries: List[dict]) -> List[str]:
                    f"runs `rosctl track set A|B --reason \"...\"` [C104]")
     declared = proposal_track(read_text(root / PROPOSAL))
     if declared and declared != track:
-        out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: tracks change "
-                   f"only through the owner's `rosctl track set` [C104]")
+        out.append(f"PROPOSAL.md says 'Proposal track: {declared}' but this project is Track {track}: write "
+                   f"'Proposal track: {track}' there; to change the track itself, the owner runs `rosctl track set` [C104]")
     if track == "B" and (root / BRIEF).exists():
         out.append(f"{BRIEF} exists but this is a Track B project (the researcher's proposal is the intake input): "
                    f"remove it, or the owner switches tracks with `rosctl track set A` [C104]")
     return out
+
+
+BRIEF_PARTS = ["topic and why it matters", "question idea", "data idea", "setting and constraints", "journal idea"]
 
 
 def check_brief(root: Path) -> Report:
@@ -98,6 +102,16 @@ def check_brief(root: Path) -> Report:
         rep.block(f"{BRIEF} has {words(text)} words (< {MIN_BRIEF_WORDS}): say what you want to find out and why")
     for ph in placeholders(text):
         rep.block(f"{BRIEF}: placeholder {ph!r}")
+    for part in BRIEF_PARTS:
+        if not heading_body(text, part).strip():
+            rep.block(f"{BRIEF} needs '## {part.capitalize()}' with your answer (\"unknown\" is an answer for data and journal) [C104]")
+    early = re.search(r"\b10\.\d{4,9}/\S+|\[@\S+|\b(?:no (?:earlier |previous )?(?:study|work|paper)|the gap is)\b", text, re.I)
+    if early:
+        rep.block(f"{BRIEF} says '{early[0][:50]}': no reference and no gap claim yet, the literature stage finds them [C104]")
+    leading = re.search(r"\bwhy (?:is|are|does|do) .{1,80}\b(?:better|best|worse|superior|outperform\w*)\b|\bto (?:prove|show|confirm) that\b",
+                        heading_body(text, "question idea"), re.I)
+    if leading:
+        rep.block(f"{BRIEF}: '{leading[0][:70]}' already holds the answer; ask openly (\"how does A compare with B?\") [E83,E84]")
     return rep
 
 
@@ -192,7 +206,7 @@ def suggestion_rows(root: Path) -> Tuple[Report, List[str]]:
     if not path.is_file():
         rep.block(f"Track B needs {SUGGESTIONS} with columns {','.join(SUGGESTION_HEADER)} [C102]")
         return rep, pending
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         header = next(csv.reader(fh), [])
     missing = [c for c in SUGGESTION_HEADER if c not in header]
     if missing:
@@ -225,11 +239,17 @@ def _check_suggestion(root: Path, where: str, r: Dict[str, str], bib: Dict[str, 
     elif quote and not key:
         rep.block(f"{where}: a quote needs the evidence_citekey it comes from [C102]")
     decision, note = r.get("owner_decision", "").strip().lower(), r.get("owner_note", "")
-    if sev in NEEDS_OWNER_NOTE and (decision not in DECISIONS or words(note) < MIN_OWNER_NOTE_WORDS):
+    if sev in NEEDS_OWNER_NOTE and (decision not in DECISIONS or len(set(note.lower().split())) < MIN_OWNER_NOTE_WORDS):
         rep.block(f"{where}: {sev} needs the owner's own decision ({'|'.join(DECISIONS)}) and a note of >= "
-                  f"{MIN_OWNER_NOTE_WORDS} words; it cannot be acknowledged in bulk [C102]")
+                  f"{MIN_OWNER_NOTE_WORDS} different words; it cannot be acknowledged in bulk [C102]")
     elif sev == "MINOR" and decision not in DECISIONS + (BULK_ACK,):
         pending.append(r.get("id", "") or where)
+
+
+def to_work_in(root: Path) -> List[Dict[str, str]]:
+    """The BLOCKER and MAJOR rows the researcher accepted: each must be in PROPOSAL.md before it is locked."""
+    return [r for r in read_csv(root / SUGGESTIONS) if r.get("severity") in NEEDS_OWNER_NOTE
+            and r.get("owner_decision", "").strip().lower() in {"accept", "modify"}]
 
 
 def proposal_findings(root: Path, state: dict, entries: List[dict]) -> Tuple[Report, List[str]]:
@@ -245,6 +265,10 @@ def proposal_findings(root: Path, state: dict, entries: List[dict]) -> Tuple[Rep
         rep.extend(check_report(root))
         rows, pending = suggestion_rows(root)
         rep.extend(rows)
+        todo, report = to_work_in(root), latest_report(root)
+        if todo and report and lock_shas(root)[0][:12] in read_text(report):
+            rep.block(f"the researcher accepted {len(todo)} BLOCKER/MAJOR suggestion(s) ({', '.join(r.get('id', '') for r in todo[:6])}), but "
+                      f"PROPOSAL.md is still the text {report.name} judged: work them in [C102]")
     return rep, pending
 
 
@@ -291,7 +315,7 @@ def append_round(root: Path, rnd: int, event: str, note: str, report: str = "") 
     proposal, suggestions = lock_shas(root)
     rosauto.append_row(root / ROUNDS, ROUNDS_HEADER, {
         "round": str(rnd), "timestamp_utc": now_utc(), "event": event, "proposal_sha256": proposal,
-        "suggestions_sha256": suggestions, "report": report, "by": getpass.getuser(), "note": note})
+        "suggestions_sha256": suggestions, "report": report, "by": "researcher", "note": note})
 
 
 def reopen_if_changed(root: Path, state: dict, note: str) -> Optional[int]:
@@ -321,7 +345,7 @@ def next_round(root: Path) -> int:
 def acknowledge_minor(root: Path, ids: List[str], rnd: int) -> None:
     """Bulk acknowledgement of MINOR rows the owner did not decide one by one; BLOCKER/MAJOR rows are never touched."""
     path = root / SUGGESTIONS
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         reader = csv.DictReader(fh)
         header, rows = list(reader.fieldnames or []), list(reader)
     for r in rows:

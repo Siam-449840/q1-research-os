@@ -49,6 +49,19 @@ class TestAcademicLanguageC130(ProjectCase):
         rep_clean = rosctl.check_academic_language(self.proj)
         self.assertEqual(rep_clean.blockers, [])
 
+        # a partial source for one claim does not weaken another claim that has its own full support, and never the reverse
+        strong = "# Yield study\n\n## Methods\nRoberts demonstrated spatial bias [@work00].\n\nPrior work hints at drift [@work00].\n"
+        rows = ("claim_id,manuscript_location,claim_text,citekey,evidence_location,evidence_quote,support_level,checked_by\n"
+                'c1,manuscript/manuscript.md:4,bias,work00,p. 2,"we demonstrate spatial bias",{},a\n'
+                'c2,manuscript/manuscript.md:6,drift,work00,p. 3,"drift was seen once",{},a\n')
+        before = {f: rosctl.read_text(self.proj / f) for f in ("manuscript/manuscript.md", "ledgers/CLAIM_SUPPORT.csv")}
+        self.write("manuscript/manuscript.md", strong)
+        for levels, blocks in ((("supports", "partially_supports"), 0), (("partially_supports", "supports"), 1)):
+            self.write("ledgers/CLAIM_SUPPORT.csv", rows.format(*levels))
+            self.assertEqual(sum("E149" in b for b in rosctl.check_academic_language(self.proj).blockers), blocks, levels)
+        for f, text in before.items():
+            self.write(f, text)
+
         # 2. Single-author text with "we" blocks
         self._set_profile(author_count="single (1)", english_variant="US")
         rep_single = rosctl.check_academic_language(self.proj)

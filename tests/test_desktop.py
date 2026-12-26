@@ -32,6 +32,19 @@ def load_build():
     return mod
 
 
+class TestSmokeSearch(unittest.TestCase):
+    def test_one_real_answer_is_needed_and_a_busy_service_is_not_the_end(self):
+        build = load_build()
+        with mock.patch.object(build, "_step", side_effect=[1, 0]) as step:
+            build._https_step(["app"], {})
+        self.assertEqual([c.args[1][-1] for c in step.call_args_list], ["openalex", "crossref"])
+        with mock.patch.object(build, "_step", return_value=1) as step, self.assertRaises(SystemExit):
+            build._https_step(["app"], {})
+        import rossearch
+        for call in step.call_args_list:
+            self.assertIn(call.args[1][-1], rossearch.BUILTIN_SOURCES)
+
+
 class TestRunScript(unittest.TestCase):
     def test_refuses_a_script_outside_the_app(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,6 +144,30 @@ class TestReleaseBuild(unittest.TestCase):
             self.assertIn(runner, wf)
         self.assertTrue((ROOT / "packaging" / "RELEASE_NOTES.md").is_file())
         self.assertTrue((ROOT / "packaging" / "windows" / "q1studio.iss").is_file())
+
+    def test_a_beta_is_a_pre_release_that_nobody_gets_by_an_update(self):
+        """GitHub's releases/latest skips pre-releases, and the updater and the README's buttons follow releases/latest."""
+        wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("beta: ${{ steps.v.outputs.beta }}", wf)
+        self.assertIn('if [ "$BETA" = true ]; then KIND=(--prerelease); NAME="$TAG Beta"', wf)
+        self.assertIn('"${WHERE[@]}" "${KIND[@]}"', wf)
+        # its own files, not those of the last full release
+        self.assertIn('sed "s#releases/latest/download#releases/download/$TAG#g" packaging/RELEASE_NOTES.md > notes.md', wf)
+        self.assertIn("--notes-file notes.md", wf)
+        spec = importlib.util.spec_from_file_location("q1_release_guard_b", ROOT / "packaging" / "release_guard.py")
+        guard = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(guard)
+        for beta in (True, False):
+            out = io.StringIO()
+            with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out):
+                (Path(tmp) / "bin").mkdir()
+                (Path(tmp) / "bin/rosbase.py").write_text(f'VERSION = "9.9.9"\nBETA = {beta}\n', encoding="utf-8")
+                with mock.patch.object(guard, "ROOT", Path(tmp)), mock.patch.object(guard, "git", return_value=mock.Mock(returncode=1)):
+                    self.assertEqual(guard.main([]), 0)
+            self.assertIn(f"beta={str(beta).lower()}", out.getvalue().splitlines())
+        self.assertIs(rosbase.BETA, guard.is_beta())
+        notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
+        self.assertEqual(rosbase.BETA, notes.startswith("## This is a Beta"))  # the text and the mark never disagree
 
     def test_release_notes_say_the_app_is_unsigned(self):
         notes = (ROOT / "packaging" / "RELEASE_NOTES.md").read_text(encoding="utf-8")
@@ -300,6 +337,27 @@ class TestSigning(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWindowsLaunchers(unittest.TestCase):
+    """cmd reads a batch file in the computer's old code page: without `chcp 65001` no path with Bangla letters starts."""
+
+    def test_every_batch_file_works_with_a_path_in_any_language(self):
+        import rosstudio
+        with tempfile.TemporaryDirectory() as tmp:
+            place = Path(tmp) / "আমার 100% গবেষণা"
+            place.mkdir()
+            rosctl_py = place / "rosctl.py"
+            with mock.patch.object(rosstudio, "platform_name", return_value="windows"), \
+                    mock.patch.object(rosstudio, "ROSCTL", rosctl_py), mock.patch.object(rosstudio, "cache_dir", return_value=place):
+                bats = [rosstudio.make_shortcut(place), Path(rosstudio.shim_command()), rosstudio.terminal_script(place, ["x"], "t", [])[0]]
+                agent = {"id": "claude", "kind": "cli", "name": "Claude Code", "cli_found": "claude", "interactive": []}
+                bats.append(Path(rosstudio.agent_window(agent, place, "hello")[-1]))
+            self.assertEqual([b.suffix for b in bats], [".bat", ".cmd", ".bat", ".bat"])
+            for bat in bats:
+                lines = bat.read_bytes().decode("utf-8").splitlines()
+                self.assertEqual(lines[:2], ["@echo off", "chcp 65001 >nul"], bat.name)
+                self.assertIn("100%% গবেষণা", "\n".join(lines[2:]), bat.name)
 
 
 class TestReleaseGuard(unittest.TestCase):

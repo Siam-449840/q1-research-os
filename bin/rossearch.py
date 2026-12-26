@@ -105,7 +105,7 @@ def search_crossref(query: str, fetch: Fetch, year_from: str = "", limit: int = 
     total = int(msg.get("total-results") or len(items))
     papers: List[Dict[str, object]] = []
     for it in items:
-        if not isinstance(it, dict):
+        if not isinstance(it, dict) or it.get("type") == "component":  # a single figure or table with a DOI of its own
             continue
         raw_t = it.get("title") or [""]
         title = _clean_text(raw_t[0] if isinstance(raw_t, list) and raw_t else raw_t)
@@ -269,6 +269,8 @@ def search_pubmed(query: str, fetch: Fetch, year_from: str = "", limit: int = 25
 
 
 def search_europe_pmc(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
+    if ":" not in query:  # plain words are searched in the full text, which finds everything
+        query = f"TITLE_ABS:({query})"
     q = f"({query}) AND PUB_YEAR:[{year_from.strip()} TO 9999]" if (year_from and year_from.strip().isdigit()) else query
     params = {"query": q, "format": "json", "pageSize": str(limit), "resultType": "lite"}
     url = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + urllib.parse.urlencode(params)
@@ -291,7 +293,7 @@ def search_europe_pmc(query: str, fetch: Fetch, year_from: str = "", limit: int 
             "venue": _clean_text(it.get("journalTitle") or ""), "url": url_rec,
             "citations": int(it.get("citedByCount") or 0), "source": "europe_pmc",
         })
-    return {"source": "europe_pmc", "total": total or len(papers), "papers": papers, "raw": data}
+    return {"source": "europe_pmc", "total": total or len(papers), "papers": papers, "raw": data, "sent": q}
 
 
 def search_dblp(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) -> dict:
@@ -428,7 +430,7 @@ def search_core(query: str, fetch: Fetch, year_from: str = "", limit: int = 25) 
     api_key = rosconfig.get("core_api_key")
     if not api_key:
         raise RuntimeError(
-            "CORE search requires a free API key; set it via `rosctl config set core_api_key <KEY>` "
+            "CORE search requires a free API key; set it via `rosctl config set core_api_key` "
             "or CORE_API_KEY env var; nothing logged"
         )
     lim = _clamp_limit(limit, 50)

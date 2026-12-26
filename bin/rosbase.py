@@ -11,7 +11,6 @@ import json
 import math
 import os
 import re
-import secrets
 import threading
 import shutil
 import subprocess
@@ -22,11 +21,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-VERSION = "4.1.5"
+VERSION = "4.2.0"
+BETA = True  # published as a GitHub pre-release: no installed app updates to it by itself (packaging/release_guard.py)
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
 OS_METADATA_FILES = {".DS_Store", "Thumbs.db", "desktop.ini"}  # written by the OS file browser, never research output
 sys.path.insert(0, str(FRAMEWORK_ROOT / "bin"))
 
+import rosio  # noqa: E402
+from rosio import atomic_open, atomic_write_text  # noqa: E402,F401
 import rosauto  # noqa: E402  (sibling stdlib-only modules)
 import rosaccess  # noqa: E402,F401
 import rosconfig  # noqa: E402,F401
@@ -39,7 +41,7 @@ import rosrender  # noqa: E402
 import rosrefs  # noqa: E402
 import rosstats  # noqa: E402
 
-REVIEW_ROLES = ["editor", "methods", "domain", "reproducibility"]
+REVIEW_ROLES = ["editor", "methods", "domain", "reproducibility"]  # the review gate needs these four; `stats` is a fifth
 MIN_LIMITATION_WORDS = 120
 OUTPUT_MANIFEST = Path("ledgers/OUTPUT_MANIFEST.jsonl")
 OUTPUT_DIRS = ["results", "manuscript/figures", "manuscript/tables", "literature/text"]
@@ -90,6 +92,7 @@ MIN_SEARCH_SOURCES = 3
 MIN_CLOSEST_WORK = 10
 MIN_VERDICT_WORDS = 150
 MAX_ABSTRACT_WORDS = 300
+ARGUMENT_MAP = "manuscript/ARGUMENT_MAP.md"  # the writer's plan: an OS file beside the paper, never part of it [C144]
 SKIP_INT_MAX = 10  # integers <= this are not provenance-checked (counts like "3 sites")
 PLACEHOLDER_RE = re.compile(r"\bTODO\b|\bTBD\b|\bTBA\b|\[VERIFY|\bXXX\b|lorem ipsum|"
                             r"<(?!https?:|/?(?:sub|sup|br|hr|i|b|u|em|strong|small|span|p|td|tr|th)\b)[A-Za-z][^<>\n]{1,200}>")
@@ -130,7 +133,10 @@ def extract_dois(text: str) -> List[str]:
 
 
 BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s]+)\s*,(.*?)(?=\n@\w+\s*\{|\Z)", re.S)
+_MONTH = (r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|"
+          r"Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)")
 REF_STRIP_RE = re.compile(
+    rf"\b\d{{1,2}}(?:st|nd|rd|th)?\s+{_MONTH}\.?(?=\s+(?:19|20)\d\d\b)|\b{_MONTH}\.?\s+\d{{1,2}}(?=,\s+(?:19|20)\d\d\b)|"  # a date
     r"\b(?:Fig(?:ure)?s?|Tables?|Sections?|Eqs?|Equations?|Appendix|Supplementary|Algorithm|Step|Stage|RQ|H|S)\.?\s*[A-Z]?\d+(?:\.\d+)*[a-z]?",
     re.I,
 )
@@ -158,8 +164,9 @@ PROTOCOL_SECTIONS = [
 ]
 MANUSCRIPT_SECTIONS = [
     "abstract", "introduction", "method", "results", "discussion", "limitation",
-    "conclusion", "data availability", "code availability", "generative ai",
+    "conclusion", "data availability", "code availability",
 ]
+SUPP_NAME_RE = re.compile(r"(?:^|[_\-\s])(?:supp(?:lement(?:ary)?)?|appendix)(?:$|[_\-\s\d])", re.I)
 HYPE_WORDS = ["groundbreaking", "revolutionary", "paradigm shift", "first ever", "unprecedented", "game-changing"]
 
 
@@ -228,7 +235,7 @@ def read_text(path: Path) -> str:
 def read_csv(path: Path) -> List[Dict[str, str]]:
     if not path.exists():
         return []
-    with path.open(newline="", encoding="utf-8-sig") as fh:  # -sig: Excel writes a BOM
+    with rosio.open_csv(path) as fh:
         return [{k.strip(): (v or "").strip() for k, v in row.items() if k} for row in csv.DictReader(fh)]
 
 
@@ -335,7 +342,10 @@ def load_state(root: Path) -> dict:
     path = root / STATE_FILE
     if not path.exists():
         raise SystemExit(f"error: {path} not found. Run `rosctl init <dir>` or cd into a project.")
-    state = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise rosio.Unreadable(path, "it is damaged") from None
     if state.get("version", 1) < STATE_VERSION:
         raise SystemExit("error: this project uses an older state schema. Run `rosctl migrate` once; it backs "
                          "up the state and upgrades to the v4 stage registry (including `human_review`).")
@@ -380,32 +390,6 @@ def save_state(root: Path, state: dict) -> None:
     path = root / STATE_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
-
-
-def atomic_write_text(path: Path, text: str) -> None:
-    with atomic_open(path) as fh:
-        fh.write(text)
-
-
-@contextlib.contextmanager
-def atomic_open(path: Path):
-    """Write `path` (text, utf-8, newline="") through a unique temp file, then swap it in: a crash or a full disk
-    mid-write leaves the old file whole, and two processes saving at once never share one temp file."""
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        with tmp.open("w", newline="", encoding="utf-8") as fh:
-            yield fh
-        for attempt in range(100):
-            try:
-                os.replace(tmp, path)
-                break
-            except PermissionError:  # Windows: WinError 5 while another process has `path` open; wait it out (~2 s)
-                if attempt == 99:
-                    raise
-                time.sleep(0.02)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
 
 
 def protocol_core(root: Path) -> str:

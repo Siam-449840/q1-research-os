@@ -40,6 +40,10 @@ class TestV4PhaseBGates(ProjectCase):
         code, out = quiet(rosctl.main, ["sync-captions"])
         self.assertEqual(code, 0, out)
         self.assertIn("synced 1", out)
+        for damaged in ("", ")", "))"):  # one bracket was added on every sync up to 4.1.5
+            self.write("manuscript/manuscript.md", f"# T\n\n## Results\n\n![Old mismatched caption.](figures/fig1.svg){damaged}\n")
+            quiet(rosctl.main, ["sync-captions"])
+            self.assertTrue((self.proj / "manuscript/manuscript.md").read_text(encoding="utf-8").endswith("](figures/fig1.svg)\n"))
         self.assertTrue(rosctl.check_captions(self.proj).ok, rosctl.check_captions(self.proj).blockers)
 
         # Duplicating the caption text inside the SVG itself must block
@@ -89,6 +93,24 @@ class TestV4PhaseBGates(ProjectCase):
         self.assertIn("omits sample, scenario, fold", joined)
         self.assertIn("symbols, colours, lines, or error bars", joined)
         self.assertIn("(b)", joined)
+
+    def test_c121_a_figure_or_table_that_does_not_exist_blocks_and_honest_mentions_pass(self):
+        self.write("manuscript/figures/a.svg", "<svg></svg>")
+        page = ("# T\n\n## Results\n\n{}\n\n![Yield by site (t/ha).](figures/a.svg)\n\n![Fig. 3. Error by year.](figures/a.svg)\n\n"
+                "| Site | Yield |\n|:---|---:|\n| A | 1 |\n\nTable: Table 1. Sites.\n\n## References\n\nFig. 99 of nobody\n")
+
+        def said(sentence):
+            self.write("manuscript/manuscript.md", page.format(sentence))
+            return [b for b in rosctl.check_figure_consistency(self.proj).blockers if "E66" in b]
+        for ghost, words in {"Figure 7 shows it.": "Figure 7", "It fell (Fig. 4b).": "Figure 4", "See Table 2.": "Table 2",
+                             "Figs. 1 and 5 agree.": "Figure 5", "**Tables 1–4** agree.": "Table 4"}.items():
+            self.assertTrue(any(words in b for b in said(ghost)), ghost)
+        for honest in ("Fig. 1 and Fig. 3a show it (Table 1).", "Figs. 1 and 3 agree.", "Fig. S7 and Table S12 give more.",
+                       "Fig. 1 and 14 sites agree.", "The yields match Table 5 of Smith et al. [@smith2020].",
+                       "Their Table 5 differs.", "Smith's Fig. 9 differs.", "This was reported before [@smith2020, Table 5; @li2021, fig. 8].",
+                       "`Figure 9` is a label in code. <!-- Figure 9 -->", "Table 5 in Smith et al. [@smith2020] agrees.",
+                       "Comparable values appear in Smith et al. (Table 5) [@smith2020]."):
+            self.assertEqual(said(honest), [], honest)
 
     def test_c121_figure_consistency_catches_ghost_panels_units_legend_overlap_and_vars(self):
         self.write(
@@ -174,6 +196,29 @@ class TestV4PhaseBGates(ProjectCase):
         self.assertIn("below 1/2000 across 2 hypotheses", joined)
         self.assertIn("without effect sizes or uncertainty intervals", joined)
         self.assertIn("stop at 2017 while processed data extend to 2023", joined)
+
+    def test_c122_every_usual_form_of_an_unsmoothed_p_value_is_blocked(self):
+        naive = ("p = np.mean(boot >= obs)", "p_perm = (perm >= obs).mean()", "p = sum(b >= t for b in boots) / B",
+                 "p_value = np.mean(np.abs(perm_stats) >= abs(obs))", "pval = (np.abs(null) >= abs(t)).sum() / n_perm")
+        honest = ("p = (k + 1) / (B + 1)", "p = (np.sum(perm >= obs) + 1) / (B + 1)", "share_wet = (rain > 0).mean()",
+                  "gap = np.mean(boot, axis=0) if n > 3 else None", "p_rainy = (rain > 0).mean()  # after the bootstrap")
+        for line in naive + honest:
+            with self.subTest(line):
+                self.write("analysis/04_stats.py", line + "\n")
+                found = [b for b in rosctl.check_stats_rigor(self.proj).blockers if "+1 smoothing" in b]
+                self.assertEqual(len(found), 1 if line in naive else 0)
+        self.write("analysis/04_stats.py", "p = (rain > 0).mean()\n")  # a share, in a script that resamples nothing
+        self.assertTrue(rosctl.check_stats_rigor(self.proj).ok)
+
+    def test_c123_a_lookup_on_one_csv_column_is_a_warning(self):
+        self.write("analysis/01_clean.py", "by_id = {row['id']: row for row in csv.DictReader(fh)}\n")
+        rep = rosctl.check_cleaning_truth(self.proj)
+        self.assertTrue(rep.ok)
+        self.assertIn("analysis/01_clean.py:1 builds a dict keyed by CSV columns", " ".join(rep.warnings))
+        self.write("analysis/01_clean.py", "by_id = {row['id']: row for row in rows}\nassert len(by_id) == len(rows)\n")
+        self.assertEqual(rosctl.check_cleaning_truth(self.proj).warnings, [])
+        self.write("analysis/01_clean.py", "table = {(row['id'], row['year']): row for row in rows}\n")
+        self.assertFalse(rosctl.check_cleaning_truth(self.proj).ok)
 
     def test_c123_cleaning_truth_blocks_dict_collision_and_row_count_mismatch(self):
         # Unguarded dict-comprehension join on CSV rows

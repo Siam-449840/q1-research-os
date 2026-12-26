@@ -10,6 +10,8 @@ What these tests protect (owner brief, 2026-12-05: "no terminal for an ordinary 
 from __future__ import annotations
 
 import json
+import os
+import re
 import shlex
 import sys
 import threading
@@ -86,6 +88,8 @@ class TestCatalog(unittest.TestCase):
                  "hermes": "Report a problem"}
         commands = set(rosctl.build_parser()._subparsers._group_actions[0].choices)
         self.assertEqual(commands - reached - set(pages), set())
+
+        self.assertEqual(sorted(rosstudio.CHECK_NAMES), sorted(rosctl.CHECKS))
 
     def test_every_action_has_both_languages(self):
         for action in rosstudio.ACTIONS + rosstudio.HUMAN_ACTIONS:
@@ -192,6 +196,8 @@ class TestLinuxWindows(ProjectCase):
                 mock.patch.object(rosstudio.shutil, "which", side_effect=lambda c: "/usr/bin/gnome-terminal" if c == "gnome-terminal" else None):
             _, cmd = rosstudio.terminal_script(self.proj, ["true"], "t", ["b"])
         self.assertEqual(cmd[:3], ["gnome-terminal", "--", "bash"])
+        script = Path(cmd[3]).read_text(encoding="utf-8")  # a new window forgets them, and would sign with another key
+        self.assertIn(f"export XDG_CONFIG_HOME={rosstudio.shlex.quote(os.environ['XDG_CONFIG_HOME'])}\n", script)
         studio = rosstudio.Studio(rosctl, self.proj, launcher=lambda c: None)
         with mock.patch.object(rosstudio, "platform_name", return_value="linux"), \
                 mock.patch.object(rosstudio.shutil, "which", return_value=None):
@@ -317,6 +323,11 @@ class TestServerSafety(ProjectCase):
     def test_route_names_carry_no_approval_words(self):
         for _, path in rosctl.studio_routes(self.proj):
             self.assertNotRegex(path, r"approve|freeze|submit|relock|retain|rehash|ack")
+
+    def test_the_page_calls_every_route_and_the_server_has_every_route_it_calls(self):
+        page = (rosapps.APPS_DIR / "studio/studio.js").read_text(encoding="utf-8")
+        called = set(re.findall(r"[\"'`](/api/[a-z/-]+)", page))
+        self.assertEqual({path for _, path in rosctl.studio_routes(self.proj)}, called)
 
 
 if __name__ == "__main__":

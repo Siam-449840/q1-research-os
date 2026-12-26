@@ -12,3 +12,8 @@ __pycache__/
 .env
 .env.*
 !.env.example
+# rosctl's own locks (uv.lock, renv.lock and poetry.lock stay in git)
+*.csv.lock
+*.json.lock
+*.jsonl.lock
+.ros/writing/

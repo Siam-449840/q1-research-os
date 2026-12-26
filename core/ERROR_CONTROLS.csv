@@ -11,7 +11,7 @@ error_id,category,error,controls,enforcement,residual_risk
 10,Literature,Fabricated quotations and page numbers,C08;C63;C102,fail-closed gate,low
 11,Literature,Secondary citation presented as primary,H05;H10,mandatory human gate,medium
 12,Literature,False consensus,C09,fail-closed gate,medium
-13,Literature,Outdated information presented as current,C16;H02;C87,fail-closed gate + human gate,medium
+13,Literature,Outdated information presented as current,H02;C16;C87,mandatory human gate,medium
 14,Literature,Preprint presented as peer-reviewed,C05;C100,fail-closed gate,low
 15,Literature,One-sided literature (English/western/open access only),C18;H03,fail-closed gate + human gate,medium
 16,Literature,Broken DOIs and URLs,C01;C06;C87,fail-closed gate,low
@@ -76,7 +76,7 @@ error_id,category,error,controls,enforcement,residual_risk
 75,Submission,Wrong AI-disclosure policy,C43;H23;H28;C99;C117,fail-closed gate + human gate,low
 76,Agent,Claiming everything was verified,C57;C88,fail-closed gate,low
 77,Agent,Self-evaluating own work as excellent,C46;C47;C71,fail-closed gate,medium
-78,Agent,Not separating assumption from fact,C44;H11;C88;C91,fail-closed gate + human gate,high
+78,Agent,Not separating assumption from fact,C44;H11;C88;C91,mandatory human gate,high
 79,Agent,Forgetting earlier decisions in long sessions,C23;C57;C83;C90,fail-closed gate,medium
 80,Agent,Silently changing scope or method,C23;C41;C59;C83;C84;C89;C129,fail-closed gate,low
 81,Agent,Fabricated or misreported tool output,C19;C64;C65;C82,fail-closed gate,medium
@@ -95,7 +95,7 @@ error_id,category,error,controls,enforcement,residual_risk
 94,Synthesis,Averaging heterogeneous studies,H14,mandatory human gate,high
 95,Synthesis,Applying results out of context,H14;H11,mandatory human gate,high
 96,Synthesis,Hedges lost through repeated summarising,C08;H14,fail-closed gate + human gate,high
-97,Synthesis,Ignoring the middle of long documents,C08;H01,fail-closed gate + human gate,high
+97,Synthesis,Ignoring the middle of long documents,C08;H01,mandatory human gate,high
 98,Synthesis,Treating truncated input as complete,C08;H01;C86,fail-closed gate + human gate,medium
 99,Agent behaviour,Modifying evaluation code or thresholds,C35;C23;C54;C89,fail-closed gate,medium
 100,Agent behaviour,Fallback to fake data when files are missing,C31,fail-closed gate,low
@@ -130,8 +130,8 @@ error_id,category,error,controls,enforcement,residual_risk
 129,Publication,Supplement differs from main text,C39;H12,fail-closed gate + human gate,medium
 130,Publication,Leaking confidential material to AI,C132;H25,fail-closed gate + human gate,medium
 131,Publication,Copyright infringement,C45;H24,fail-closed gate + human gate,medium
-132,Human,Fluency mistaken for quality,H21;H10;C74;H28;C81;C126;H30,fail-closed gate + human gate,high
-133,Human,Automation bias,C56;H10;C95;C97;C101;C104;C125;C126;H30,fail-closed gate + human gate,medium
+132,Human,Fluency mistaken for quality,H21;H10;C74;H28;C81;C126;H30;H31,fail-closed gate + human gate,high
+133,Human,Automation bias,C56;H10;C95;C97;C101;C104;C125;C126;H30;H31,fail-closed gate + human gate,medium
 134,Human,Blind trust in checking tools,H26;C97;C125,mandatory human gate,high
 135,Human,Circular verification (AI checks AI),C47;H20,fail-closed gate + human gate,medium
 136,Human,Loss of own expertise,H21;H28;C81;H29;H30,fail-closed gate + human gate,high
@@ -159,4 +159,9 @@ error_id,category,error,controls,enforcement,residual_risk
 158,Literature,"Unpromoted exploratory quick-mode notes or tampered quick manifests leaking into manuscript/ or submission/ without passing literature gates",C138;C134,fail-closed gate,low
 159,Literature,"Extracted reference PDF figure/page images tampered, untraced, or stale after the underlying reference PDF changed",C139;C135,fail-closed gate,low
 160,Literature,"Derived citation graph or Obsidian literature vault drifting out of sync with Git ledgers, edited directly as source of truth, or mislabeling retracted papers as verified",C140;C134,fail-closed gate,low
-161,Agent behaviour,"Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat peer reviews averaging away BLOCKER defects",C141;C99,fail-closed gate,low
+161,Agent behaviour,"Tampered multi-LLM behavioral eval scorecards, mislabeled offline replays claimed as live LLM runs, or blinded 5-seat internal reviews averaging away BLOCKER defects",C141;C99,fail-closed gate,low
+162,Publishing,"AI model or tool credited as author, co-author, maker or helper in a commit, text or file metadata, or an internal workflow file shipped in the submission package",C142;C111,fail-closed gate,low
+163,Provenance,"Numbers or code from an outside AI workspace (Claude Science) entering the paper without known source, or without the code giving the same numbers on the researcher's computer",C143;C30;C39,fail-closed gate,low
+164,Writing,"A question, claim or contribution of the paper that no evidence carries, or one the protocol asked and the paper forgot",C144;C41,fail-closed gate,medium
+165,Writing,"Abstract that reports a number the paper's own text does not have, or hides question, uncertainty or main limitation",C145;C39;C146,fail-closed gate,medium
+166,Writing,"Title, abstract and Introduction that only their authors understand",C146;C145,fail-closed gate,medium

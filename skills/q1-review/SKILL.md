@@ -13,7 +13,9 @@ An agent must NEVER self-review or inflate its own scores (`C46`, `C47`, `C68`, 
 2. Assemble the blind reviewer packet containing ONLY:
    `manuscript/`, `manuscript/figures/`, `refs/refs.bib`, `.ros/core/Q1_RUBRIC.md`, `.ros/domain/REPORTING.md`, `.ros/domain/PITFALLS.md`, and `submission/JOURNAL_PROFILE.md`.
    Do NOT pass chat transcripts or `PROPOSAL.md` author claims to the blind reviewers.
-3. Run four independent reviews and save each (>= 150 words) to `review/REVIEW_<role>_v<N>.md` where `<role>` is `editor`, `methods`, `domain`, and `reproducibility` (`C46`):
+3. Run four independent reviews. Prefer `rosctl review-run <role> --brain <claude|codex|opencode>`: it runs a fresh session on
+   the blind files only, saves the file and records the model. A review saved by hand is shown to the researcher as
+   "independence NOT verified". Otherwise save each (>= 150 words) to `review/REVIEW_<role>_v<N>.md` where `<role>` is `editor`, `methods`, `domain`, and `reproducibility` (`C46`). For a paper with statistics also run `stats`:
    - First metadata line MUST be `Reviewer: <model-id or human: name>` (never `self`, `author`, or `drafting agent`).
    - At least one of the four reviewers MUST differ from the drafting model in `ledgers/AI_USAGE_LOG.csv` (`C47`).
    - **If you have no independent second model or human available:** STOP and report to the researcher; never fake a reviewer identity.

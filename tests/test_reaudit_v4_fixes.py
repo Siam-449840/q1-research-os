@@ -545,7 +545,7 @@ class TestIndependentReviewHardening(ProjectCase):
         self.write("literature/search_raw/s1.json", json.dumps({"source": "openalex", "papers": [{"title": "Study A", "doi": "10.1000/a", "year": 2024}]}))
         rosscreen.import_candidates(self.proj)
         with self.assertRaisesRegex(ValueError, "stage_screened"):
-            rosscreen.record_decision(self.proj, "R00001", "exclude", stage_screened="dedup", exclusion_reason="wrong stage")
+            rosscreen.record_decisions(self.proj, "R00001", "exclude", stage_screened="dedup", exclusion_reason="wrong stage")
 
     def test_latex_stem_macros_markdown_doi_panel_d_caption_and_hermes_renumbering_safety(self):
         self.assertEqual(rosrefs.norm_title(r"\beta-catenin and \lambda-calculus"), "beta catenin and lambda calculus")

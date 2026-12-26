@@ -19,7 +19,8 @@ verified candidate, not the final paper: you read, edit and submit them yourself
       without the AI (you confirm this at `rosctl approve submission`, item H28).
 - [ ] After each edit, run `rosctl gate manuscript` (Studio: Checks -> Check this stage). Fix what it reports.
 - [ ] Keep the scope words the same in the Abstract, Highlights, graphical abstract and cover letter.
-- [ ] Run `rosctl declare-ai`, read the statement, correct anything that is not true and paste it where it says.
+- [ ] Before you sign off in human_review, write the AI declaration yourself, true to what was really used, and check it
+      against the journal's own policy. `rosctl declare-ai` shows the journal's words, the place and the log; it writes nothing.
 
 ## C. Checks only you can run
 

@@ -5,11 +5,15 @@ tool. Installs run against a fake runner here: tests never install anything on t
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import os
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -19,9 +23,9 @@ from test_rosctl import quiet, rosctl  # noqa: E402
 rossetup = rosctl.rossetup
 FW = rosctl.FRAMEWORK_ROOT
 CORE_CHECKS = ["python3", "git", "uv", "pandoc", "pdftoppm", "brew"]
-LIT_CHECKS = ["paper-search", "pqa", "academic-refchecker", "bibvet", "zotero-mcp"]
+LIT_CHECKS = ["pdflatex", "paper-search", "pqa", "academic-refchecker", "bibvet", "zotero-mcp"]
 INSTALLS = {("brew", "install", "pandoc"): "pandoc", ("brew", "install", "--cask", "libreoffice"): "soffice",
-            ("uv", "tool", "install", "paper-search-mcp"): "paper-search"}
+            ("uv", "tool", "install", "--python", "3.12", "paper-search-mcp"): "paper-search"}
 
 
 class FakeMachine:
@@ -53,9 +57,10 @@ class FakeMachine:
             return 0, str(16 * 1024 ** 3)
         if argv[:3] == ["uv", "tool", "dir"] or argv[:2] in (["brew", "--cellar"], ["brew", "--caskroom"]):
             return 0, str(self.tmp / "store")
-        if argv[0] in self.broken:
-            return 1, f"{argv[0]}: library not loaded"
-        return 0, f"{argv[0]} {self.versions.get(argv[0], '1.0')}"
+        name = Path(argv[0]).name  # on Windows a tool is started by its full path
+        if name in self.broken:
+            return 1, f"{name}: library not loaded"
+        return 0, f"{name} {self.versions.get(name, '1.0')}"
 
     def installs(self):
         return [c for c in self.calls if tuple(c) in INSTALLS]
@@ -65,10 +70,16 @@ class SetupCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        env = mock.patch.dict(os.environ, {"ROS_DATA_DIR": "", "XDG_DATA_HOME": str(self.root / "xdg")})
+        with env:
+            self.assertEqual(rossetup.data_dir(), self.root / "xdg/q1-research-os")
         env = mock.patch.dict(os.environ, {"ROS_DATA_DIR": str(self.root / "data")})
         env.start()
         self.addCleanup(env.stop)
         self.addCleanup(self.tmp.cleanup)
+        offline = mock.patch.object(rossetup, "fetch", side_effect=OSError("no internet in tests"))
+        offline.start()
+        self.addCleanup(offline.stop)
 
     def setup(self, machine, *argv, tty=False):
         # pin the platform so RAM comes from the fake sysctl on every OS (CI runs Linux)
@@ -83,22 +94,28 @@ class TestRegistry(unittest.TestCase):
             rows = list(csv.DictReader(fh))
         lock = json.loads((FW / "tools.lock").read_text(encoding="utf-8"))
         for r in rows:
-            method, _, target = r["install"].partition(":")
-            self.assertIn(r["group"], {"core", "literature", "large", "service"}, r["id"])
-            self.assertIn(method, {"brew", "cask", "uv", "uv-lock", "manual"}, r["id"])
+            routes = dict(rossetup.install_routes(r))
+            self.assertIn(r["group"], {"core", "literature", "writing", "large", "service"}, r["id"])
+            self.assertLessEqual(set(routes), {"brew", "cask", "winget", "uv", "uv-lock", "release", "darwin", "linux", "manual"}, r["id"])
+            if r["group"] in {"core", "writing", "large"}:  # every system has an automatic route or one clear step by hand
+                self.assertIn("winget", routes, r["id"])
+                self.assertTrue(routes.get("manual"), r["id"])
             self.assertIn(r["cost"], {"free", "paid-api"}, r["id"])
             self.assertIn(r["login"], {"none", "account", "api-key"}, r["id"])
             self.assertTrue(r["size_basis"], r["id"])  # never a bare number without saying how it is known
             self.assertTrue(r["size_mb"] == "" or r["size_mb"].isdigit(), r["id"])
             self.assertEqual(bool(r["check"]), bool(r["verify"]), r["id"])
             self.assertEqual(r["group"] == "service", not r["check"], r["id"])
-            if method == "uv-lock":
-                self.assertIn(target, lock)
-        self.assertEqual(rossetup.install_argv(next(r for r in rows if r["id"] == "bibvet"), FW),
-                         ["uv", "tool", "install", f"git+https://github.com/dipta007/bibvet@{lock['bibvet']['commit']}"])
-        self.assertEqual(rossetup.install_argv(next(r for r in rows if r["id"] == "libreoffice"), FW),
-                         ["brew", "install", "--cask", "libreoffice"])
-        self.assertIsNone(rossetup.install_argv(next(r for r in rows if r["id"] == "git"), FW))
+            if "uv-lock" in routes:
+                self.assertIn(routes["uv-lock"], lock)
+
+        def first(tid):
+            return rossetup.install_argv(rossetup.install_routes(next(r for r in rows if r["id"] == tid))[0], FW)
+        self.assertEqual(first("bibvet"),
+                         ["uv", "tool", "install", "--python", "3.12", f"git+https://github.com/dipta007/bibvet@{lock['bibvet']['commit']}"])
+        self.assertEqual(first("libreoffice"), ["brew", "install", "--cask", "libreoffice"])
+        self.assertIsNone(rossetup.install_argv(("manual", "https://example.org"), FW))
+        self.assertEqual(rossetup.install_argv(("winget", "Git.Git"), FW)[:5], ["winget", "install", "--exact", "--id", "Git.Git"])
 
 
 class TestPlan(SetupCase):
@@ -179,7 +196,7 @@ class TestInstall(SetupCase):
         code, out = self.setup(m, "--install", "--yes")
         self.assertEqual(code, 1, out)
         self.assertEqual(len(m.installs()), 2)
-        self.assertIn("install pandoc: failed (exit 1)", out)
+        self.assertIn("install pandoc: failed: brew (exit 1): Error: download failed; download: no internet in tests", out)
         self.assertIn("install paper-search: installed", out)
         self.assertIn("BLOCKED: core tool(s) not working: pandoc", out)
 
@@ -194,12 +211,121 @@ class TestInstall(SetupCase):
         rows = [{"id": "x", "login": "none", "cost": "paid-api"}, {"id": "y", "login": "none", "cost": "free"}]
         self.assertEqual([r["id"] for r in rossetup.needs_owner(rows)], ["x"])
 
-    def test_missing_package_manager_is_blocked_not_crashed(self):
-        m = FakeMachine(self.root, ["python3", "git", "uv", "pdftoppm"] + LIT_CHECKS)
+    def test_without_a_package_manager_the_owner_gets_one_clear_step(self):
+        m = FakeMachine(self.root, ["python3", "git"])
         code, out = self.setup(m, "--install", "--yes")
         self.assertEqual(code, 1, out)
-        self.assertIn("install pandoc: BLOCKED: brew is not installed", out)
+        self.assertIn("install poppler: needs you: install Homebrew from https://brew.sh", out)
+        self.assertIn("install pandoc: failed: download: no internet in tests. Do it by hand: https://pandoc.org", out)
+        self.assertIn("install pqa: BLOCKED: uv not installed yet", out)
+        self.assertIn("RESULT: 2 of 11 tools work. Still to do:", out)
         self.assertEqual(m.installs(), [])
+
+
+class TestFindingAndDownloading(unittest.TestCase):
+    """A double-clicked app gets a bare PATH; before v4.2.0 it reported every installed tool as missing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+
+    def test_a_bare_app_path_still_finds_installed_tools_and_keeps_the_users_order(self):
+        env = {"PATH": os.pathsep.join(["/usr/bin", "/bin"])}
+        rossetup.extend_path(env, self.home)
+        parts = env["PATH"].split(os.pathsep)
+        self.assertEqual(parts[:2], ["/usr/bin", "/bin"])
+        self.assertIn(str(self.home / ".local/bin"), parts)  # even before it exists: an install creates it
+        if os.name != "nt":
+            self.assertIn("/opt/homebrew/bin", parts)
+        rossetup.extend_path(env, self.home)
+        self.assertEqual(env["PATH"].split(os.pathsep), parts)  # a second call adds nothing
+
+    @unittest.skipIf(os.name == "nt", "TinyTeX's installer puts itself on the Windows PATH")
+    def test_a_latex_that_tinytex_installed_itself_is_found(self):
+        for folder in ("Library/TinyTeX/bin/universal-darwin", ".TinyTeX/bin/x86_64-linux"):
+            (self.home / folder).mkdir(parents=True)
+            self.assertIn(str(self.home / folder), rossetup.tool_dirs(self.home))
+
+    def release(self, data, sha=None):
+        fw = self.home / "fw"
+        (fw / "core").mkdir(parents=True, exist_ok=True)
+        spec = {"uv": {"url": "https://example.org/", "programs": ["uv"], "files": {
+            rossetup.machine_key(): ["uv.zip", sha or hashlib.sha256(data).hexdigest()]}}}
+        (fw / "core/TOOL_RELEASES.json").write_text(json.dumps(spec), encoding="utf-8")
+        with mock.patch.object(rossetup, "fetch", return_value=data):
+            rossetup.install_release("uv", fw, self.home / "bin")
+
+    def test_a_release_is_installed_only_when_its_pinned_hash_matches(self):
+        exe = "uv.exe" if os.name == "nt" else "uv"
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(f"../../{exe}", b"program")  # the path inside the archive must not choose where to write
+            z.writestr("README", b"x")
+        with self.assertRaisesRegex(ValueError, "pinned SHA-256"):
+            self.release(buf.getvalue(), "0" * 64)
+        self.assertFalse((self.home / "bin").exists())
+        self.release(buf.getvalue())
+        self.assertEqual([p.name for p in (self.home / "bin").iterdir()], [exe])
+        self.assertTrue(os.access(self.home / "bin" / exe, os.X_OK))
+
+    def tree(self, folder, run=None, name="TinyTeX.tar.xz"):
+        """Install a made-up LaTeX whose archive has this top folder; return where its programs ended up."""
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:xz") as t:
+            for prog in ("pdflatex", "bibtex"):
+                info = tarfile.TarInfo(f"{folder}/bin/x86_64-linux/{prog}")
+                info.size, info.mode = 3, 0o755
+                t.addfile(info, io.BytesIO(b"new"))
+        fw, data = self.home / "fw", buf.getvalue()
+        (fw / "core").mkdir(parents=True, exist_ok=True)
+        (fw / "core/TOOL_RELEASES.json").write_text(json.dumps({"latex": {
+            "url": "https://example.org/", "tree": "TinyTeX", "programs": ["pdflatex", "bibtex"],
+            "files": {rossetup.machine_key(): [name, hashlib.sha256(data).hexdigest()]}}}), encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "ROS_DATA_DIR"}
+        with mock.patch.dict(os.environ, {**env, "XDG_DATA_HOME": str(self.home / "data")}, clear=True), \
+                mock.patch.object(rossetup, "fetch", return_value=data), \
+                mock.patch.object(rossetup, "run_cmd", side_effect=run or AssertionError("nothing to run")):
+            rossetup.install_release("latex", fw)
+            return sorted(p.relative_to(self.home).as_posix() for p in rossetup.data_dir().glob("TinyTeX/bin/*/*")), rossetup.tool_dirs(self.home)
+
+    def test_the_linux_latex_archive_has_a_hidden_folder(self):
+        for folder in ("TinyTeX", ".TinyTeX"):
+            found, dirs = self.tree(folder)
+            self.assertEqual(found, [f"data/q1-research-os/TinyTeX/bin/x86_64-linux/{p}" for p in ("bibtex", "pdflatex")], folder)
+            self.assertIn(str(self.home / "data/q1-research-os/TinyTeX/bin/x86_64-linux"), dirs)
+        with self.assertRaisesRegex(ValueError, "does not contain bibtex, pdflatex"):
+            self.tree("SomethingElse")
+
+    def test_the_windows_latex_unpacks_itself_beside_the_old_one(self):
+        def unpack(argv, timeout):
+            self.assertEqual(argv[1], "-y")
+            folder = Path(argv[0]).parent / "TinyTeX/bin/windows"
+            self.assertEqual(argv[2], f"-o{Path(argv[0]).parent}")
+            folder.mkdir(parents=True)
+            for prog in ("pdflatex.exe", "bibtex.exe"):
+                (folder / prog).write_bytes(b"new")
+            return 0, ""
+        self.assertEqual(self.tree("x", unpack, "TinyTeX.exe")[0],
+                         [f"data/q1-research-os/TinyTeX/bin/windows/{p}.exe" for p in ("bibtex", "pdflatex")])
+        with self.assertRaisesRegex(ValueError, "could not unpack.*disk is full"):
+            self.tree("x", lambda argv, timeout: (2, "disk is full"), "TinyTeX.exe")
+
+    def test_a_tool_installed_a_moment_ago_is_found_on_windows_without_a_restart(self):
+        fresh = []
+        with mock.patch.object(rossetup.os, "name", "nt"), mock.patch.object(rossetup, "extend_path", side_effect=lambda: fresh.append(1)), \
+                mock.patch.object(rossetup.shutil, "which", side_effect=lambda n: f"C:/{n}.exe" if fresh or n == "git" else None):
+            self.assertEqual((rossetup.find_tool("git"), fresh), ("C:/git.exe", []))
+            self.assertEqual((rossetup.find_tool("pandoc"), fresh), ("C:/pandoc.exe", [1]))
+
+    def test_every_pinned_release_covers_the_three_systems(self):
+        for name, spec in json.loads((FW / "core/TOOL_RELEASES.json").read_text(encoding="utf-8")).items():
+            routes = next(r["install"] for r in rossetup.load_tools(FW) if f"release:{name}" in r["install"])
+            covered = set(spec["files"]) | ({"windows-x86_64"} if "winget:" in routes else set())
+            self.assertLessEqual({"darwin-arm64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"}, covered, name)
+            self.assertTrue(spec["url"].startswith("https://github.com/"), name)
+            for file, sha in spec["files"].values():
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
 
 
 if __name__ == "__main__":

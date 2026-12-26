@@ -8,7 +8,6 @@ import contextvars
 import copy
 import csv
 import fnmatch
-import getpass
 import hashlib
 import json
 import os
@@ -23,11 +22,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
+import rosio
 from rosbase import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from rosproposal import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import *  # noqa: F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from roschecks import _wrap  # noqa: F401
 from rosknow import *  # noqa: F401,F403
+import rosattrib  # noqa: E402  (no credit to AI, nothing internal in a package)
+import rosowner  # noqa: E402  (the researcher's signature)
+import rosreview  # noqa: E402  (who wrote each review)
 import rosloop  # noqa: E402  (proposal loop; imports roschecks, below this layer)
 import rosmanu  # noqa: E402  (v3.2 manuscript architecture)
 import rosv4  # noqa: E402  (v4.0 fail-closed integrity & presentation gates)
@@ -38,6 +41,7 @@ import roscontext  # noqa: E402  (v4.0 read-before-work context manifest & verba
 import rosscope  # noqa: E402  (v4.0 scope-creep, analysis hygiene, output/secret hygiene gates)
 import roslang  # noqa: E402  (v4.0 Stage 0 writing_profile & academic language linter)
 import rosscreen  # noqa: E402  (v4.1 structured literature screening & PRISMA 2020 gate)
+import rossnowball  # noqa: E402  (v4.1 citation tracing)
 import rosquick  # noqa: E402  (v4.1 5-min exploratory mode & quick-leak guard)
 import rospdfimg  # noqa: E402  (v4.1 Poppler PDF figure extraction & manifest check)
 import rosgraph  # noqa: E402  (v4.1 offline citation graph & derived Obsidian export)
@@ -83,6 +87,9 @@ def require_file(root: Path, rel: str, rep: Report, min_words: int = 1) -> str:
 def stage_intake(root: Path, state: dict) -> Report:
     if rosloop.project_track(state) == "A":  # the draft proposal is checked at `rosctl approve proposal` [C102]
         rep = rosloop.check_brief(root)
+        source = copied_from(root, "\n".join(rosloop.heading_body(read_text(root / rosloop.BRIEF), p) for p in rosloop.BRIEF_PARTS))
+        if source.startswith("notes/"):
+            rep.warn(f"{rosloop.BRIEF} stands word for word in {source}: the researcher says the chosen idea in their own words [C104]")
         rep.extend(check_claude_settings(root))
         for p in rosloop.track_problems(root, state, read_manifest(root)[0]):
             rep.block(p)
@@ -137,6 +144,24 @@ def _bullets(body: str) -> List[str]:
     return [ln for ln in body.splitlines() if re.match(r"^\s*([-*]|\d+[.)]|\|(?![\s:|-]+\|\s*$))", ln)]
 
 
+MIN_REAL_WORDS = 3
+
+
+def copied_from(root: Path, own: str, beside: str = "") -> str:
+    """The file that holds at least half of the text's runs of eight words, or ''. `beside`: the other sections of its own file."""
+    def runs(text: str) -> set:
+        w = re.findall(r"\w+", re.sub(r"\[@[^\]]*\]", " ", text.lower()))
+        return {tuple(w[i:i + 8]) for i in range(len(w) - 7)}
+    mine = runs(own)
+    if mine and len(mine & runs(beside)) * 2 >= len(mine):
+        return "another section of the same file"
+    for p in [root / "PROPOSAL.md", *sorted((root / "notes").rglob("*.md")), *sorted((root / "literature").glob("*.md")),
+              *sorted((root / "review").glob("GAP_HUNT*.md")), *sorted((root / "literature/text").glob("*.txt"))] if mine else []:
+        if len(mine & runs(read_text(p))) * 2 >= len(mine):
+            return p.relative_to(root).as_posix()
+    return ""
+
+
 def stage_understanding(root: Path, state: dict) -> Report:
     """The owner must understand the field before the study is designed: cited core concepts, an explanation in
     their own words, honest unknowns, and an independent examiner's questions and verdict. [C81, E136, E132]"""
@@ -156,13 +181,45 @@ def stage_understanding(root: Path, state: dict) -> Report:
     if words(own) < MIN_OWN_WORDS:
         rep.block(f"{UNDERSTANDING}: '## In my own words' has {words(own)} words (< {MIN_OWN_WORDS}); the owner explains "
                   f"the problem, the main methods and the open debate without copying [C81]")
-    unknowns = _bullets(find_section(sections, "what i do not know yet") or "")
+    newer = rep.warn if "understanding" in state.get("approvals", {}) else rep.block  # approved before: shown, not reopened
+    source = copied_from(root, own, text.replace(own, " ") if own else "")
+    if source:
+        newer(f"{UNDERSTANDING}: at least half of '## In my own words' stands word for word in {source}: close it and explain the "
+              f"subject the way you would to a friend [C81]")
+    rep.extend(check_source_origin(root))
+    unread = [k for k in sorted(set(cited_refs(text, parse_bib(root / "refs/refs.bib"))[0])) if not (root / f"literature/text/{k}.txt").is_file()]
+    if unread:
+        rep.warn(f"{UNDERSTANDING}: {len(unread)} cited source(s) have no saved text ({', '.join(unread[:5])}): nobody can show that what stands "
+                 f"here is in them. `rosctl fetch-text <key>`, or cite a source you have read [C81]")
+    thin = [k for k in sorted(set(cited_refs(text, parse_bib(root / "refs/refs.bib"))[0]))
+             if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: abstract-only")]
+    if thin:
+        rep.warn(f"{UNDERSTANDING}: {len(thin)} cited source(s) were read as abstracts only ({', '.join(thin)}): what stands here must be in "
+                 f"the abstract, or somebody has to read the paper [C81]")
+    only = re.compile(r"\babstract (?:read )?only\b|\bonly the abstract\b", re.I)
+    said = [s for s in re.split(r"(?<=[.;])\s+|\n", text) if only.search(s)]  # the bracket that says it, else its sentence
+    stale = [k for s in said for part in ([b for b in re.findall(r"\[[^\]]*\]", s) if only.search(b) and CITE_RE.search(b)] or [s]) for k in CITE_RE.findall(part)
+             if read_text(root / f"literature/text/{k}.txt").startswith("ACCESS: full-text")]
+    if stale:
+        rep.warn(f"{UNDERSTANDING}: says that only the abstract of {', '.join(dict.fromkeys(stale))} was read, but its full text is saved now: read it [C81]")
+    unknowns = [b for b in _bullets(find_section(sections, "what i do not know yet") or "") if words(b) >= MIN_REAL_WORDS]
     if len(unknowns) < MIN_UNKNOWNS:
-        rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge [C81]")
+        rep.block(f"{UNDERSTANDING}: '## What I do not know yet' needs >= {MIN_UNKNOWNS} honest gaps in your knowledge, "
+                  f"each a sentence of >= {MIN_REAL_WORDS} words [C81]")
     rep.extend(check_pre_review(root, "understanding"))
     exam = read_text(root / "review/PRE_REVIEW_understanding.md")
     qs = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:Q\d*|Question\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
     ans = len(re.findall(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(?:A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, re.M | re.I))
+    said = re.split(r"^\s*(?:[-*]\s*)?(?:#{1,4}\s*)?\*{0,2}(Q\d*|Question\s*\d*|A\d*|Answer\s*\d*)\*{0,2}\s*[:.]", exam, flags=re.M | re.I)
+    longest: Dict[str, int] = {}  # the examiner may judge each answer ("A1: Good."): the longest text under a mark counts
+    for i, (mark, a) in enumerate(zip(said[1::2], said[2::2])):
+        if mark[0] in "Aa":
+            key = re.sub(r"\D", "", mark) or f"no number {i}"
+            longest[key] = max(longest.get(key, 0), words(a.split("\n#")[0]))
+    short = [k for k, n in longest.items() if n < MIN_REAL_WORDS]
+    if short:
+        newer(f"review/PRE_REVIEW_understanding.md: {len(short)} answer(s) have fewer than {MIN_REAL_WORDS} words: one word does not "
+              f"show that you understand [C81]")
     if exam and min(qs, ans) < MIN_EXAM_QUESTIONS:
         rep.block(f"review/PRE_REVIEW_understanding.md needs >= {MIN_EXAM_QUESTIONS} examiner questions ('Q:') each answered "
                   f"by the owner ('A:'); found {qs} Q and {ans} A [C81]")
@@ -195,18 +252,100 @@ def stage_literature(root: Path, state: dict) -> Report:
     for need in ("contrary evidence", "search limitation"):
         if not heading_body(verdict, need).strip():
             rep.block(f"NOVELTY_VERDICT.md needs a '{need.title()}' section [E17,E18,E86]")
-    _check_search_log(root, log, rep)
-    rep.extend(check_screening(root))
+    # a verdict the owner approved before this rule existed is shown, not reopened
+    newer = rep.warn if "literature" in state.get("approvals", {}) else rep.block
+    unknown = sorted(cited_refs(verdict, bib)[1])
+    if unknown:
+        newer(f"NOVELTY_VERDICT.md rests on {', '.join(unknown[:5])}, not in refs/refs.bib: `rosctl add-ref <DOI>`, or drop "
+              f"the claim [C20,E17]")
+    contrary = heading_body(verdict, "contrary evidence")
+    if contrary.strip() and not any(cited_refs(contrary, bib)) and rosloop.NONE_FOUND not in contrary.lower():
+        newer(f"NOVELTY_VERDICT.md: 'Contrary evidence' names no source: cite the work that speaks against the gap "
+              f"([@citekey]), or write '{rosloop.NONE_FOUND}' and the queries that looked for it [C20,E86]")
+    _check_verdict(root, verdict, closest, rep, newer)
+    _check_search_log(root, log, rep, newer)
+    _check_closest_numbers(root, closest, rep)
+    rep.extend(check_screening(root, "literature" in state.get("approvals", {})))
     rep.extend(check_quick_leak(root))
     rep.extend(check_extracted_figures(root))
     rep.extend(check_graph_sync(root))
     rep.extend(check_bib(root))
     rep.extend(check_injection(root, state))
+    rep.extend(check_source_origin(root))
     rep.extend(check_pre_review(root, "literature"))
     return rep
 
 
-def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> None:
+SEARCH_MAX_AGE_DAYS = 365
+
+
+def numbers_not_in(claim: str, source: str) -> List[str]:
+    """Numbers of the claim, in figures or words, that the source text does not hold. Years and single digits are not judged, nor
+    a number whose computation the claim gives."""
+    if re.search(r"\b(?:computed|calculated) (?:here|by us|from)\b", claim, re.I):
+        return []
+    claim = re.sub(r"(\d\s*[-+*/x\u00d7\u2212]\s*\d[\d.,]*\s*=\s*)\d[\d.,]*", r"\1", claim)
+    source, claim = source.replace(",", ""), re.sub(r"\b(?:1[5-9]|20)\d\d\b", " ", claim.replace(",", ""))
+    spelled = number_words(source)
+    return [n for n in re.findall(r"\d+\.\d+|\d{2,}", claim) + [w for w in number_words(claim) if w != "2"]
+            if n not in spelled and not re.search(rf"(?<![\d.]){re.escape(n)}(?!\d)", source)]
+
+
+FIRST_EVER = re.compile(r"\b(?:the )?first (?:ever|stud(?:y|ies)|work|paper|research)\b|\b(?:nobody|no one|no study|no paper|no work)\b[^.\n]{0,30}\b(?:has|have|had|ever)\b"
+                        r"|\bnever (?:been )?(?:studied|done|tested|examined)\b", re.I)
+
+
+def _check_verdict(root: Path, verdict: str, closest: List[Dict[str, str]], rep: Report, newer: Callable[[str], None]) -> None:
+    """The verdict and the table of the closest works tell the same story, and 'first' is said only as far as the search reaches."""
+    overlap = {r.get("citekey"): r.get("overlap_with_us") for r in closest}
+    hidden = [k for k in dict.fromkeys(CITE_RE.findall(heading_body(verdict, "closest work"))) if overlap.get(k, "none") == "none"]
+    if hidden:
+        newer(f"NOVELTY_VERDICT.md calls {', '.join('@' + k for k in hidden[:4])} closest work, but CLOSEST_WORK.csv has no row for it or says "
+              f"overlap 'none': one of the two is wrong [E17]")
+    odd = []
+    for s in re.split(r"(?<=[.!?])\s+|\n", verdict):
+        texts = [read_text(root / f"literature/text/{k}.txt") for k in {*CITE_RE.findall(s), *re.findall(r"literature/text/([\w:.\-]+?)\.txt", s)}]
+        odd += [f"{n} ('{s.strip()[:60]}')" for n in numbers_not_in(re.sub(r"literature/\S+|\b(?:lines?|pp?\.|pages?) ?\d[\d\u2013-]*|@\S+", " ", s), "\n".join(texts))] if texts and all(texts) else []
+    if odd:
+        rep.warn(f"NOVELTY_VERDICT.md: {len(odd)} number(s) are not in the saved text of the source cited beside them: {'; '.join(odd[:3])}. Open it and "
+                 f"copy the number, or say how it was computed [E4]")
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", verdict):
+        said = FIRST_EVER.search(sentence)
+        if said and not re.search(r"to (?:our|my) knowledge|search|we found|I found|did not find", sentence, re.I):
+            newer(f"NOVELTY_VERDICT.md says '{said[0]}' as a fact: a search cannot prove it. Write what was searched and not found [E17,E18]")
+            break
+
+
+def _check_closest_numbers(root: Path, closest: List[Dict[str, str]], rep: Report) -> None:
+    thin = [r["citekey"] for r in closest if r.get("overlap_with_us") in {"partial", "direct"}
+            and re.match(r"ACCESS: (?:abstract-only|partial)", read_text(root / f"literature/text/{r.get('citekey')}.txt"))]
+    if thin:
+        rep.warn(f"CLOSEST_WORK: only the abstract of {', '.join(thin)} was read, and each overlaps with this study: ask the researcher for the "
+                 f"legal PDF now (`rosctl access-help <key>`); until then what you call new stays provisional [E17]")
+    for r in closest:
+        text = read_text(root / "literature/text" / f"{r.get('citekey')}.txt")
+        if not text and r.get("overlap_with_us") in {"partial", "direct"}:
+            rep.warn(f"CLOSEST_WORK '{r.get('citekey')}' overlaps with this study and nobody has read it here (no literature/text/"
+                     f"{r.get('citekey')}.txt): get its text, or what you call new stays provisional, in the paper too [E17]")
+        odd = numbers_not_in(r.get("key_result", ""), text) if text else []
+        if odd:
+            rep.warn(f"CLOSEST_WORK '{r.get('citekey')}': {', '.join(odd[:4])} in key_result is not in the saved text of that paper: "
+                     f"open it and copy the number, or say how it was computed [E4]")
+
+
+def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report, newer: Callable[[str], None]) -> None:
+    newest = max((r.get("date", "")[:10] for r in log), default="")
+    if newest and newest < rosauto.days_ago(SEARCH_MAX_AGE_DAYS):
+        rep.warn(f"the newest literature search is from {newest}, more than {SEARCH_MAX_AGE_DAYS} days ago: repeat the "
+                 "main queries, or newer work is missed [E13]")
+    empty = [r for r in log if r.get("hits", "").strip() == "0" and words(r.get("query", "")) > 5]
+    if empty:
+        rep.warn(f"{len(empty)} logged search(es) with a long query found nothing ('{empty[0]['query'][:60]}'): most sources want every word, "
+                 f"so this shows no gap. Repeat with 2 to 4 words [E13,E86]")
+    cut = rossnowball.still_cut(log)
+    if cut:
+        rep.warn(f"{len(cut)} citation list(s) were not read to the end ({', '.join(cut)}): a paper that did the same may be in the rest. "
+                 f"Repeat `rosctl snowball` for that paper with a higher --limit, or say in SEARCH_PROTOCOL.md that you stopped there [E81,E86]")
     purposes = " ".join(r.get("purpose", "").lower() for r in log)
     if "counter" not in purposes:
         rep.block("SEARCH_LOG needs >= 1 query with purpose 'counter-evidence' (search against your own hypothesis) [E86]")
@@ -214,6 +353,11 @@ def _check_search_log(root: Path, log: List[Dict[str, str]], rep: Report) -> Non
     if not grey_ok and words(heading_body(read_text(root / "literature/SEARCH_PROTOCOL.md"), "grey")) < 40:
         rep.block("search grey/regional literature (purpose 'grey' or 'regional') or justify its omission under a "
                   "'Grey literature' heading in SEARCH_PROTOCOL.md [E15]")
+    raws = {p.relative_to(root).as_posix() for p in (root / "literature/search_raw").glob("*.json")}
+    unlogged = sorted(raws - {r.get("raw_output", "") for r in log})
+    if unlogged:
+        newer(f"{len(unlogged)} search output(s) have no row in ledgers/SEARCH_LOG.csv ({', '.join(unlogged[:3])}): every search that "
+              f"was run stays in the log; restore the row from git [E81]")
     for i, r in enumerate(log, 2):
         raw = root / r.get("raw_output", "")
         if not r.get("raw_output") or not raw.is_file() or raw.stat().st_size == 0:
@@ -253,6 +397,10 @@ def stage_protocol(root: Path, state: dict) -> Report:
     rep.extend(rosloop.check_proposal_lock(root, state, read_manifest(root)[0]))
     rep.extend(check_pre_review(root, "protocol"))
     rep.extend(check_journal_profile(root))
+    if "primary-data" in state.get("modes", []) and not (root / "ledgers/DATA_PROVENANCE.csv").is_file() or (
+            "primary-data" in state.get("modes", []) and not read_csv(root / "ledgers/DATA_PROVENANCE.csv")):
+        rep.warn("data from people or animals: get the ethics committee's approval (or exemption) with this protocol BEFORE you "
+                 "collect anything, and write it in data/ETHICS.md; the data gate asks for its reference [C80]")
     return rep
 
 
@@ -290,11 +438,13 @@ def check_journal_requirements(root: Path) -> Report:
 
 
 def check_journal_declarations(root: Path) -> Report:
-    """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. [C108]"""
+    """Statements the journal requires (REQUIREMENTS.csv) are manuscript sections; CRediT roles are exact. The AI
+    declaration is left out: the researcher writes it in human_review (check_ai_declaration). [C108]"""
     rep = Report("journal declarations")
     text = "\n".join(read_text(p) for p in manuscript_files(root))
     title_page = read_text(root / "submission/TITLE_PAGE.md") if roslatex.is_double_blind(root) else None
-    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements(), title_page):
+    for msg in rosreq.check_declarations(read_csv(root / rosreq.REQUIREMENTS), text, rosreq.load_elements(), title_page,
+                                         skip=(AI_ELEMENT,)):
         rep.block(msg)
     return rep
 
@@ -369,7 +519,9 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     pres = check_presentation(root)
     rows.append(("Captions, tables, equations", "every item captioned", f"{len(pres.blockers)} problem(s)", pres.blockers))
     flat = re.sub(r"\s+", " ", pdf_text).lower()
-    missing = [h for h, _ in rosjournal.level2_sections(text) if re.sub(r"\s+", " ", h).lower() not in flat]
+    # LaTeX numbers sections itself ("1 Introduction"), so the typed "1." is not part of what must be there
+    missing = [h for h, _ in rosjournal.level2_sections(text)
+               if re.sub(r"\s+", " ", re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", h)).lower() not in flat]
     rows.append(("PDF matches the manuscript", "every ## heading in the PDF", f"{len(missing)} missing",
                  [f"heading '{h}' is not in the PDF: it was made from another version" for h in missing]))
     out = ["# Render report", "",
@@ -383,7 +535,7 @@ def write_render_report(root: Path, pdf: Path, pages: List[Dict[str, object]], p
     out += ["", "## Pages", "", "| Page | Ink % | Issues | Status |", "|---|---|---|---|"]
     out += [f"| {pg['page']} | {100 * float(pg['ink']):.1f} | {_cell('; '.join(pg['issues'])) or '-'} | "
             f"{'FLAG' if pg['issues'] else 'OK'} |" for pg in pages]
-    (root / RENDER_REPORT).write_text("\n".join(out) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(root / RENDER_REPORT, "\n".join(out) + "\n")
     return sum(1 for r in rows if r[3]), sum(1 for pg in pages if pg["issues"])
 
 
@@ -447,6 +599,7 @@ def check_readability(root: Path) -> Report:
         rep.extend(_wrap(rel, rosqa.check_readability(rel, body, limit)))
         rep.extend(_wrap(rel, rosmanu.check_repetition(rel, body)))
         rep.extend(_wrap(rel, rosmanu.check_id_key(rel, body, supplement_key(root))))
+        rep.extend(_wrap(rel, rosmanu.check_abbreviations(rel, body)))
     for p in manuscript_files(root):
         rel = p.relative_to(root).as_posix()
         rep.extend(_wrap(rel, rosqa.check_leaks(rel, strip_code(body_without_references(read_text(p))))))
@@ -458,7 +611,232 @@ def check_readability(root: Path) -> Report:
     return rep
 
 
-SUPP_NAME_RE = re.compile(r"(?:^|[_\-\s])(?:supp(?:lement(?:ary)?)?|appendix)(?:$|[_\-\s\d])", re.I)
+
+
+def _evidence_problem(root: Path, token: str, numbers: Dict[str, str]) -> str:
+    """'' when a pointer of the argument map leads to a number_id, a verified source or a project file. [C144]"""
+    if token in numbers:
+        return ""
+    token = token.split()[0] if token.startswith("@") else re.split(r"#| \[", token)[0]
+    if token.lower().endswith(".md") and token.lower().startswith("manuscript/"):
+        return f"{token} is the paper itself, which cannot prove its own claims"
+    err = lesson_evidence_error(root, token)
+    return f"{err}, and no number_id in ledgers/NUMBER_PROVENANCE.csv" if err and not re.search(r"[@/]", token) else err
+
+
+def check_argument_map(root: Path) -> Report:
+    """The chain gap -> question -> method -> result -> meaning -> limit exists for every hypothesis and research question
+    of the frozen protocol, every claim points to evidence that exists, and the paper still says those numbers. [C144]"""
+    rep = Report("argument map")
+    text = read_text(root / ARGUMENT_MAP)
+    if not text.strip():
+        rep.block(f"{ARGUMENT_MAP} missing: run `rosctl argument-map`, which writes the form with your protocol's questions, "
+                  f"and fill it before writing the paper [C144]")
+        return rep
+    open_parts = placeholders(text)
+    if open_parts:
+        rep.block(f"{ARGUMENT_MAP}: {len(open_parts)} part(s) not filled in, e.g. {open_parts[0]!r} [C144]")
+        return rep
+    chains, gives = rosmanu.read_map(text)
+    main = main_manuscript(root)
+    paper = strip_code(body_without_references(read_text(main))) if main else ""
+    said = [tok for _, tok in manuscript_numbers(paper)]
+    numbers = {r["number_id"]: r.get("value", "") for r in read_csv(root / "ledgers/NUMBER_PROVENANCE.csv") if r.get("number_id")}
+    missing = [i for i in rosmanu.map_ids(protocol_core(root)) if not any(i in c["ids"] for c in chains)]
+    if missing:
+        rep.block(f"{ARGUMENT_MAP}: no '## ...' heading names {', '.join(missing)} of the frozen protocol [C144]")
+    for chain in chains:
+        where = f"{ARGUMENT_MAP} ({chain['title']})"
+        for item in chain["loose"]:
+            rep.block(f"{where}: '{item[:60]}' has no step: begin it with {', '.join(rosmanu.MAP_STEPS)} and a colon [C144]")
+        have = {step for step, _, _ in chain["steps"]}
+        for step in rosmanu.MAP_STEPS:
+            if step not in have:
+                rep.block(f"{where}: the step '{step}' is missing [C144]")
+        for step, claim, proof in chain["steps"]:
+            if words(claim) < rosmanu.MIN_CLAIM_WORDS:
+                rep.block(f"{where}: '{step}' states no claim (at least {rosmanu.MIN_CLAIM_WORDS} words) [C144]")
+            if not proof:
+                rep.block(f"{where}: '{step}: {claim[:60]}' has no evidence: end the line with 'Evidence: <pointer>' [C144]")
+            for token in proof:
+                problem = _evidence_problem(root, token, numbers)
+                if problem:
+                    rep.block(f"{where}: {step}: {problem} [C144]")
+            if step == "Gap" and proof and not any(CITE_RE.search(t) or extract_dois(t) for t in proof):
+                rep.block(f"{where}: Gap needs a @citekey: a gap is a claim about the literature [C144]")
+            if step == "Result" and proof and not any(t in numbers or t.startswith("results/") for t in proof):
+                rep.block(f"{where}: Result needs a number_id or a results/ file [C144]")
+            for token in proof if step == "Result" and paper else []:
+                if token in numbers and not any(number_matches(tok, numbers[token]) for tok in said):
+                    rep.block(f"{where}: the paper no longer gives {numbers[token]} ({token}), on which this result rests: put "
+                              f"the number back, or change the map [C144]")
+    if not 1 <= len(gives) <= rosmanu.MAX_CONTRIBUTIONS:
+        rep.block(f"{ARGUMENT_MAP}: '## Contributions' needs 1 to {rosmanu.MAX_CONTRIBUTIONS} lines '- <what the paper adds> "
+                  f"Results part: <heading>' (found {len(gives)}) [C144]")
+    results = rosmanu.sections_about(rosmanu.split_abstract(paper)[1], RESULTS_HEAD)
+    heads = [h for title, body in results for h in [title, *re.findall(r"^#{2,6}\s+(.+?)\s*$", body, re.M)]]
+    known = set().union(*(rosmanu.heading_names(h) for h in heads))
+    for claim, part in gives:
+        if words(claim) < rosmanu.MIN_CLAIM_WORDS or not part:
+            rep.block(f"{ARGUMENT_MAP}: contribution '{(claim or part)[:60]}' needs a sentence and 'Results part: <heading>' [C144]")
+        elif paper and not rosmanu.heading_names(part) & known:
+            rep.block(f"{ARGUMENT_MAP}: contribution '{claim[:60]}' points to '{part}', which is no heading under Results "
+                      f"({'; '.join(heads[:6]) or 'none found'}) [C144]")
+    return rep
+
+
+RESULTS_HEAD = r"\bresults?\b|\bfindings\b"
+METHODS_HEAD = r"\bmethod|\bmaterials?\b|\bdata\b|\bdesign\b|\bexperiment|\bset-?up\b"
+
+
+CONFIDENCE_LEVEL = re.compile(r"\b(?:50|68|80|89|9\d(?:\.\d+)?)\s?%\s*-?(?=(?:bootstrap(?:ped)?|simultaneous|Bayesian|posterior|robust|"
+                              r"percentile|profile|two-sided|one-sided|highest[- ](?:posterior[- ])?density|HPD|[tz])?[-\s]*(?:CI|CrI|HDI|HPD|intervals?|(?:confidence|credible|prediction|"
+                              r"uncertainty)\s+(?:intervals?|limits?|levels?|bounds?|regions?))s?\b)", re.I)
+SPACED_THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u2009\u202f]\d{3})+(?![\d])")
+SCALES = {"thousand": 1e3, "million": 1e6, "billion": 1e9}
+
+
+def result_numbers(text: str, spaced: bool = False) -> List[str]:
+    """Numbers as a reader compares them: 'fell by 12 percent' and '-12%' are one result, '95% CI' names an interval."""
+    text = CONFIDENCE_LEVEL.sub("", re.sub(r"(?<=\d)\s*per\s?cent\b", "%", text))
+    if spaced:
+        text = SPACED_THOUSANDS.sub(lambda m: re.sub(r"\s", "", m.group(0)), text)
+    return [re.sub(r"^[-−](?=[\d.])", "", tok) for _, tok in manuscript_numbers(text)]
+
+
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen "
+        "nineteen").split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_BELOW_100 = rf"(?:(?:{'|'.join(TENS)})(?:[- ](?:{'|'.join(ONES[1:10])}))?|(?:{'|'.join(ONES[1:][::-1])}))"
+_BELOW_1000 = rf"(?:(?:{'|'.join(ONES[1:10])})[- ]hundred(?:(?: and)?[- ]{_BELOW_100})?|{_BELOW_100})"
+NUMBER_WORD = re.compile(rf"\b{_BELOW_1000}(?:[- ]million)?(?:[- ]thousand)?(?:(?<=thousand),?(?: and)? {_BELOW_1000})?\b", re.I)
+
+
+def number_words(text: str) -> List[str]:
+    """'Twenty-four plots' -> ['24']: a sentence may not begin with a figure. Not 'one' alone, which is an ordinary word."""
+    out = []
+    for m in NUMBER_WORD.finditer(text):
+        total = now = 0
+        for w in re.findall(r"[a-z]+", m[0].lower()):
+            if w in ONES or w in TENS:
+                now += ONES.index(w) if w in ONES else 20 + 10 * TENS.index(w)
+            elif w == "hundred":
+                now *= 100
+            elif w != "and":
+                total, now = total + now * int(SCALES[w]), 0
+        out.append(str(total + now))
+    return [n for n in out if n != "1"]
+
+
+def says_number(tok: str, among: List[str], context: str = "") -> bool:
+    """`tok` is one of these numbers, correctly rounded; a share may stand as 0.45 or 45%, a size as '1.2 million'."""
+    scale = re.search(rf"(?<![\d.]){re.escape(tok)}\s+({'|'.join(SCALES)})\b", context, re.I)
+    if scale:
+        among = among + [repr(x / SCALES[scale.group(1).lower()]) for x in map(to_float, among) if x is not None]
+    among = among + [repr(x / 100) for x in (to_float(t) for t in among if t.endswith("%")) if x is not None]
+    return any(number_matches(tok, t) or value_matches_cell(tok, t) for t in among)
+
+
+def check_abstract(root: Path) -> Report:
+    """The abstract reports no number that Results does not have. A number only in Methods is a size or a setting; one only
+    in the background or discussion is shown to the researcher. [C145]"""
+    rep = Report("abstract")
+    main = main_manuscript(root)
+    if main is None:
+        return rep
+    rel = main.relative_to(root).as_posix()
+    paper = body_without_references(read_text(main))
+    abstract, rest = rosmanu.split_abstract(paper)
+    if not abstract.strip():
+        return rep  # check_manuscript_structure names the missing abstract
+    tables = root / "manuscript/tables"
+    tabled = "\n".join(read_text(p) for p in sorted(tables.glob("*"))
+                       if p.suffix.lower() in {".md", ".csv", ".tsv"}) if tables.is_dir() else ""
+
+    def numbers_of(text: str) -> List[str]:  # '1 234' may be one number or two
+        return result_numbers(text) + result_numbers(text, spaced=True) + number_words(text)
+
+    def under(pattern: str) -> List[str]:
+        return numbers_of("\n".join(body for _, body in rosmanu.sections_about(rest, pattern)))
+    found, sizes, anywhere = under(RESULTS_HEAD) + numbers_of(tabled), under(METHODS_HEAD), numbers_of(rest)
+    joined = SPACED_THOUSANDS.sub(lambda m: whole if says_number(whole := re.sub(r"\s", "", m.group(0)), anywhere) else m.group(0),
+                                  abstract)
+    for tok in dict.fromkeys(result_numbers(joined)):
+        if says_number(tok, found + sizes, joined):
+            continue
+        if re.fullmatch(r"1[5-9]\d\d", tok) and not re.search(rf"\bn\s*=\s*{tok}\b", joined, re.I):
+            rep.warn(f"{rel}: the abstract gives {tok}, which stands nowhere else in the paper: a year, or a result? [C145]")
+        elif says_number(tok, anywhere, joined):
+            rep.warn(f"{rel}: the abstract gives {tok}, which stands in the text but not in Results or Methods: is it a finding "
+                     f"of this study? [C145]")
+        else:
+            rep.block(f"{rel}: the abstract gives {tok}, which the paper itself never reports: report it in Results or take it "
+                      f"out of the abstract [C145]")
+    rep.extend(_wrap(rel, rosmanu.check_abstract_content(rel, abstract, rosmanu.last_intro_paragraph(paper))))
+    return rep
+
+
+COLD_READER_FIX = ("`rosctl cold-reader --brain <claude|codex|opencode>` runs one; `rosctl cold-reader` alone writes a text to "
+                   "paste into a new chat or give to a person")
+
+
+def latest_cold_read(root: Path) -> Tuple[int, Optional[Path]]:
+    found = [(int(m.group(1)), p) for p in (root / "review").glob("COLD_READER_v*.md")
+             if (m := re.fullmatch(r"COLD_READER_v(\d+)\.md", p.name))]
+    return max(found, default=(0, None))
+
+
+def check_cold_reader(root: Path) -> Report:
+    """Somebody in a fresh session who saw only the title, the abstract and the Introduction's last paragraph could say what
+    the study is about. The report belongs to exactly this text. [C146]"""
+    rep = Report("cold reader")
+    main = main_manuscript(root)
+    text, missing = rosmanu.cold_text(read_text(main) if main else "")
+    if missing:
+        rep.block(f"a cold reader needs the paper's {', '.join(missing)}, which {'is' if len(missing) == 1 else 'are'} missing "
+                  f"[C146]")
+        return rep
+    path = latest_cold_read(root)[1]
+    if path is None:
+        rep.block(f"nobody outside this work has read the title, abstract and last paragraph of the Introduction yet: "
+                  f"{COLD_READER_FIX} [C146]")
+        return rep
+    rel, report = path.relative_to(root).as_posix(), read_text(path)
+    runs = {e.get("file"): e for e in read_manifest(root)[0] if e.get("event") == rosreview.EVENT}
+    run = runs.get(rel)
+    if run is None or run.get("sha256") != sha256_file(path):
+        rep.block(f"{rel} is not what a recorded reading wrote ({'changed since' if run else 'no record'}): {COLD_READER_FIX} "
+                  f"[C146]")
+        return rep
+    if run.get("text_sha256") != rosmanu.cold_digest(text):
+        rep.block(f"the title, abstract or last paragraph of the Introduction changed after {rel}: a new reader reads the present "
+                  f"text. {COLD_READER_FIX} [C146]")
+        return rep
+    if not run.get("session"):
+        rep.warn(f"{rel}: read by {run.get('model')}; {rosreview.UNVERIFIED}: only you know whether this was a fresh reader [C146]")
+    elif any(e.get("session") == run["session"] for f, e in runs.items() if f != rel):
+        rep.block(f"{rel} comes from the session that also wrote another review: a cold reader needs a fresh one [C146]")
+    answers = rosmanu.cold_answers(report)
+    for n, question in enumerate(rosmanu.COLD_QUESTIONS, 1):
+        answer = answers.get(n, "")
+        if re.match(rf"\W*{rosmanu.NOT_STATED}\b", answer):
+            rep.block(f"{rel}: the reader could not tell '{question}' ({' '.join(answer.split())[:120]}): rewrite the text so that "
+                      f"it says this, then ask a new reader [C146]")
+        elif words(answer) < MIN_COLD_WORDS:
+            rep.block(f"{rel}: no answer to '## {n}. {question}' (at least {MIN_COLD_WORDS} words) [C146]")
+        elif rosmanu.NOT_STATED in answer:
+            also = " ".join(answer.split(rosmanu.NOT_STATED, 1)[1].lstrip(": ").split())[:160]
+            rep.warn(f"{rel}: under '{question}' the reader also misses: {also} [C146]")
+    shown, told = result_numbers(text), result_numbers(answers.get(4, ""))
+    strange = [tok for tok in told if not says_number(tok, shown, answers[4])]
+    if shown and answers.get(4) and not [tok for tok in told if tok not in strange]:
+        rep.block(f"{rel}: the reader names no number of the abstract under 4: the main result is not clear enough [C146]")
+    if strange:
+        rep.warn(f"{rel}: the reader reports {', '.join(strange[:5])}, which the text does not say: was it misread? [C146]")
+    return rep
+
+
+MIN_COLD_WORDS = 6
 
 
 def supplement_files(root: Path) -> List[Path]:
@@ -489,11 +867,184 @@ def check_flowchart(root: Path) -> Report:
 def check_ai_wording(root: Path) -> Report:
     """No 'the AI wrote this' text in any file the journal receives. [C117]"""
     rep = Report("ai declaration wording")
-    files = [*manuscript_files(root), *(root / r for r in SUBMISSION_TEXTS), root / "submission/AI_DECLARATION.md"]
+    files = [*manuscript_files(root), *(root / r for r in SUBMISSION_TEXTS)]
     for p in files:
         text = read_text(p)
         if text:
             rep.extend(_wrap(p.relative_to(root).as_posix(), rosmanu.check_declaration_wording(p.relative_to(root).as_posix(), text)))
+    return rep
+
+
+# The AI declaration is the researcher's own text: nothing of it before human_review, required from then on. [C43, C117]
+AI_ELEMENT = "ai-disclosure"
+NO_DECLARATION = "submission/AI_DECLARATION_NOT_NEEDED.md"
+DECLARATION_HEAD = re.compile(r"declar|disclos|statement|\bin (?:the )?(?:writing|manuscript|preparation)", re.I)
+
+
+def models_under_study(root: Path) -> List[str]:
+    """AI models that are the subject or a method of the study, declared in the protocol ('- Model | version | developer')."""
+    names = re.findall(r"^\s*[-*]\s*([^|<\n]+?)\s*\|[^|\n]+\|[^|\n]+$", heading_body(read_text(root / "protocol/PROTOCOL.md"),
+                                                                              "ai models under study"), re.M)
+    return [n.strip() for n in names]
+
+
+def declaration_open(root: Path, state: dict) -> bool:
+    """Has the researcher's stage (human_review) begun, now or before a change reopened earlier stages?"""
+    return "review" in state.get("approvals", {}) or any(
+        e.get("event") == "approve" and e.get("stage") in {"review", "human_review"} for e in read_manifest(root)[0])
+
+
+def ai_declaration_text(root: Path) -> str:
+    """The researcher's declaration, from the manuscript and (double-blind journals) the title page."""
+    return "\n".join(ai_declaration_body(read_text(p)) for p in [*manuscript_files(root), root / "submission/TITLE_PAGE.md"]).strip()
+
+
+def _without_studied(root: Path, text: str) -> str:
+    for name in models_under_study(root):
+        text = re.sub(re.escape(name), " ", text, flags=re.I)
+    return text
+
+
+def check_no_early_declaration(root: Path, state: dict) -> Report:
+    """Before human_review the paper holds nothing about AI help: no heading, placeholder, draft or tool name. [C43, C117]"""
+    rep = Report("AI declaration")
+    if declaration_open(root, state):
+        return rep
+    studied = models_under_study(root)
+    for p in manuscript_files(root):
+        rel = p.relative_to(root).as_posix()
+        clean = strip_code(body_without_references(read_text(p)))
+        for n, line in enumerate(clean.splitlines(), 1):
+            head = re.match(r"#{1,6}\s+(.+)", line)
+            if head and AI_HEADING_RE.search(head.group(1)) and (not studied or DECLARATION_HEAD.search(head.group(1))):
+                rep.block(f"{rel}:{n} '{head.group(1)}': an AI declaration is written only by the researcher, in human_review. "
+                          f"Remove it now, heading included [C117]")
+                continue
+            m = rosattrib.CLEAR_RE.search(_without_studied(root, line))
+            if m:
+                rep.block(f"{rel}:{n} names '{m.group(0)}'. If it is a subject or method of the study, declare it in "
+                          f"protocol/PROTOCOL.md under 'AI Models Under Study'; if it helped with the work, remove it: the "
+                          f"researcher declares that in human_review [C117]")
+    return rep
+
+
+def ai_policy_quotes(root: Path) -> List[Tuple[str, str]]:
+    """(source, sentence) of the saved journal guide about AI: the checked rule first, then other sentences that name AI."""
+    guides = rosreq.readable_texts(root, rosreq.guide_files(root))
+    names_ai = re.compile(r"\b(?:AI|artificial intelligence|LLMs?|(?:large )?language models?|ChatGPT)\b", re.I)
+    out = [(r.get("source", ""), r["quote"]) for r in read_csv(root / rosreq.REQUIREMENTS)
+           if r.get("element", "").strip() == AI_ELEMENT and r.get("quote", "").strip()]
+    for source, text in sorted(guides.items()):
+        for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+            if len(sentence.split()) >= rosreq.MIN_QUOTE_WORDS and names_ai.search(sentence):
+                if not any(rosreq.flat(sentence) in rosreq.flat(q) or rosreq.flat(q) in rosreq.flat(sentence) for _, q in out):
+                    out.append((source, " ".join(sentence.split())))
+    return out
+
+
+def ai_declaration_brief(root: Path) -> List[str]:
+    """What the researcher needs to write the declaration: the facts and the journal's words, never a sentence to paste."""
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool")]
+    used: Dict[str, List[str]] = {}
+    for r in rows:
+        label = " ".join(x for x in (r.get("tool", ""), r.get("model", ""), r.get("model_version", "")) if x)
+        used.setdefault(label, [])
+        if r.get("purpose") and r["purpose"] not in used[label]:
+            used[label].append(r["purpose"])
+    publisher = rosmanu.detect_publisher(read_text(root / rosjournal.PROFILE))
+    quotes = ai_policy_quotes(root)
+    lines = ["You write this text yourself, before your sign-off; no AI and no command writes or changes it. / এই অংশ শুধু আপনি "
+             "লিখবেন, sign-off-এর আগে; কোনো AI বা command লিখবে না।",
+             "What the journal says (word for word) / জার্নাল যা বলে (হুবহু):"]
+    lines += [f"\"{q}\" ({s})" for s, q in quotes[:8]] or [
+        "nothing about AI was found in the saved guide: save the journal's AI policy page under submission/guide/ first"]
+    lines.append(f"Usual place for this publisher ({publisher}; the guide above decides) / সাধারণত কোথায়: "
+                 f"{rosmanu.PLACEMENT.get(publisher, rosmanu.PLACEMENT['generic'])[1]}")
+    for word, where in ((r"\bmethods?\b", "the Methods section"), (r"\b(?:captions?|legends?)\b", "figure captions")):
+        hit = next((q for _, q in quotes if re.search(word, q, re.I)), "")
+        if hit:
+            lines.append(f"WARNING / সতর্কতা: the guide names {where} for AI use; you write that too: \"{hit[:300]}\"")
+    lines.append("What the log records / লগে যা আছে:")
+    lines += [f"{tool}: {'; '.join(purposes[:12])}" for tool, purposes in used.items()] or ["no AI use is logged"]
+    lines.append(f"No declaration needed? Write {NO_DECLARATION} with the lines 'Source: submission/guide/<file>' and "
+                 f"'Quote: <the guide's exact words>'. / লাগবে না হলে ওই ফাইলে guide-এর হুবহু কথা লিখুন।")
+    return lines
+
+
+def check_ai_declaration(root: Path) -> Report:
+    """From human_review on: the researcher has written the declaration, true to the log, or has documented with the
+    guide's own words that the journal wants none. [C43, C108, C117]"""
+    rep = Report("AI declaration")
+    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("model") and r.get("purpose")]
+    text = ai_declaration_text(root)
+    rule = next((r for r in read_csv(root / rosreq.REQUIREMENTS) if r.get("element", "").strip() == AI_ELEMENT), {})
+    note = read_text(root / NO_DECLARATION)
+    if text:
+        low = text.lower()
+        for tool in sorted({r["tool"] for r in rows}):
+            if tool.lower() not in low:
+                rep.block(f"AI tool '{tool}' is in the usage log but not named in the AI declaration: the researcher adds "
+                          f"it [E75]")
+        if rule.get("status", "").strip().lower() == "prohibited":
+            rep.block(f"the journal does not allow an AI declaration section ({rosreq.REQUIREMENTS} {rule.get('rule_id')}) [C108]")
+    elif note:
+        fields = {k.lower(): v.strip().strip('"“”') for k, v in re.findall(r"^(Source|Quote):\s*(.+)$", note, re.M | re.I)}
+        guides = rosreq.readable_texts(root, rosreq.guide_files(root))
+        problem = rosreq._quote_problem(fields, guides, [])
+        if problem:
+            rep.block(f"{NO_DECLARATION} {problem} [C117]")
+        elif rule.get("status", "").strip().lower() == "required":
+            rep.block(f"{NO_DECLARATION} contradicts {rosreq.REQUIREMENTS} {rule.get('rule_id')}: the journal requires a "
+                      f"declaration [C108]")
+    else:
+        rep.block(f"the AI declaration is not written yet. Only the researcher writes it, in their own editor, before the "
+                  f"sign-off: `rosctl declare-ai` (typed by the researcher) shows the journal's words, the place and the log. "
+                  f"If the journal wants none: {NO_DECLARATION} with its exact words [C117]")
+    return rep
+
+
+SENT_TEXTS = ("submission/COVER_LETTER.md", "submission/TITLE_PAGE.md", "submission/HIGHLIGHTS.md",
+              "submission/REPORTING_CHECKLIST.md", "review/RESPONSE_TO_REVIEWERS.md")
+BUILD_FILES = {".aux", ".log", ".fls", ".fdb_latexmk", ".blg", ".toc", ".spl", ".synctex", ".out", ".gz"}
+
+
+def check_attribution(root: Path) -> Report:
+    """Everything that leaves the project, inside and in its metadata: no AI credited as author, maker or helper, no
+    workflow words, and no internal file in the package. [C111, C142]"""
+    rep = Report("attribution")
+    own = ai_declaration_text(root)
+    out, pack = root / "submission/out", root / "submission/out/pack"
+    figures = root / "manuscript/figures"
+    files = [*manuscript_files(root), *(root / r for r in SENT_TEXTS)]
+    for folder in (figures, out, root / "submission/graphical_abstract"):
+        files += [p for p in sorted(folder.rglob("*")) if p.is_file() and p.suffix.lower() not in BUILD_FILES
+                  and not p.name.startswith(".")] if folder.is_dir() else []
+    for p in files:
+        if not p.is_file():
+            continue
+        rel = p.relative_to(root).as_posix()
+        in_pack, built = pack in p.parents, out in p.parents
+        if built and not in_pack and (p.name in roslatex.EM_SKIP_NAMES or p.name.startswith(("INTERNAL_", "_"))):
+            continue  # notes for the researcher, never uploaded
+        if in_pack and rosattrib.is_internal(p.relative_to(pack).as_posix()):
+            rep.block(f"{rel}: an internal file must not be in the submission package [C142]")
+        data = p.read_bytes()
+        for where, kind, words in rosattrib.scan_file(rel, data, own, package=built):
+            if kind == "internal":
+                rep.block(f"{where}: an internal file must not be in the submission package [C142]")
+            elif kind == "metadata":
+                rep.block(f"{where}: its metadata names '{words}': rebuild the file without it [C142]")
+            elif kind == "credit":
+                rep.block(f"{where} credits an AI ('{words}'): the contribution is the authors'. Use of a tool belongs only in "
+                          f"the declaration the researcher writes [C142]")
+            else:
+                rep.warn(f"{where}: not checked for AI credit ({words}) [C142]")
+        if built or rel == "review/RESPONSE_TO_REVIEWERS.md":  # the other texts get this check in their own stage
+            for where, kind, text in rosattrib.read_parts(rel, data):
+                if kind == "text" and not where.lower().endswith((".cls", ".sty", ".bst", ".bbl", ".bib")):
+                    for b in rosqa.check_leaks(where, text)[0]:
+                        if "[C111]" in b:
+                            rep.block(b)
     return rep
 
 
@@ -595,8 +1146,9 @@ def stage_data(root: Path, state: dict) -> Report:
         if not r.get("path", "").startswith("data/raw/") or not path.exists():
             rep.block(f"{did}: path '{r.get('path')}' must exist under data/raw/")
         elif r.get("sha256") != rosauto.dataset_hash(path, sha256_file):
-            rep.block(f"{did}: sha256 mismatch - raw data was modified (raw data is read-only); a folder's hash covers "
-                      f"every file in it [C78,E104]")
+            rep.block(f"{did}: sha256 mismatch - {r['path']} was modified (raw data is read-only; a folder's hash covers every file "
+                      f"in it): restore it from git or your backup, or add the new version under a new name with `rosctl add-data` "
+                      f"[C78,E104]")
     rep.extend(check_schema(root))
     rep.extend(check_cleaning_log(root))
     rep.extend(check_cleaning_truth(root))
@@ -606,16 +1158,32 @@ def stage_data(root: Path, state: dict) -> Report:
     return rep
 
 
+NO_CONSENT = re.compile(r"\b(?:no|without(?: any)?)\s+(?:\w+\s+){0,2}consent\b|\bconsent\s+(?:was|were|is|has been)\s+(?:not|never)\b"
+                        r"|\b(?:did|do|does)\s+not\s+(?:\w+\s+){0,2}consent\b", re.I)
+
+
+# "No interview took place without consent", "if a person did not consent, ...": the rule was kept
+CONSENT_RULE = re.compile(r"\b(?:no|none|nobody|never|not|nor|neither)\b[^|]*\|without\b|\b(?:if|when|who|whoever|unless|those|anyone)\b[^|]*\|(?:did|do|does)\b", re.I)
+
+
 def check_participant_ethics(root: Path, rows: List[Dict[str, str]]) -> Report:
     """Human or animal participants: an approval or exemption reference and a consent procedure. [C80, E124]"""
     rep = Report("participant ethics")
     for r in rows:
-        if (r.get("origin") or "public") != "public" and not re.match(r"^\s*(approval|approved|exempt)", r.get("ethics", ""), re.I):
+        if not (r.get("origin") or "").strip():
+            rep.block(f"{r.get('dataset_id', '?')}: say in ledgers/DATA_PROVENANCE.csv where the data come from (origin): in "
+                      f"primary-data mode an empty cell is not 'public' [C80,E124]")
+        elif r["origin"] != "public" and not re.match(r"^\s*(approval|approved|exempt)", r.get("ethics", ""), re.I):
             rep.block(f"{r.get('dataset_id', '?')}: primary-data mode needs an ethics approval or exemption reference, "
                       f"not '{r.get('ethics', '') or 'empty'}' [C80,E124]")
     text = require_file(root, "data/ETHICS.md", rep, 120)
     if text and not re.search(r"\bconsent\b", text, re.I):
         rep.block("data/ETHICS.md must describe how consent was obtained and recorded (or why it was waived) [C80]")
+    denied = next((m for part in re.split(r"(?<=[.!?])\s+|\n\s*\n", text) for m in NO_CONSENT.finditer(part)
+                   if not CONSENT_RULE.search(part[:m.start()] + "|" + m.group(0))), None)
+    if denied and not re.search(r"\bwaive[rd]?\b|\bexempt", text, re.I):
+        rep.block(f"data/ETHICS.md says '{denied.group(0)}' and names no waiver or exemption: data from people cannot be used "
+                  f"without one of them [C80,E124]")
     return rep
 
 
@@ -642,6 +1210,8 @@ def stage_analysis(root: Path, state: dict) -> Report:
     rep.extend(check_code(root))
     rep.extend(check_environment(root))
     rep.extend(check_outputs(root))
+    from rosbridge import check_bridge  # it builds on this module
+    rep.extend(check_bridge(root))
     rep.extend(check_test_lock(root, state))
     rep.extend(check_gap_hunt(root, "analysis"))
     rep.extend(check_stats_rigor(root))
@@ -774,9 +1344,29 @@ def _check_raster_dpi(path: Path, rel: str, row: Dict[str, str], rep: Report) ->
         rep.block(f"{rel}: manifest says {declared:g} dpi but the file has {dpi:.0f} [C79]")
 
 
+def newer_rule(root: Path, rep: Report, stage: str, file: str) -> Report:
+    """A stage that passed before this rule existed is shown the finding, not reopened. Every pass and approval lists its
+    input files in the hash chain, and since the rule none is recorded without `file`: an entry of `stage` that lacks it is
+    older. Anybody can append a chained line, so it counts only below a later signature of the owner that vouches for it:
+    `owner-key adopt`, or an approval from review on, which no unfinished paper gets. [C82]"""
+    if rep.ok:
+        return rep
+    entries = read_manifest(root)[0]
+    vouches = [i for i, e in enumerate(entries) if e.get("event") == rosowner.ADOPT or e.get("event") == "approve"
+               and e.get("stage") in STAGES[STAGES.index("review"):]]
+    last = next((i for i in reversed(vouches) if rosowner.signed_by_owner(entries[i], entries)), -1)
+    if any(e.get("event") in {"pass", "approve"} and e.get("stage") == stage and e.get("inputs")
+           and not any(rel.lower().startswith(file.lower()) for rel in e["inputs"]) for e in entries[:last + 1]):
+        rep.warnings = [f"{b} (this stage passed before the rule existed: advice, not a blocker)" for b in rep.blockers] + rep.warnings
+        rep.blockers = []
+    return rep
+
+
 def stage_manuscript(root: Path, state: dict) -> Report:
     rep = check_manuscript_structure(root)
     rep.title = "manuscript"
+    rep.extend(newer_rule(root, check_argument_map(root), "manuscript", ARGUMENT_MAP))
+    rep.extend(newer_rule(root, check_abstract(root), "manuscript", ARGUMENT_MAP))
     rep.extend(check_numbers(root))
     rep.extend(check_metric_split(root))
     rep.extend(check_execution(root, state))
@@ -792,6 +1382,7 @@ def stage_manuscript(root: Path, state: dict) -> Report:
     rep.extend(check_journal_conformance(root))
     rep.extend(check_presentation(root))
     rep.extend(check_ai_log(root))
+    rep.extend(check_no_early_declaration(root, state))
     rep.extend(check_journal_declarations(root))
     rep.extend(check_participant_quotes(root))
     rep.extend(check_reporting_checklist(root))
@@ -854,6 +1445,10 @@ def check_execution(root: Path, state: dict) -> Report:
         ids = sorted(rows)
     manifest = output_manifest(root)
     deviations = read_text(root / "protocol/PROTOCOL.md")[len(protocol_core(root)):]
+    for aid in rows:
+        if aid and aid not in ids and not (rows[aid].get("status", "").strip().lower() == "deviation" and aid in deviations):
+            rep.block(f"{aid} is not in the frozen protocol, so it was not pre-registered: set its status to 'deviation' and "
+                      "explain under '## Deviations' in PROTOCOL.md why it was added [E80,E103]")
     any_deviation = False
     for aid in ids:
         row = rows.get(aid)
@@ -916,6 +1511,7 @@ def check_metric_split(root: Path) -> Report:
 def stage_review(root: Path, state: dict) -> Report:
     rep = check_review(root)
     rep.extend(check_reviewer_diversity(root))
+    rep.extend(newer_rule(root, check_cold_reader(root), "review", "review/COLD_READER_v"))
     rep.extend(check_gap_hunt(root, "review"))
     rep.extend(check_eval_integrity(root))
     return rep
@@ -972,14 +1568,24 @@ def check_gap_hunt(root: Path, stage: str) -> Report:
                 err = lesson_evidence_error(root, tok.split("#")[0])
                 if err:
                     rep.block(f"{rel} ({cat}): evidence {err} [C91]")
+            cited = CITE_RE.findall(evidence)
+            texts = [read_text(root / f"literature/text/{k}.txt") for k in cited]
+            odd = numbers_not_in(item.split("[" + kind)[0], "\n".join(texts)) if cited and len(cited) == len(tokens) and all(texts) else []
+            if odd:
+                rep.warn(f"{rel} ({cat}): {', '.join(odd[:4])} is not in the saved text of @{', @'.join(cited[:3])}: open it and copy the "
+                         f"number, or say how it was computed: '{item[:60]}' [E4]")
     if open_items:
         rep.warn(f"{rel}: {open_items} HYPOTHESIS/UNKNOWN item(s) remain open; the owner must see them before deciding")
     return rep
 
 
 def _norm_model(name: str) -> str:
-    clean = re.sub(r"\([^)]*\)", "", name)
+    clean = re.sub(r"\([^)]*\)|\[[^\]]*\]|[-_@]20\d{6}\b", "", name)  # '[1m]' and the release date name no other model
     return re.sub(r"[\s._-]+", "", clean.strip().lower())
+
+
+def _no_vendor(key: str) -> str:
+    return re.sub(r"^(?:anthropic|claude|openai|google)+", "", key)
 
 
 def _model_keys(rows: List[Dict[str, str]]) -> set:
@@ -1027,6 +1633,9 @@ def _authoring_ai_rows(root: Path) -> List[Dict[str, str]]:
     return out
 
 
+MIN_DIFFERENT_WORDS = 30
+
+
 def check_pre_review(root: Path, stage: str) -> Report:
     """Independent review before the owner approves understanding, literature (novelty) and protocol (design), when
     changes are still cheap. The pilot's weakest points (positioning, baselines) were only found at review. [C68, E17, E89]"""
@@ -1037,37 +1646,44 @@ def check_pre_review(root: Path, stage: str) -> Report:
         rep.block(f"{rel} missing or < {MIN_REVIEW_WORDS} words: an independent reviewer (human or a different model) must "
                   f"assess {PRE_REVIEW_FOCUS[stage]} before approval [C68]")
         return rep
+    if len(set(text.lower().split())) < MIN_DIFFERENT_WORDS:
+        rep.block(f"{rel} repeats a few words: it is no review (fewer than {MIN_DIFFERENT_WORDS} different words) [C68]")
     who = _REVIEWER_LINE_RE.search(text)
     all_ai = read_csv(root / "ledgers/AI_USAGE_LOG.csv")
     used = _model_keys(_authoring_ai_rows(root))
+    signer = _norm_model(who.group(1)) if who else ""
+    used |= {short for k in used if len(short := _no_vendor(k)) > 4}  # 'Opus 5.6' is claude-opus-5-6
+    tools = {_norm_model(r.get("tool", "")) for r in _authoring_ai_rows(root)}
     if not who:
         rep.block(f"{rel} must state 'Reviewer: <model id or human name>' [C68]")
-    elif _norm_model(who.group(1)) in used:
+    elif any(re.search(re.escape(k) + r"(?!\d)", signer) for k in used if len(k) > 4 or k in {signer, _no_vendor(signer)}) or signer in tools:
         rep.block(f"{rel}: reviewer '{who.group(1).strip()}' already worked on this project (AI_USAGE_LOG); use a human "
                   f"or another model [C68, E89]")
     elif not all_ai:
         rep.warn("AI_USAGE_LOG is empty: log the working models (`rosctl log-ai`) so reviewer independence is checkable")
     verdict = _VERDICT_LINE_RE.search(text)
+    rounds = [v.lower() for v in _VERDICT_LINE_RE.findall(re.sub(r"^\s*>+ ?", "", text, flags=re.M))]
+    if len(set(rounds)) > 1:
+        rep.warn(f"{rel} holds {len(rounds)} verdicts, from top to bottom: {', '.join(rounds)}. The first one outside a quotation counts: "
+                 f"check that it is the newest before you approve [C68]")
     if not verdict or verdict.group(1).lower() != "proceed":
         rep.block(f"{rel} needs 'Verdict: proceed' from the reviewer (got "
                   f"{verdict.group(1) if verdict else 'none'}); revise and re-review [C68]")
+    elif re.search(r"\bmust (?:be )?(?:change|fix)", text, re.I):
+        rep.warn(f"{rel} says 'proceed' and also what must change: read those points before you approve [C68]")
     return rep
 
 
 def check_reviewer_diversity(root: Path) -> Report:
-    """At least one reviewer must be a human or a model other than the drafting model(s). [E89,E135]"""
+    """At least one current review from a person or another model family; what `rosctl` did not record itself is shown as
+    not verified; copied reviews and shared sessions block. [E89, E135]"""
     rep = Report("reviewer diversity")
-    drafting = _model_keys([r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")
-                            if re.search(r"draft|writ|manuscript|paper|prose|section", r.get("purpose", ""), re.I)])
-    reviewers = []
     for p in sorted((root / "review").glob("REVIEW_*.md")):
-        m = _REVIEWER_LINE_RE.search(read_text(p))  # same forms as check_pre_review: '**Reviewer:**', '- Reviewer:'
-        if not m:
+        if not _REVIEWER_LINE_RE.search(read_text(p)):  # same forms as check_pre_review: '**Reviewer:**', '- Reviewer:'
             rep.block(f"{p.relative_to(root).as_posix()} must state 'Reviewer: <model id or human name>' [E89]")
-        else:
-            reviewers.append(_norm_model(m.group(1).strip().strip("*").strip()))
-    if reviewers and all(r in drafting for r in reviewers):
-        rep.block("every reviewer is the same model that drafted the paper; use a human or a different model family [E89,E135]")
+    blockers, warnings = rosreview.problems(root, read_manifest(root)[0], rosreview.drafting_models(root))
+    rep.blockers += blockers
+    rep.warnings += warnings
     return rep
 
 
@@ -1081,6 +1697,7 @@ def stage_human_review(root: Path, state: dict) -> Report:
             f"{roshuman.ROUNDS_REL} has no analysed round yet: review {roshuman.BRIEF_REL}, make any edits in your "
             f"editor, and run `rosctl human-review analyse` before signing off [C126]"
         )
+    rep.extend(check_ai_declaration(root))
     # Re-verify manuscript integrity after human edits so accidental breaks are caught before sign-off
     rep.extend(check_numbers(root))
     rep.extend(check_citations(root))
@@ -1122,6 +1739,8 @@ def stage_submission(root: Path, state: dict) -> Report:
     rep.extend(check_latex_submission(root))
     rep.extend(check_blind_review(root))
     rep.extend(check_scope(root))
+    rep.extend(check_ai_declaration(root))
+    rep.extend(check_attribution(root))
     rep.extend(check_ai_wording(root))
     rep.extend(check_academic_language(root, state))
     rep.extend(check_output_hygiene(root))
@@ -1153,6 +1772,8 @@ def stage_revision(root: Path, state: dict) -> Report:
         rep.block(f"{p} [C96]")
     rep.extend(_wrap("rebuttal truth", rosqa.check_rebuttal_changes(text, "\n".join(read_text(p) for p in manuscript_files(root)))))
     rep.extend(check_hermes_rules(root, stage="revision"))  # accepted lessons apply to the revised manuscript too [C125]
+    rep.extend(check_ai_declaration(root))
+    rep.extend(check_attribution(root))
     return rep
 
 
@@ -1214,20 +1835,29 @@ def current_stage(state: dict) -> str:
     return "DONE"
 
 
-def owned_by_later_stage(state: dict, stage: str, rel: str) -> bool:
+def decision_letter(root: Path) -> bool:
+    """The journal has answered: until then nobody may change the text the researcher signed. [C126]"""
+    text = read_text(root / "review/DECISION_LETTER.md")
+    return words(text) >= 20 and "<the decision letter, pasted unchanged>" not in text  # the letter's own <address> or 'TBD' is no blank
+
+
+def owned_by_later_stage(root: Path, state: dict, stage: str, rel: str) -> bool:
     """True when `rel` is also an input of a stage after `stage` that the project has already reached: that later
-    stage now owns the file (human_review owns manuscript/*.md after review is approved; revision owns it after
-    submission), so an edit there is judged by the later stage's own gate, approval and freeze, and does not make
+    stage now owns the file (human_review owns manuscript/*.md after review is approved; revision owns it once the
+    submission is approved and the journal's letter is there), so an edit there is judged by the later stage's own gate, approval and freeze, and does not make
     `stage`'s earlier pass or approval stale. Files no later reached stage reads (data/, analysis/, results/,
     figures, review/...) still invalidate `stage` at once."""
     cur = current_stage(state)
     reached = len(STAGES) if cur == "DONE" else STAGES.index(cur)
+    # a failed gate drops the later passes but not the owner's approvals: the stage after an approved one stays reached
+    reached = max([reached, *(STAGES.index(s) + 1 for s in state.get("approvals", {}))])
     after = STAGES.index(stage) + 1
-    return any(STAGES.index(st) <= reached for st in stages_reading(rel) if STAGES.index(st) >= after)
+    return any(STAGES.index(st) <= reached and (st != "revision" or decision_letter(root))
+               for st in stages_reading(rel) if STAGES.index(st) >= after)
 
 
-def unowned_changes(state: dict, stage: str, changed: List[str]) -> List[str]:
-    return [rel for rel in changed if not owned_by_later_stage(state, stage, rel)]
+def unowned_changes(root: Path, state: dict, stage: str, changed: List[str]) -> List[str]:
+    return [rel for rel in changed if not owned_by_later_stage(root, state, stage, rel)]
 
 
 def _walk_files(root: Path, base: str) -> List[str]:
@@ -1340,6 +1970,8 @@ def fingerprint(root: Path, stages: List[str], cache: Optional[Dict[str, str]] =
         for rel in stage_input_files(root, st, listing):
             if rel not in cache:
                 cache[rel] = protocol_hash(root) if rel == "protocol/PROTOCOL.md" else cached_sha256(root, rel, stored)
+                if rel == CLAIMS:
+                    cache[rel] += "+" + claims_digest(root)
             fp[rel] = cache[rel]
     save_hash_cache(root, stored)
     return _compact_fingerprint(fp)
@@ -1402,9 +2034,20 @@ def save_hash_cache(root: Path, stored: Dict[str, object]) -> None:
         pass  # a cache that cannot be written only costs time; the hashes above are still computed  # ros: allow-except cache write is optional by design
 
 
+CLAIMS = "ledgers/CLAIM_SUPPORT.csv"
+
+
+def claims_digest(root: Path) -> str:
+    """What the claim rows say, without the line numbers: text added above a claim moves it and changes nothing judged."""
+    rows = [{**r, "manuscript_location": re.sub(r":\d+$", "", r.get("manuscript_location") or "")} for r in read_csv(root / CLAIMS)]
+    return "said:" + hashlib.sha256(json.dumps(rows, sort_keys=True).encode("utf-8")).hexdigest()
+
+
 def changed_inputs(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
     a, b = _align_fingerprints(old, new)
-    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k))
+    # the claim ledger carries two digests, "file+said:..."; older records have the first alone
+    return sorted(k for k in set(a) | set(b) if a.get(k) != b.get(k) and not (
+        k == CLAIMS and set(a.get(k, "-").split("+")) & set(b.get(k, "").split("+"))))
 
 
 def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
@@ -1414,8 +2057,11 @@ def pass_changes(old: Dict[str, str], new: Dict[str, str]) -> List[str]:
 
 
 def manifest_entry_hash(entry: dict) -> str:
-    body = {k: v for k, v in entry.items() if k != "hash"}
+    body = {k: v for k, v in entry.items() if k not in ("hash", "sig")}  # the signature covers the hash
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+MANIFEST_HEAD = ".ros/manifest_head"  # how many entries, and the last hash: a chain alone cannot show a missing end
 
 
 def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
@@ -1423,9 +2069,10 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
     path = root / MANIFEST
     cache_key = str(path.resolve())
     stat_sig = ""
+    count, _, head = read_text(root / MANIFEST_HEAD).strip().partition(" ")  # read first: another process may append now
     if hash_cache_usable() and path.is_file():
         try:
-            stat_sig = _stat_key(path.stat())
+            stat_sig = f"{_stat_key(path.stat())} {count} {head}"
             with _MANIFEST_CACHE_LOCK:
                 hit = _MANIFEST_CACHE.get(cache_key)
             if hit is not None and hit[0] == stat_sig:
@@ -1433,7 +2080,7 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
         except OSError:
             stat_sig = ""
     entries, problems, prev = [], [], ""
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
     for n, line in enumerate(lines, 1):
         try:
             entry = json.loads(line)
@@ -1445,6 +2092,9 @@ def read_manifest(root: Path) -> Tuple[List[dict], List[str]]:
             break
         entries.append(entry)
         prev = entry["hash"]
+    if not problems and count.isdigit() and (len(entries) < int(count) or int(count) and entries[int(count) - 1]["hash"] != head):
+        problems.append(f"{MANIFEST} has lost entries at its end: {count} were recorded, {len(entries)} are there; "
+                        f"restore it together with ledgers/RUN_LOG.csv and {MANIFEST_HEAD} from the same git commit or backup")
     if stat_sig:
         with _MANIFEST_CACHE_LOCK:
             if cache_key not in _MANIFEST_CACHE and len(_MANIFEST_CACHE) >= _MANIFEST_CACHE_MAX:
@@ -1473,16 +2123,23 @@ def _append_manifest_locked(root: Path, event: str, stage: str, **fields) -> str
     entries, problems = read_manifest(root)
     if problems:
         raise SystemExit(f"error: {problems[0]}. Nothing was recorded; restore the file from git before continuing.")
-    entry = {"seq": len(entries) + 1, "at": now_utc(), "event": event, "stage": stage, "by": getpass.getuser(),
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "event": event, "stage": stage, "by": "rosctl",
              "commit": git_commit(root), "playbook": _playbook_hash(root, stage),
              "rules": {rel: sha256_file(root / rel) for rel in RULE_FILES if (root / rel).is_file()},
              "run_log": sha256_file(root / "ledgers/RUN_LOG.csv") if (root / "ledgers/RUN_LOG.csv").is_file() else "",
              **fields, "prev": entries[-1]["hash"] if entries else ""}
+    human = rosowner.needs_signature(entry, entries)
+    if human:  # never the login name: this ledger is shared with the project and may be read by a blind reviewer
+        entry["by"] = "researcher"
+        entry["signer"] = rosowner.public_key()
     entry["hash"] = manifest_entry_hash(entry)
+    if human:
+        entry["sig"] = rosowner.sign(entry["hash"])
     path = root / MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(entry, sort_keys=True) + "\n")
+    rosio.append_text(path, json.dumps(entry, sort_keys=True) + "\n")
+    if (root / ".ros").is_dir():
+        rosio.atomic_write_text(root / MANIFEST_HEAD, f"{entry['seq']} {entry['hash']}\n")
     with _MANIFEST_CACHE_LOCK:
         _MANIFEST_CACHE.pop(str(path.resolve()), None)
     return entry["hash"]
@@ -1493,10 +2150,231 @@ def approval_entry(entries: List[dict], stage: str, approval: dict) -> Optional[
                  and e.get("hash") == approval.get("manifest")), None)
 
 
+# Written only by rosctl, for every AI brain alike: after each write its SHA-256 goes into the manifest, so an edit by
+# hand, by a script or by an agent without deny rules is caught at the next gate. [C54, C82]
+SEALED_LEDGERS = ["ledgers/RUN_LOG.csv", OUTPUT_MANIFEST.as_posix(), rosrefs.LEDGER.as_posix(), rosrefs.DEP_LEDGER.as_posix()]
+SEAL = "seal"
+AI_USE = "ai-use"
+
+
+def recorded_seals(entries: List[dict]) -> Dict[str, str]:
+    seals: Dict[str, str] = {}
+    for e in entries:
+        if e.get("event") in {SEAL, rosowner.ADOPT}:
+            seals.update(e.get("seals", {}))
+    return seals
+
+
+def stage_now(root: Path) -> str:
+    """The stage a record belongs to; a finished project still gets records ('DONE' is not a stage)."""
+    try:
+        now = current_stage(load_state(root))
+        return now if now in STAGES else STAGES[-1]
+    except SystemExit:  # `rosctl migrate` works on a project whose state is still in the old format
+        return STAGES[0]
+
+
+def seal(root: Path, rels: List[str]) -> None:
+    append_manifest(root, SEAL, stage_now(root), seals={r: sha256_file(root / r) for r in rels})
+
+
+@contextlib.contextmanager
+def sealed(root: Path, rel: str, rewrite: bool = False):
+    """Hold the ledger's lock while the caller writes, then record what it holds now. A ledger somebody edited since the
+    last record is still written (no run is lost) but not sealed again, so the gate keeps reporting it. `rewrite`: the
+    caller replaces the whole file, so nothing of an edit survives."""
+    path, mark = root / rel, root / WRITING / Path(rel).name
+    with file_lock(path):
+        known = recorded_seals(read_manifest(root)[0]).get(rel)
+        cut = cut_off(root, rel, known)
+        if cut:  # on record for good: a made-up row must not enter this way unseen
+            append_manifest(root, INTERRUPTED, stage_now(root), file=rel, sha256=sha256_file(path), **({"rows": _rows_after_mark(root)} if rel == OUTPUT_MANIFEST.as_posix() else {}))
+        edited = known is not None and not rewrite and not cut and known != (sha256_file(path) if path.is_file() else "")
+        if not edited and not cut and (root / STATE_FILE).is_file():
+            mark.parent.mkdir(parents=True, exist_ok=True)
+            rosio.atomic_write_text(mark, str(path.stat().st_size if path.is_file() else 0))
+        try:
+            yield
+        except BaseException:
+            if read_text(mark).strip() == str(path.stat().st_size if path.is_file() else 0):  # refused before it wrote anything
+                mark.unlink(missing_ok=True)
+            raise
+        if not edited and path.is_file() and (root / STATE_FILE).is_file():
+            seal(root, [rel])
+        if not edited:
+            mark.unlink(missing_ok=True)
+
+
+INTERRUPTED = "interrupted"
+WRITING = ".ros/writing"  # one mark per ledger being written: its length before the new row
+
+
+def _rows_after_mark(root: Path) -> List[str]:
+    """Fingerprints of the output records that were added and never confirmed."""
+    data = (root / OUTPUT_MANIFEST).read_bytes()[int(read_text(root / WRITING / OUTPUT_MANIFEST.name)):]
+    return [hashlib.sha256(ln.encode("utf-8")).hexdigest() for ln in data.decode("utf-8", "replace").splitlines()]
+
+
+def cut_off(root: Path, rel: str, known: Optional[str]) -> bool:
+    """rosctl was stopped between adding a row and recording it: everything up to the mark is as recorded, and only whole
+    lines follow (before the first record: the header at most). The row is real: it is kept, named in every check, and recorded with the next one."""
+    before, path = read_text(root / WRITING / Path(rel).name).strip(), root / rel
+    if not before.isdigit() or not path.is_file() or rel in {rosrefs.LEDGER.as_posix(), rosrefs.DEP_LEDGER.as_posix()}:
+        return False  # those two are made anew by one command: nothing in them has to be taken on trust
+    data = path.read_bytes()
+    old, new = data[:int(before)], data[int(before):]
+    return bool(new) and new.endswith(b"\n") and (hashlib.sha256(old).hexdigest() == known if known else old.count(b"\n") <= rel.endswith(".csv"))
+
+
+def sealed_rows(root: Path, rel: str) -> List[Dict[str, str]]:
+    """The rows of a ledger as rosctl last wrote it; none if somebody edited it since."""
+    path = root / rel
+    intact = path.is_file() and recorded_seals(read_manifest(root)[0]).get(rel) == sha256_file(path)
+    return read_csv(path) if intact else []
+
+
+def ai_row_digest(row: Dict[str, str]) -> str:
+    return hashlib.sha256("\x1f".join(str(row.get(k) or "") for k in rosauto.AI_HEADER).encode("utf-8")).hexdigest()
+
+
+def log_ai_use(root: Path, row: Dict[str, str]) -> None:
+    """Add a row to AI_USAGE_LOG and remember it: rows may be added by hand, never taken out. [E75, E108]"""
+    rosauto.append_row(root / "ledgers/AI_USAGE_LOG.csv", rosauto.AI_HEADER, row)
+    append_manifest(root, AI_USE, stage_now(root), ai_row=ai_row_digest(row))
+
+
+def check_seals(root: Path, entries: List[dict]) -> Report:
+    """Files only rosctl may write still hold what rosctl wrote. [C54, C82]"""
+    rep = Report("protected files")
+    seals = recorded_seals(entries)
+    if ".ros/core/CONTROLS.csv" not in seals:
+        rep.block("the project's copy of the rules (.ros/core) has no seal from rosctl: run `rosctl migrate` once")
+    stopped = {rel for rel in SEALED_LEDGERS if cut_off(root, rel, seals.get(rel))}
+    for rel in sorted(stopped):
+        rep.warn(f"rosctl was stopped while it wrote {rel}: the last row is kept and is recorded with the next one. Look at it, and "
+                 f"run that command again if its result is missing")
+    unsure = {row for e in entries if e.get("event") == INTERRUPTED for row in e.get("rows", [])}
+    unsure |= set(_rows_after_mark(root)) if OUTPUT_MANIFEST.as_posix() in stopped else set()
+    loose = sorted(p for p, r in output_manifest(root).items() if r["row"] in unsure and (root / p).is_file()) if unsure else []
+    if loose:
+        rep.block(f"{', '.join(loose[:4])}: recorded while rosctl was being stopped, so nothing proves which command made {len(loose)} file(s): "
+                  f"run that command again [C54]")
+    signed = max((i for i, e in enumerate(entries) if e.get("event") == "approve"), default=-1)
+    for e in entries[signed + 1:]:
+        if e.get("event") == INTERRUPTED:
+            rep.warn(f"{e['file']}: a row was taken over on {e['at'][:16]} after rosctl had been stopped while writing. Before you approve, "
+                     f"compare the rows of about that time with their output files")
+    for rel in SEALED_LEDGERS:
+        if rel not in seals and rel not in stopped and (read_csv(root / rel) if rel.endswith(".csv") else read_text(root / rel).strip()):
+            how = {rosrefs.LEDGER.as_posix(): "run `rosctl verify-refs`", rosrefs.DEP_LEDGER.as_posix(): "run `rosctl verify-deps`"
+                   }.get(rel, "only `rosctl run` writes it")
+            rep.block(f"{rel} has rows that rosctl did not write: {how}. A project from before seals: "
+                      f"`rosctl owner-key adopt`")
+    for rel, sha in sorted(seals.items()):
+        now = sha256_file(root / rel) if (root / rel).is_file() else ""
+        if now != sha and rel not in stopped:
+            how = {"ledgers/REFERENCE_VERIFICATION.csv": "run `rosctl verify-refs` again",
+                   "ledgers/DEPENDENCY_VERIFICATION.csv": "run `rosctl verify-deps` again"}.get(
+                       rel, "restore it from git")
+            how = "run `rosctl migrate`" if rel.startswith(".ros/core/") else how
+            rep.block(f"{rel} was {'edited' if now else 'deleted'} outside rosctl: {how}. If the researcher changed it on "
+                      f"purpose: `rosctl owner-key adopt`")
+    allow = root / rosscope.SCOPE_ALLOWLIST
+    if allow.is_file() and not any(e.get("event") == rosowner.ADOPT and e.get("seals", {}).get(rosscope.SCOPE_ALLOWLIST)
+                                   == sha256_file(allow) for e in entries):
+        rep.block(f"{rosscope.SCOPE_ALLOWLIST} widens the agreed scope and the researcher has not signed it: "
+                  f"`rosctl owner-key adopt`, or delete the file [C129]")
+    have = {ai_row_digest(r) for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv")}
+    gone = [e for e in entries if e.get("event") == AI_USE and e.get("ai_row") not in have]
+    if gone:
+        rep.block(f"ledgers/AI_USAGE_LOG.csv lost or changed {len(gone)} recorded row(s) (first recorded {gone[0]['at']}): "
+                  f"the log of AI use stays complete; restore it from git [E75, E108]")
+    return rep
+
+
+def tests_lock_digest(lock: Dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(lock, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def recorded_tests_lock(entries: List[dict]) -> str:
+    """Digest of the test lock in force: set by the first analysis pass, changed only by a signed owner decision."""
+    digest = ""
+    for e in entries:
+        if e.get("tests_lock") and (not digest or e.get("event") in {"relock-tests", rosowner.ADOPT}):
+            digest = e["tests_lock"]
+    return digest
+
+
+def acknowledged_sources(entries: List[dict]) -> Dict[str, str]:
+    """Flagged files the owner cleared, with the SHA-256 that was read."""
+    acks: Dict[str, str] = {}
+    for e in entries:
+        if e.get("event") == "ack-injection":
+            acks[e.get("file", "")] = e.get("sha256", "")
+        elif e.get("event") == rosowner.ADOPT:
+            acks.update(e.get("injection_acks", {}))
+    return acks
+
+
+def check_owner_decisions(root: Path, state: dict, entries: List[dict]) -> Report:
+    """Every human-only decision carries the researcher's signature, and state.json claims none that is not in the
+    signed manifest. A decision written by a program, by any route, has no signature. [C53, C82]"""
+    rep = Report("owner signature")
+    unsigned, trusted = rosowner.unsigned_decisions(entries)
+    if unsigned:
+        rep.block(f"{len(unsigned)} human decision(s) in {MANIFEST} are not signed by the researcher "
+                  f"({rosowner.describe(unsigned)}). If the researcher took them (before signatures existed): "
+                  f"`rosctl owner-key adopt` in a real terminal. If not, they are void: `rosctl change`, then decide again")
+        others = {e.get("signer") for e in unsigned if e.get("sig")} - {trusted, "", None}
+        if others:
+            rep.block(f"{len(others)} other key(s) signed them ({', '.join(sorted(rosowner.fingerprint(k) for k in others))}); the key on this "
+                      f"computer is {rosowner.fingerprint(trusted)}. If you did not change your key, somebody replaced "
+                      f"{rosowner.key_path().with_suffix('.pub')}: restore it from your backup, and do not adopt")
+    lock = state.get("tests_lock")
+    digest = tests_lock_digest(lock) if lock else ""
+    if digest != recorded_tests_lock(entries):
+        rep.block(f"the test lock in {STATE_FILE.as_posix()} is not the one recorded in {MANIFEST}: the owner reviews the "
+                  f"tests and runs `rosctl relock-tests` (a project from before signatures: `rosctl owner-key adopt`) [E99]")
+    acks = acknowledged_sources(entries)
+    loose = sorted(f for f, sha in state.get("injection_acks", {}).items() if acks.get(f) != sha)
+    if loose:
+        rep.block(f"{', '.join(loose[:3])}: marked as safe without a signed decision; the owner reads the file and runs "
+                  f"`rosctl ack-injection <file>` [E107]")
+    rep.extend(check_seals(root, entries))
+    recorded = {e["hash"] for e in entries}
+    logged = {r.get("manifest") for r in read_csv(root / CHANGE_LOG)}
+    lost = [e for e in entries if e.get("event") == "change" and e["hash"] not in logged]
+    if lost:
+        rep.block(f"{CHANGE_LOG} has lost {len(lost)} row(s) (first: {lost[0].get('at', '')[:10]}, {lost[0].get('reason', '')[:60]}): restore the "
+                  f"file from git, or run `rosctl change` once: it writes them back. Every change of the study stays on record")
+    for st, done in state.get("passed", {}).items():
+        if done.get("manifest") not in recorded:
+            rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")
+    if trusted and not rosowner.public_key():
+        rep.warn(f"no owner key on this computer: decisions were checked against the key named in the project "
+                 f"({rosowner.fingerprint(trusted)}); compare it with the one the researcher gives you")
+    return rep
+
+
+def taken_back(entries: List[dict], stage: str, approval: dict) -> Optional[dict]:
+    """The later entry that reset this approval: an old state.json, or a command that ran at the same time, may still hold it."""
+    entry = approval_entry(entries, stage, approval)
+    return entry and next((e for e in entries[entry["seq"]:] if stage in (e.get("approvals_reset") or e.get("reset") or [])), None)
+
+
+def drop_taken_back(state: dict, entries: List[dict]) -> None:
+    for st in [s for s, a in state.get("approvals", {}).items() if taken_back(entries, s, a)]:
+        state["approvals"].pop(st)
+        state.get("passed", {}).pop(st, None)
+        if st == "human_review":
+            state.pop("human_review_freeze", None)
+
+
 def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[dict],
                              cache: Dict[str, str]) -> Report:
     """Each approval up to `upto` must be in the manifest, and what it judged must be unchanged. [C82, C83]"""
     rep = Report("approval integrity")
+    rep.extend(check_owner_decisions(root, state, entries))
     for st in STAGES[: STAGES.index(upto) + 1]:
         approval = state.get("approvals", {}).get(st)
         if approval is None:
@@ -1506,7 +2384,12 @@ def check_approval_integrity(root: Path, state: dict, upto: str, entries: List[d
             rep.block(f"{st} approval is not recorded in {MANIFEST} (edited by hand, or recorded before v2.0): the owner "
                       f"re-runs `rosctl approve {st}`")
             continue
-        changed = unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        undone = taken_back(entries, st, approval)
+        if undone:
+            rep.block(f"{st} approval was taken back on {undone['at'][:10]} ({undone['event']}: {str(undone.get('reason', ''))[:80]}) and is "
+                      f"still in {STATE_FILE.as_posix()}: `rosctl gate {st}` clears it; then the owner approves again")
+            continue
+        changed = unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                             fingerprint(root, approval_window(st), cache)))
         if changed:
             shown = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
@@ -1522,7 +2405,7 @@ _MEMO_CHECKS = ["check_quick_leak", "check_output_hygiene", "check_figure_consis
                 "check_academic_language", "check_stats_rigor", "check_stats_math", "check_presentation",
                 "check_numbers", "check_ledger_integrity", "check_human_review_lock", "check_claude_settings",
                 "check_citations", "check_captions", "check_analysis_hygiene", "check_cleaning_truth", "check_screening",
-                "check_eval_integrity", "check_blind_review", "check_recompute", "check_reviewer_diversity"]
+                "check_eval_integrity", "check_blind_review", "check_ai_declaration", "check_attribution", "check_recompute", "check_reviewer_diversity"]
 # Per thread / per context, never module-global: Studio serves requests from a ThreadingHTTPServer, and two
 # concurrent gate runs (or two projects) must not see each other's cached Reports.
 _MEMO: "contextvars.ContextVar[Optional[Dict[tuple, Report]]]" = contextvars.ContextVar("ros_gate_memo", default=None)
@@ -1577,13 +2460,20 @@ def _run_stage_checks(root: Path, state: dict, upto: str) -> Report:
         if st in APPROVAL_STAGES and st != upto and st not in state.get("approvals", {}):
             total.block(f"{st} needs owner approval: owner runs `rosctl approve {st}` in a real terminal")
         elif st in state.get("approvals", {}):
-            missing = [c for c in human_controls(root, st) if c not in state["approvals"][st].get("checklist", [])]
+            signed = approval_entry(entries, st, state["approvals"][st]) or {}  # state.json alone proves nothing
+            missing = [c for c in human_controls(root, st) if c not in signed.get("checklist", [])]
             if missing:
                 total.block(f"{st} approval predates the current human checklist (missing {missing}); owner must re-run "
                             f"`rosctl approve {st}`")
     total.extend(check_approval_integrity(root, state, upto, entries, {}))
     total.extend(check_checklist_overrides(root))
+    if state.get("proposal_approval"):  # from here on the profile is the owner's: the logged one counts
+        total.extend(check_writing_profile(root, state))
     total.extend(check_context_summary(root, upto))
+    # Several stages run the same check: name each problem once, under the latest stage that reports it.
+    for name in ("blockers", "warnings"):
+        once = {re.sub(r"^\[[^\]]*\] ", "", m): m for m in getattr(total, name)}
+        setattr(total, name, list(once.values()))
     return total
 
 
@@ -1619,6 +2509,10 @@ def checklist_overrides(root: Path) -> Tuple[List[Dict[str, str]], List[str]]:
             problems.append(f"{where}: removing a checklist item needs a reason of >= {MIN_OVERRIDE_REASON_WORDS} words")
         else:
             valid.append(row)
+    listed = {row.get("manifest") for row in read_csv(root / OVERRIDES)}
+    problems += [f"{OVERRIDES} has lost its row for '{e['event']} {e.get('item_id')}' ({e.get('stage')}, {e.get('at', '')[:10]}): restore "
+                 f"the file from git; an item leaves the checklist only through `rosctl checklist remove`"
+                 for e in entries if e.get("event") in {"checklist-add", "checklist-remove"} and e.get("hash") not in listed]
     return valid, problems
 
 

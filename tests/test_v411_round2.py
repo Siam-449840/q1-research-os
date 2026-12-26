@@ -170,6 +170,18 @@ class TestDoubleBlindChecks(ProjectCase):
         self.write("submission/TITLE_PAGE.md", "# T\n\n<!-- Write names on the next line like Jane Doe -->\n\nAlice Smith\n")
         self.assertEqual(roslatex._title_page_authors(self.proj), ["Alice Smith"])
 
+    def test_c137_authors_are_read_beside_their_affiliation_and_unknown_authors_block(self):
+        self.write("submission/JOURNAL_PROFILE.md", "- Review model: double-blind\n")
+        self.write("manuscript/manuscript.md", "# T\nA. Smith did the fieldwork.\n")
+        for line in ("A. Smith, Example University", "A. Smith and B. Jones, Department of Soil Science, New Delhi", "A. Smith (a@example.org)"):
+            self.write("submission/TITLE_PAGE.md", f"# T\n\n{line}\n")
+            self.assertIn("exposes author name 'A. Smith'", " ".join(roslatex.check_blind_review(self.proj).blockers), line)
+        self.write("submission/TITLE_PAGE.md", "# T\n\nDepartment of Soil Science, New Delhi\nA. Smith\n")
+        self.assertEqual(roslatex._title_page_authors(self.proj), ["A. Smith"])
+        for page in ("# T\n", "# T\n\nExample University\n"):
+            self.write("submission/TITLE_PAGE.md", page)
+            self.assertIn("no author name could be read", " ".join(roslatex.check_blind_review(self.proj).blockers))
+
     def test_c137_scans_latex_acknowledgements(self):
         self.blind()
         out = self.proj / "submission/out"

@@ -30,7 +30,7 @@ class TestChangeImpact(TestEndToEnd):
         self.s6_figures(); self.assert_gate("figures")
         self.s7_manuscript(); self.assert_gate("manuscript")
         self.s8_review(); self.approve("review")
-        quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
+        self.s10_declaration(); quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
         self.s9_submission(); self.approve("submission")
 
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
@@ -69,6 +69,9 @@ class TestChangeImpact(TestEndToEnd):
         self.approve("review")  # the owner judges the paper again; nothing earlier had to be redone
 
     def test_data_change_is_detected_without_naming_the_file_and_keeps_the_protocol(self):
+        old = {"analysis/a.py": "1"}  # a later stage may add a file; an edited or removed one voids the pass
+        self.assertEqual(rosctl.pass_changes(old, {**old, "analysis/figures.py": "2"}), [])
+        self.assertEqual(rosctl.pass_changes(old, {"analysis/a.py": "2"}), ["analysis/a.py"])
         card = self.proj / "data/DATA_CARD.md"
         card.write_text(card.read_text(encoding="utf-8") + "\nA second field season was added after review.\n", encoding="utf-8")
         code, out = self.change("--reason", "new field season added to the data")
@@ -113,7 +116,7 @@ class TestChangeImpact(TestEndToEnd):
         code, out = quiet(rosctl.main, ["verify"])
         self.assertEqual(code, 1)
         self.assertIn("line 2 breaks the hash chain", out)
-        self.assertIn("breaks the hash chain", self.gate("intake")[1])
+        self.assertRegex(self.gate("intake")[1], r"breaks the hash chain .*restore it from git \(`rosctl verify`")
         self.assertEqual(self.change("--reason", "anything at all here")[0], 1)
         self.assertEqual(self.gate("intake")[0], 1)
         path.write_text("\n".join(path.read_text(encoding="utf-8").splitlines()[:1] + ["{not json"]) + "\n", encoding="utf-8")  # a truncated write

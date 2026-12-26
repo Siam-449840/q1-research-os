@@ -18,7 +18,7 @@ drafts PROPOSAL.md from what it verified. Editing this file after intake has pas
 
 ## Setting and constraints
 
-<Discipline, region or population, deadline, budget, tools you cannot use.>
+<Discipline, region or population, deadline, budget, tools you cannot use, number of authors, US or UK English, "we" or passive voice, the smallest effect that would matter in practice.>
 
 ## Journal idea
 

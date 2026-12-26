@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,6 +42,37 @@ class TestReferenceVerification(unittest.TestCase):
     def test_nonexistent_doi_is_reported_not_found_to_stop_hallucinated_references(self):
         row = self.verify("title={Deep learning solves rice yield},\n doi={10.9999/fake.001}", {})
         self.assertEqual(row["status"], "not_found")
+
+    def test_a_real_doi_is_not_called_invented_when_the_metadata_service_fails(self):
+        row = self.verify("title={Any},\n doi={10.5281/zenodo.1}", {"api/handles/10.5281": (200, '{"responseCode": 1}')})
+        self.assertEqual(row["status"], "error_http_404")
+
+    def test_a_whole_article_gets_more_time_than_a_record(self):
+        for url, seconds in (("https://www.ebi.ac.uk/europepmc/webservices/rest/PMC1/fullTextXML", 75), ("https://api.crossref.org/works/10.1/x", 20)):
+            with mock.patch.object(rosrefs.urllib.request, "urlopen", side_effect=OSError) as opened, mock.patch.object(rosrefs.time, "sleep"):
+                rosrefs.http_fetch(url, {})
+            self.assertEqual(opened.call_args[1]["timeout"], seconds, url)
+
+    def test_near_names(self):
+        for a, b, near in (("akinbam", "akinbami", True), ("hansen", "hanson", True), ("rahman", "rehman", True), ("akinbami", "akinbam", True),
+                           ("li", "liu", False), ("wang", "wong", False), ("hansen", "hansen", False), ("hansen", "jensen", False), ("rahman", "haque", False)):
+            self.assertIs(rosrefs.near_name(a, b), near, (a, b))
+
+    def test_a_title_the_registry_keeps_in_two_fields_is_verified(self):
+        """ACM and Springer register 'ApacheJIT' and its subtitle apart; the BibTeX of the same registry joins them."""
+        meta = {"title": "ApacheJIT", "subtitle": ["a large dataset for just-in-time defect prediction"],
+                "issued": {"date-parts": [[2022]]}, "author": [{"family": "Keshavarz"}]}
+
+        def status(bib_title, **more):
+            fields = {"doi": "10.1145/3524842.3527996", "title": bib_title, "year": "2022", "author": "Keshavarz, Hossein"}
+            return rosrefs.verify_doi("k", fields, fake_fetch({"doi.org": (200, json.dumps({**meta, **more}).encode())}))
+        row = status("ApacheJIT: a large dataset for just-in-time defect prediction")
+        self.assertEqual((row["status"], row["registered_title"]),
+                         ("verified", "ApacheJIT: a large dataset for just-in-time defect prediction"))
+        self.assertEqual(status("ApacheJIT")["status"], "verified")
+        self.assertEqual(status("A survey of deep learning for code review")["status"], "title_mismatch")
+        self.assertEqual(status("ApacheJIT: a study of code review comments in industry")["status"], "title_mismatch")
+        self.assertEqual(status("ApacheJIT", subtitle=[], title="RETRACTED: ApacheJIT")["status"], "retracted")
 
     def test_real_doi_attached_to_wrong_title_is_a_mismatch(self):
         row = self.verify("title={Transformers predict wheat yield in Punjab},\n doi={10.1111/ecog.02881}",
@@ -206,6 +238,8 @@ class TestApprovalHardening(unittest.TestCase):
         self.assertIn("AI agent process", rosctl.approval_refusal({}, ["zsh", "claude", "Claude"], True))
         self.assertIn("AI agent process", rosctl.approval_refusal({}, ["bash", "language_server_macos_arm"], True))
         self.assertIn("interactive", rosctl.approval_refusal({}, ["zsh"], False))
+        # Antigravity's sandbox forbids `ps` (seen live 2026-12-23): an unreadable list is no proof of a person
+        self.assertIn("cannot be read", rosctl.approval_refusal({}, [], True))
 
     def test_plain_human_terminal_is_allowed(self):
         self.assertEqual(rosctl.approval_refusal({}, ["zsh", "login", "Terminal"], True), "")

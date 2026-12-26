@@ -128,6 +128,39 @@ SUGGESTIONS_CSV = ("id,severity,area,suggestion,why,evidence_citekey,quote,label
                    "S2,MINOR,impact,Name the end users,Editors ask who benefits,,,HYPOTHESIS,,\n")
 
 
+ARGUMENT_MAP = """# Argument map
+
+## H1
+
+- Gap: The size of the bias is unknown for a model moved to a new site. Evidence: @work00; @work01
+- Question: How much does random cross-validation overstate skill at a new site? Evidence: protocol/PROTOCOL.md
+- Method: Compare leave-site-out with random five-fold error of the same model. Evidence: protocol/PROTOCOL.md; analysis/model.py
+- Result: Leave-site-out error was higher, but the paired difference was uncertain. Evidence: group_cv_rmse; random_cv_rmse; p
+- Meaning: Random validation may look better than transfer to a new site. Evidence: results/metrics.json; @work01
+- Limit: Five synthetic sites say nothing about real farms. Evidence: data/DATA_CARD.md
+
+## Contributions
+
+- One paired estimate of the difference between the two validation designs. Results part: 3. Results
+"""
+
+COLD_ANSWER = """## 1. Problem
+Models are often checked in a way that may flatter them when they are used at a new site.
+
+## 2. Why it matters
+Somebody who trusts the flattering number would expect too much of the model at a new site.
+
+## 3. What was done
+The same model was checked with random folds and with whole sites left out, on five synthetic sites.
+
+## 4. What was found, with which numbers
+The error was {random_cv_rmse} with random folds and {group_cv_rmse} with sites left out; the difference was uncertain, p = {p}.
+
+## 5. What is not claimed
+The text says that the result cannot be extended to real farms because the sites are synthetic.
+"""
+
+
 def doi_of(key):
     i = int(key[4:])
     return GAP_DOIS[i] if i < len(GAP_DOIS) else f"10.5555/{key}"
@@ -165,7 +198,7 @@ class TestEndToEnd(ProjectCase):
         self.write("understanding/UNDERSTANDING.md", "# Understanding\n\n## Core concepts\n\n"
                    + "".join(f"- Concept {i}: definition and why it matters for validation [@{k}]\n" for i, k in enumerate(keys))
                    + "\n## In my own words\n\n" + PROSE * 12
-                   + "\n## What I do not know yet\n\n- how zones are delineated\n- reporting noise size\n- seasonal effects\n")
+                   + "\n## What I do not know yet\n\n- how zones are delineated\n- reporting noise size\n- how large seasonal effects are\n")
         self.write("review/PRE_REVIEW_understanding.md", "# Examiner\nReviewer: human: supervisor\nVerdict: proceed\n\n"
                    + "".join(f"Q{i}: why does random splitting mislead?\nA{i}: neighbouring plots share conditions.\n" for i in range(1, 6))
                    + PROSE * 8)
@@ -187,9 +220,10 @@ class TestEndToEnd(ProjectCase):
         registry = {f"doi.org/{doi_of(k)}": (200, json.dumps({"title": f"Title of {k}", "issued": {"date-parts": [[2020]]}})) for k in keys}
         registry["openalex"] = (200, '{"is_retracted": false}')
         rows = rosctl.rosrefs.verify_bib(rosctl.parse_bib(self.proj / "refs/refs.bib"), fetch=fake_fetch(registry), pause_s=0)
-        rosctl.rosrefs.write_ledger(self.proj, rows)
+        with rosctl.sealed(self.proj, rosctl.rosrefs.LEDGER.as_posix(), rewrite=True):  # as `rosctl verify-refs` does
+            rosctl.rosrefs.write_ledger(self.proj, rows)
         self.write("literature/NOVELTY_VERDICT.md", "# Novelty verdict\n\nRecommendation: proceed.\n\n" + PROSE * 8
-                   + "\n## Contrary evidence\n\n" + PROSE + "\n## Search limitations\n\n" + PROSE)
+                   + "\n## Contrary evidence\n\nOne study reports transfer across sites without loss of skill [@work05]. " + PROSE + "\n## Search limitations\n\n" + PROSE)
         self.pre_review("literature")
         self.gap_hunt("literature")
 
@@ -277,7 +311,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.write("analysis/fig1.py", FIGURE)
         self.run_logged("analysis/fig1.py")
         cap = (
-            "Figure 1. Root mean square error (t/ha) of the toy yield model across five folds "
+            "Figure 2. Root mean square error (t/ha) of the toy yield model across five folds "
             "under random (blue bars) and leave-site-out validation (source: analysis/fig1.py)."
         )
         self.write(
@@ -293,18 +327,18 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         text = textwrap.dedent(f"""\
             # Leave-site-out validation of a toy yield model
             ## Abstract
-            Random cross-validation gave RMSE {vals['random_cv_rmse']} whereas leave-site-out gave {vals['group_cv_rmse']} [Source: results/metrics.json].
+            How far does random cross-validation overstate the skill of a yield model at a new site? Random cross-validation gave RMSE {vals['random_cv_rmse']} whereas leave-site-out gave {vals['group_cv_rmse']} [Source: results/metrics.json]. The paired difference was uncertain (p = {vals['p']}). The five sites are synthetic, so the result cannot be extended to real farms.
             ## 1. Introduction
-            Spatial structure biases random validation [@work00].
+            Spatial structure biases random validation [@work00]. How large that bias is for a model that is moved to a new site has not been measured on data whose site effects are known. This study therefore asks how much random cross-validation overstates skill, and compares it with leave-site-out validation on the same five synthetic sites. It contributes one paired estimate of that difference.
 
             ![Study flowchart: data, validation designs, analysis, verification and outputs.](figures/fig1_cv_gap.svg)
 
             ## 2. Methods
-            Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`.
+            Ordinary least squares with leave-site-out and random five-fold validation, seed `20261114`. Skill is the root mean square error (RMSE).
             ## 3. Results
             Leave-site-out RMSE was {vals['group_cv_rmse']} versus {vals['random_cv_rmse']}, t(4) = {vals['t']}, p = {vals['p']}.
 
-            ![Figure 1. Root mean square error (t/ha) of the toy yield model across five folds under random (blue bars) and leave-site-out validation (source: analysis/fig1.py).](figures/fig1_cv_gap.svg)
+            ![Figure 2. Root mean square error (t/ha) of the toy yield model across five folds under random (blue bars) and leave-site-out validation (source: analysis/fig1.py).](figures/fig1_cv_gap.svg)
 
             We evaluated H1 with the paired test specified in the frozen protocol.
             ## 4. Discussion
@@ -317,19 +351,18 @@ Searched: scanned all ten closest works and every logged run for null or failed 
             Synthetic data are generated by the test.
             ## Code Availability
             All scripts are in analysis/.
-            ## Declaration of Generative AI Use
-            Claude Code drafted this text; the authors verified it.
             ## References
             """)
         self.write("manuscript/manuscript.md", text)
+        self.argument_map()
         self.write("ledgers/PROTOCOL_EXECUTION.csv", "analysis_id,description,status,results_file,locator,notes\n"
                    "A1,leave-site-out OLS RMSE,done,results/metrics.json,$.group_cv_rmse,\n"
                    "A2,random five-fold arm,done,results/metrics.json,$.random_cv_rmse,\n")
         self.write("ledgers/NUMBER_PROVENANCE.csv", "number_id,value,manuscript_location,results_file,locator,script,notes\n"
                    + "".join(f"{k},{v},Results,results/metrics.json,$.{k},analysis/model.py,\n" for k, v in vals.items()))
         self.write("ledgers/CLAIM_SUPPORT.csv", "claim_id,manuscript_location,claim_text,citekey,evidence_location,evidence_quote,support_level,checked_by\n"
-                   'c1,Intro,bias,work00,p. 2,"random splits were optimistic",supports,agent\n'
-                   'c2,Discussion,gap,work01,p. 5,"spatial gap observed",supports,agent\n')
+                   'c1,manuscript/manuscript.md:5,bias,work00,p. 2,"random splits were optimistic",supports,agent\n'
+                   'c2,manuscript/manuscript.md:18,gap,work01,p. 5,"spatial gap observed",supports,agent\n')
         before = rosctl.tracked_outputs(self.proj)  # stands in for `rosctl fetch-text` (needs network / pdftotext)
         self.write("literature/text/work00.txt", "ACCESS: full-text\nWe found that random splits were optimistic for clustered plots.")
         self.write("literature/text/work01.txt", "ACCESS: abstract-only\nA spatial gap observed across regions.")
@@ -341,16 +374,36 @@ Searched: scanned all ten closest works and every logged run for null or failed 
                    "2026-11-14T00:00:00Z,Claude Code,claude-opus-5-5,2026-11,drafting manuscript,prompts/p1.md,manuscript/manuscript.md,\n")
         return vals
 
+    def argument_map(self):
+        self.write(rosctl.ARGUMENT_MAP, ARGUMENT_MAP)
+
     def s8_review(self):
         for role in rosctl.REVIEW_ROLES:
             who = "human: owner" if role == "editor" else "gemini-3-pro"
             scores = "".join(f"SCORE|{d}|4|evidence in the text\n" for d in rosctl.RUBRIC_DIMENSIONS) if role == "editor" else ""
-            self.write(f"review/REVIEW_{role}_v1.md", f"# {role} review\nReviewer: {who}\n\n" + PROSE * 8 + "\n" + scores)
+            self.write(f"review/REVIEW_{role}_v1.md", f"# {role} review\nReviewer: {who}\n\n"
+                       + " ".join(f"{role} note{n}" for n in range(170)) + "\n" + scores)
         self.write("review/Q1_SCORECARD.csv", "dimension,score,evidence,reviewer\n" +
                    "".join(f"{d},4,see REVIEW files,reviewer-{d[:3]}\n" for d in rosctl.RUBRIC_DIMENSIONS))
         self.write("review/ISSUES.csv", "issue_id,reviewer,severity,location,issue,action,status,resolution_note\n"
                    "I1,methods,major,Sec 3,no uncertainty,added t-test,resolved,done\n")
         self.gap_hunt("review")
+        self.cold_read()
+
+    def cold_read(self):
+        """A person who saw only the packet answers; `rosctl` records which text they read."""
+        m = json.loads((self.proj / "results/metrics.json").read_text(encoding="utf-8"))
+        answer = self.proj.parent / "cold_answer.md"
+        answer.write_text(COLD_ANSWER.format(**{k: f"{m[k]:.3f}" for k in ("random_cv_rmse", "group_cv_rmse", "p")}), encoding="utf-8")
+        code, out = quiet(rosctl.main, ["cold-reader", "--answer", str(answer), "--reader", "human: colleague"])
+        self.assertEqual(code, 0, out)
+
+    def s10_declaration(self):
+        """The researcher writes the AI declaration in human_review; before that the paper holds nothing about it."""
+        ms = self.proj / "manuscript/manuscript.md"
+        ms.write_text(ms.read_text(encoding="utf-8").replace(
+            "## References", "## Declaration of Generative AI Use\nThe author used Claude Code for parts of the text and "
+                             "checked every part.\n## References"), encoding="utf-8")
 
     def s9_submission(self):
         self.write("submission/COVER_LETTER.md", "Dear Editor,\n\n" + PROSE * 8)
@@ -383,6 +436,8 @@ Searched: scanned all ten closest works and every logged run for null or failed 
         self.assertFalse(any("unverifiable" in w and "work00" in w for w in rosctl.check_citations(self.proj).warnings))
         self.s8_review(); self.approve("review")
         self.assertTrue((self.proj / "review/HUMAN_REVIEW_BRIEF.md").is_file())
+        self.assertIn("the AI declaration is not written yet", self.gate("human_review")[1])
+        self.s10_declaration()
         code, out = quiet(rosctl.main, ["human-review", "analyse"])
         self.assertEqual(code, 0, out)
         self.approve("human_review")
@@ -392,7 +447,7 @@ Searched: scanned all ten closest works and every logged run for null or failed 
                    "a paired test; please revise and resubmit within sixty days.\n")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
-        self.assert_gate("revision")
+        self.approve("revision")
         code, out = quiet(rosctl.main, ["status"])
         self.assertIn("Current stage: DONE", out)
 

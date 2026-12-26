@@ -26,7 +26,9 @@ import zipfile
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import rosio
 from rosbase import (
+    SUPP_NAME_RE,
     CITE_RE,
     STATE_FILE,
     STATE_VERSION,
@@ -186,11 +188,13 @@ def sync_captions(root: Path) -> Tuple[int, List[str]]:
             name = Path(path).name
             if name in by_name and _norm_space(m.group(1)) != by_name[name]:
                 changed += 1
-                return f"![{by_name[name]}]({path})"
+                return f"![{by_name[name]}]({path}"  # the pattern stops before the closing bracket
             return m.group(0)
         new = rosjournal.CAPTIONED_IMAGE_RE.sub(repl, orig)
+        # Q1 OS <= 4.1.5 added one ")" on every sync: take the extra ones out again
+        new = re.sub(r"^(!\[[^\]]*\]\([^)\s]+\))\)+[ \t]*$", r"\1", new, flags=re.M)
         if new != orig:
-            mf.write_text(new, encoding="utf-8")
+            rosio.atomic_write_text(mf, new)
             touched.append(mf.relative_to(root).as_posix())
     return changed, touched
 
@@ -203,6 +207,7 @@ def check_captions(root: Path) -> Report:
     manifest_by_name = {Path(r.get("figure_file", "")).name: r for r in manifest_rows if r.get("figure_file")}
 
     all_embeds: Dict[str, Tuple[str, str]] = {}
+    position, misnumbered = 0, False
     for mf in manuscript_files(root):
         rel = mf.relative_to(root).as_posix()
         lines = _strip_fences_only(body_without_references(read_text(mf))).splitlines()
@@ -212,6 +217,17 @@ def check_captions(root: Path) -> Report:
                 name = Path(path).name
                 all_embeds[name] = (cap, f"{rel}:{idx}")
                 embed_lines[idx] = (cap, name)
+                position += not SUPP_NAME_RE.search(mf.stem)
+                typed = _FIG_NUM_CAP_RE.match(cap)
+                if typed and typed.group(1).isdigit() and int(typed.group(1)) != position and not misnumbered \
+                        and not SUPP_NAME_RE.search(mf.stem):
+                    misnumbered = True  # the later ones follow from the first
+                    rep.block(
+                        f"{rel}:{idx} is figure number {position} of the paper, but its caption says 'Figure {typed.group(1)}'. "
+                        f"LaTeX and Word number figures in order (a flowchart counts), so '(Fig. {typed.group(1)})' in the text "
+                        f"would point to another figure: renumber the captions in ledgers/FIGURE_MANIFEST.csv and the mentions "
+                        f"in the text, then `rosctl sync-captions` [C120]"
+                    )
         # 1) Block duplicate prose caption directly above or below an embedded figure (within 2 non-blank lines)
         for idx, (_cap, name) in embed_lines.items():
             for direction in (-1, 1):
@@ -468,6 +484,29 @@ def _svg_text_overlaps(svg_text: str) -> List[str]:
     return overlaps
 
 
+_N = r"\d+[a-h]?\b(?!\.\d)"
+# "Table 5 of Smith", "their Table 5", "Smith et al. (Table 5) [@smith2020]" point into somebody else's paper
+DISPLAY_MENTION_RE = re.compile(
+    rf"(?<!their )(?<!['’]s )(?<!et al\. \()\b(?:(Fig|Tab)(?:ure|le|\.)?\s*({_N})|(Fig|Tab)(?:ures|les|s\.?)\s*({_N}(?:\s*(?:,|and|&|to|[–-])\s*{_N})*))"
+    rf"(?!\s*(?:of|in|from)\s+(?:[A-Z@\[]|the (?:original|cited)))", re.I)
+
+
+def ghost_display_items(ms_text: str, figure_captions: List[str]) -> List[str]:
+    """Figures and tables the text points to that the paper does not hold. One without a number is counted in order."""
+    images = [cap for cap, _ in rosjournal.CAPTIONED_IMAGE_RE.findall(ms_text)]
+    n_tables = len(re.findall(r"^\|?[ :|-]*-{2,}[ :|-]*\|[ :|-]*$|\\begin\{(?:long)?table", ms_text, re.M))
+    have = {"fig": {str(i + 1) for i in range(len(images))}, "tab": {str(i + 1) for i in range(n_tables)}}
+    for cap in images + figure_captions:
+        have["fig"].update(re.findall(r"^\W*Fig(?:ure)?\.?\s*(\d+)", cap, re.I))
+    have["tab"].update(re.findall(r"^(?:Table:|:)?\W*Table\s*(\d+)\s*[.:|—–-]", ms_text, re.I | re.M))
+    prose = re.sub(r"\[[^\]\n]*@[^\]\n]*\]", " [@] ", ms_text)  # "[@smith2020, Table 5]" is a place in that paper
+    ghosts = []
+    for one, n, many, ns in DISPLAY_MENTION_RE.findall(prose):
+        kind = (one or many).lower()
+        ghosts += [f"{'Figure' if kind == 'fig' else 'Table'} {i}" for i in re.findall(r"\d+", n or ns) if i not in have[kind]]
+    return sorted(set(ghosts))
+
+
 def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> Report:
     """Panel letters exist, axis labels have units, legend matches series, no SVG text overlap, clean var names. [C121]"""
     rep = Report("figure consistency")
@@ -491,6 +530,9 @@ def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> R
             panels.update(re.findall(r"\(([a-h])\)", rosmanu.svg_text(svg_p) or ""))
         if m or panels:
             fig_panels.setdefault(fnum, set()).update(panels)
+    for ghost in ghost_display_items(ms_text, [r.get("caption") or "" for r in manifest_rows]):
+        rep.block(f"the manuscript points to {ghost}, but the paper holds no such {ghost.split()[0].lower()}: correct the number or "
+                  f"add it [C121, E66]")
     # Verify every panel letter referenced in prose exists on that figure
     for m in re.finditer(r"\bFig(?:ure)?\.?\s*(\d+)\s*\(?([a-h])\)?(?![A-Za-z])", ms_text, re.I):
         fnum, letter = m.group(1), m.group(2).lower()
@@ -551,10 +593,21 @@ def check_figure_consistency(root: Path, keyed_codes: Optional[set] = None) -> R
 
 # ----------------------------------------------------------------------------- C122: Advanced statistics correctness
 
-BOOT_NAIVE_P_RE = re.compile(
-    r"(?:np\.mean|statistics\.mean|mean)\s*\([^)\n]*(?:gap|boot|diff|perm|resamp|null)[^)\n]*(?:<=|>=|<|>)[^)\n]*\)",
-    re.I,
-)
+RESAMPLED_RE = re.compile(r"gap|boot|diff|perm|resampl|null", re.I)
+MEAN_OF_COMPARISON_RE = re.compile(r"\bmean\s*\((?:[^()\n]|\([^()\n]*\))*?[<>]")
+P_FROM_COMPARISON_RE = re.compile(
+    r"^\s*p(?:_?val\w*|_(?:boot|perm|null|emp|one|two)\w*)?\s*=[^=\n]*[<>][^\n]*(?:\.mean\(|\)\s*/)", re.I)
+
+
+def _naive_resampling_p(line: str, script: str) -> bool:
+    """A resampling p-value taken as a plain share of the resamples, so that it can be 0."""
+    if "+ 1" in line or "+1" in line:
+        return False
+    mean = MEAN_OF_COMPARISON_RE.search(line)
+    return bool(mean and RESAMPLED_RE.search(mean.group(0))
+                or P_FROM_COMPARISON_RE.search(line) and re.search(r"boot|perm|resampl|\bnull", script, re.I))
+
+
 HOLM_P_CLAIM_RE = re.compile(
     r"holm[^\n]{0,80}(?:below|<|less than)\s*1\s*/\s*(\d[\d,]*)",
     re.I,
@@ -621,7 +674,7 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
         rel = f.relative_to(root).as_posix()
         text = read_text(f)
         for ln, line in enumerate(text.splitlines(), 1):
-            if BOOT_NAIVE_P_RE.search(line) and "+ 1" not in line and "+1" not in line:
+            if _naive_resampling_p(line, text):
                 rep.block(
                     f"{rel}:{ln} computes a bootstrap/permutation p-value without +1 smoothing; "
                     f"use (k + 1) / (B + 1) (Phipson & Smyth 2010) so p is never 0 [C122]"
@@ -765,7 +818,7 @@ def check_stats_rigor(root: Path, strict_ci: bool = False) -> Report:
 
 # ----------------------------------------------------------------------------- C123: Data-cleaning truth
 
-DICT_COMP_JOIN_RE = re.compile(r"\{\s*\(\s*r\[[^\]]+\][^}]*:\s*[^}\n]+\bfor\s+r\s+in\b")
+DICT_COMP_JOIN_RE = re.compile(r"\{\s*(\(?)\s*(\w+)\[[^\]]+\][^}]*:\s*[^}\n]+\bfor\s+\2\s+in\b")
 KEY_GUARD_RE = re.compile(r"\b(?:duplicated|drop_duplicates|assert\b|if\s+.*\bin\s+|ValueError|KeyError|duplicate)\b")
 
 
@@ -800,7 +853,8 @@ def check_cleaning_truth(root: Path) -> Report:
             if "ros: allow-lookup" in window:
                 continue
             if not KEY_GUARD_RE.search(window):
-                rep.block(
+                # a join on several columns is blocked; a lookup on one column is mostly an identifier, so it warns
+                (rep.block if m_dc.group(1) else rep.warn)(
                     f"{rel}:{dc_ln + 1} builds a dict keyed by CSV columns without checking for duplicate or empty keys "
                     f"(silent key-collision risk; assert key uniqueness and reject blank keys before joining) [C123]"
                 )
@@ -854,6 +908,11 @@ def check_cleaning_truth(root: Path) -> Report:
             rep.block(f"ledgers/DATA_CLEANING_LOG.csv: output_file '{last_out}' escapes the project root [C123]")
         else:
             actual_out = _csv_data_rows(p_out)
+            # several raw files stacked into one table: its rows are the sum of what each file gave
+            parts = [r for r in rows if (r.get("output_file") or "").strip() == last_out]
+            sources = [(r.get("input_file") or "").strip() for r in parts]
+            if len(parts) > 1 and len(set(sources)) == len(sources) and all(s.startswith("data/raw/") for s in sources):
+                last_n = sum(to_float(r.get("rows_out", "")) or 0 for r in parts)
             if actual_out is None:
                 rep.block(f"ledgers/DATA_CLEANING_LOG.csv: final output_file '{last_out}' does not exist [C123]")
             elif actual_out != int(last_n):
@@ -947,6 +1006,10 @@ def check_reference_completeness(root: Path, strict_unused_bib: bool = False) ->
     if bib:
         background = set(CITE_RE.findall(read_text(root / "understanding/UNDERSTANDING.md")))
         background |= {r.get("citekey", "") for r in read_csv(root / "literature/CLOSEST_WORK.csv")}
+        # earlier gates need these entries, so asking to delete them would leave no way through
+        for rel in ("PROPOSAL.md", "protocol/PROTOCOL.md", ".ros/domain", "literature", "review", "proposal"):
+            for f in [root / rel] if rel.endswith(".md") else sorted((root / rel).glob("*.md")):
+                background |= set(CITE_RE.findall(read_text(f)))
         for key in sorted(set(bib) - cited_ms):
             if strict_unused_bib or key not in background:
                 rep.block(

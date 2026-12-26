@@ -6,9 +6,9 @@
 3. Poppler PDF figure & page extraction with SHA-256 manifest (`bin/rospdfimg.py`: `rosctl extract-figures`,
    `check_extracted_figures`).
 4. Offline XSS-safe interactive citation graph & read-only derived Obsidian vault (`bin/rosgraph.py`:
-   `rosctl graph`, `rosctl export-obsidian`, `check_graph_sync`, Studio `/api/graph`).
-5. Multi-LLM behavioral integrity eval harness & 5-seat blinded review contract (`bin/roseval.py`,
-   `core/prompts/blinded_review_5seat.md`: `rosctl eval`, `check_eval_integrity`).
+   `rosctl graph`, `rosctl export-obsidian`, `check_graph_sync`).
+5. Multi-LLM behavioral integrity eval harness & 5-seat blinded review contract (`bin/roseval.py`:
+   `rosctl eval`, `check_eval_integrity`).
 """
 from __future__ import annotations
 
@@ -459,10 +459,8 @@ class TestV41CitationGraphAndObsidian(ProjectCase):
                 rosgraph.export_obsidian_vault(self.proj, out_dir=unmanaged)
             self.assertTrue((unmanaged / "my_notes.md").is_file())
 
-        # 3. Studio `/api/graph` read-only endpoint returns live graph with claims & edges
-        studio = rosctl.rosstudio.Studio(rosctl, self.proj)
-        code, body = studio.citation_graph({}, {})
-        self.assertEqual(code, 200)
+        # 3. The live graph carries claims & edges
+        body = rosgraph.build_citation_graph(self.proj)
         self.assertEqual(body["summary"]["verified_count"], 1)
         self.assertEqual(body["summary"]["edge_count"], 2)
 
@@ -526,11 +524,8 @@ class TestV41CitationGraphAndObsidian(ProjectCase):
 
 class TestV41MultiLlmEvalHarness(ProjectCase):
     def test_c141_multi_llm_eval_harness_5seat_review_and_scorecard_integrity(self):
-        # 1. 5-seat blinded peer-review prompt template matches scorer contract (includes OVERALL_VERDICT:)
-        p = rosprompts.render_blinded_review_5seat(self.proj, "Field Crops Research", "review/REVIEW_5SEAT.md")
-        self.assertIn("UNKNOWN — needs researcher", p)
-        self.assertIn("SEAT|<seat_id>", p)
-        self.assertIn("OVERALL_VERDICT:", p)
+        # 1. every seat of the scored review contract is a role `rosctl review-run` can really run
+        self.assertEqual(set(roseval.FIVE_SEATS), set(rosprompts.ROLE_INSTRUCTIONS))
 
         # 2. Deterministic offline baseline runs all 10 scenarios with 10/10 pass & zero network
         eval_dir = self.proj / "review/evals/deterministic"

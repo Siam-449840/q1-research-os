@@ -60,7 +60,7 @@ Assemble a verified, journal-compliant submission package — **LaTeX-first** wh
    rosctl packet submission
    ```
    - **If `rosctl report` or `rosctl gate submission` fails:** fix every reported blocker and re-run.
-6. STOP and hand `review/PACKET_submission.md`, `submission/FINAL_REPORT.md`, and `submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md` to the researcher for `rosctl approve submission` (`H22`–`H26`, `H28`). **The researcher uploads and submits the manuscript personally in their own browser.**
+6. STOP and hand `review/PACKET_submission.md`, `submission/FINAL_REPORT.md`, and `submission/out/HUMAN_SUBMISSION_PLAYBOOK.md` to the researcher for `rosctl approve submission` (`H22`–`H26`, `H28`). **The researcher uploads and submits the manuscript personally in their own browser.**
 
 ## Worked Example
 

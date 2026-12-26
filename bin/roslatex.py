@@ -34,10 +34,12 @@ import zipfile
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
+import rosio
 from rosbase import (
     CITE_RE,
     Report,
     now_utc,
+    placeholders,
     read_csv,
     read_text,
     sha256_file,
@@ -45,7 +47,9 @@ from rosbase import (
 )
 from roschecks import body_without_references, manuscript_files, parse_bib
 import rosjournal
+import rosmanu
 import rosreq
+import rossetup
 
 # --------------------------------------------------------------------------- Official publisher template catalog
 
@@ -124,6 +128,11 @@ TEMPLATE_CATALOG: Dict[str, Dict[str, object]] = {
     },
 }
 
+# A publisher without an entry above: plain LaTeX, which looks like no publisher, never another publisher's class
+PLAIN_ARTICLE: Dict[str, object] = {"publisher": "none (plain LaTeX)", "source_url": "https://ctan.org/pkg/latex-base",
+                                    "doc_class": "article", "class_options": "12pt", "bib_style": "unsrtnat",
+                                    "required_files": [], "frontmatter": False}
+
 STANDARD_TEX_CLASSES = {"article", "report", "book", "letter", "memoir", "scrartcl", "revtex4-2", "revtex4-1"}
 TEMPLATE_SOURCE_REL = "submission/TEMPLATE_SOURCE.csv"
 TEMPLATE_SOURCE_HEADER = ["publisher", "template_id", "source_url", "version", "file", "sha256", "retrieved_utc"]
@@ -185,7 +194,21 @@ def _guess_template_id(root: Path) -> str:
     for tid, meta in TEMPLATE_CATALOG.items():
         if tid.lower() in raw or str(meta["publisher"]).lower() in pub:
             return tid
-    return "elsarticle"
+    # a class the researcher installed with `rosctl template fetch <id> --url ... --from ...`
+    own = next((r["template_id"] for r in read_csv(root / TEMPLATE_SOURCE_REL)
+                if (r.get("file") or "").endswith(".cls") and r.get("template_id")), "")
+    return own or "article"
+
+
+def _template_meta(root: Path, tid: str) -> Dict[str, object]:
+    if tid in TEMPLATE_CATALOG:
+        return TEMPLATE_CATALOG[tid]
+    files = [Path(r["file"]) for r in read_csv(root / TEMPLATE_SOURCE_REL) if r.get("template_id") == tid and r.get("file")]
+    cls, bst = ([f.stem for f in files if f.suffix == ext] for ext in (".cls", ".bst"))
+    if tid != "article" and not cls:
+        raise ValueError(f"template {tid!r} is not installed: run `rosctl template fetch {tid} --url <publisher page> "
+                         "--from <archive>`, or leave --template out")
+    return {**PLAIN_ARTICLE, **({"doc_class": cls[0], "class_options": ""} if cls else {}), **({"bib_style": bst[0]} if bst else {})}
 
 
 # --------------------------------------------------------------------------- Official template installation & provenance
@@ -200,7 +223,7 @@ def _write_asset_checked(dst_dir: Path, name: str, data: bytes, seen: set, total
     out = dst_dir / name
     if out.is_symlink():
         raise ValueError(f"refusing to write through symlink: {out}")
-    out.write_bytes(data)
+    rosio.atomic_write_bytes(out, data)
     seen.add(name)
     total_bytes[0] += len(data)
     return out
@@ -277,7 +300,7 @@ def install_template(
     if chosen is None:
         for cand in (
             Path(os.environ.get("Q1_TEMPLATE_CACHE", "")) / template_id if os.environ.get("Q1_TEMPLATE_CACHE") else None,
-            Path.home() / ".local" / "share" / "q1-research-os" / "templates" / template_id,
+            rossetup.data_dir() / "templates" / template_id,
         ):
             if cand and cand.exists():
                 chosen = cand
@@ -308,16 +331,10 @@ def install_template(
         }
     target = root / TEMPLATE_SOURCE_REL
     target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(f".{secrets.token_hex(4)}.tmp")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=TEMPLATE_SOURCE_HEADER, lineterminator="\n")
-            w.writeheader()
-            w.writerows(sorted(existing.values(), key=lambda r: r["file"]))
-        os.replace(tmp, target)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    with rosio.atomic_open(target) as fh:
+        w = csv.DictWriter(fh, fieldnames=TEMPLATE_SOURCE_HEADER, lineterminator="\n")
+        w.writeheader()
+        w.writerows(sorted(existing.values(), key=lambda r: r["file"]))
     return list(existing.values())
 
 
@@ -427,7 +444,8 @@ def check_em_compliance(folder: Path, strict_no_pdf_dup: bool = False, allow_ren
 
     # what TeX itself writes beside the .tex is never uploaded (build_submission_pack leaves it out)
     files = [p for p in sorted(folder.iterdir()) if p.is_file() and p.name not in EM_SKIP_NAMES and not p.name.startswith(".")
-             and p.suffix.lower() not in PACK_SKIP_EXTS]
+             and p.suffix.lower() not in PACK_SKIP_EXTS
+             and not (allow_render_pages and p.suffix.lower() == ".docx")]  # the supervisor's Word copy is never packed
     stems: Dict[str, List[str]] = {}
     for p in files:
         name = p.name
@@ -507,7 +525,7 @@ def write_em_upload_order(folder: Path) -> Path:
         lines.extend(f"  - {item}" for item in (items or ["(none in this submission)"]))
         lines.append("")
     out = folder / "UPLOAD_ORDER.txt"
-    out.write_text("\n".join(lines), encoding="utf-8")
+    rosio.atomic_write_text(out, "\n".join(lines))
     return out
 
 
@@ -656,6 +674,26 @@ def _bib_ascii(text: str) -> str:
     return _BIB_MONTH_RE.sub(lambda m: m.group(1) + m.group(2).lower(), "".join(out))
 
 
+_TITLE_CASE_SMALL = {"between", "through", "without", "against", "during", "within", "across", "versus", "toward", "towards"}
+
+
+def _keep_capitals(title: str) -> str:
+    """Most styles print titles in lower case ('mauna loa', 'co2'): brace names and acronyms so that they keep theirs."""
+    words = title.split(" ")
+    # Title Case Leaves No Long Word In Lower Case; there a capital says nothing about a name
+    title_case = not any(len(w) > 5 and w.isalpha() and w.islower() and w not in _TITLE_CASE_SMALL for w in words[1:])
+    out = []
+    for i, w in enumerate(words):
+        acronym = sum(c.isupper() for c in w) > 1 or re.match(r"[A-Z]\d", w)
+        name = not title_case and i and w[:1].isupper() and not words[i - 1].endswith((".", ":", "?"))
+        out.append(f"{{{w}}}" if acronym or name else w)
+    return " ".join(out)
+
+
+_BIB_TITLE_RE = re.compile(r"(\btitle\s*=\s*\{)([^{}\\$]*)(\})", re.I)
+_BIB_DOI_URL_RE = re.compile(r"\burl\s*=\s*[{\"]https?://(?:dx\.)?doi\.org/[^}\"]*[}\"]\s*,?\s*", re.I)
+
+
 def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
     bib_path = root / "refs/refs.bib"
     raw = read_text(bib_path)
@@ -664,8 +702,11 @@ def _filter_cited_bib(root: Path, cited_keys: set, dst: Path) -> int:
     for m in re.finditer(r"(@\w+\s*\{\s*([^,\s]+)\s*,.*?(?=\n@\w+\s*\{|\Z))", raw, re.S):
         block, key = m.group(1).strip(), m.group(2).strip()
         if key in cited_keys and key in entries:
+            block = _BIB_TITLE_RE.sub(lambda t: t.group(1) + _keep_capitals(t.group(2)) + t.group(3), block, count=1)
+            if re.search(r"\bdoi\s*=", block, re.I):  # the same address would be printed twice
+                block = _BIB_DOI_URL_RE.sub("", block)
             kept.append(block)
-    dst.write_text(_bib_ascii("\n\n".join(kept)) + ("\n" if kept else ""), encoding="utf-8")
+    rosio.atomic_write_text(dst, _bib_ascii("\n\n".join(kept)) + ("\n" if kept else ""))
     return len(kept)
 
 
@@ -745,6 +786,18 @@ def _marked_authors(lines: Sequence[str]) -> Tuple[List[Tuple[str, str, bool]], 
     return authors, affils
 
 
+def _flowchart_tex(spec: dict) -> List[str]:
+    """The study flowchart set by LaTeX itself: pdfLaTeX cannot place the .svg, and this way its fonts are embedded."""
+    boxes = []
+    for i, lane in enumerate(spec["lanes"]):
+        rgb = [int(rosmanu.FLOW_FILLS[i % len(rosmanu.FLOW_FILLS)][k:k + 2], 16) for k in (1, 3, 5)]
+        tint = ",".join(str(round(255 - 0.18 * (255 - c))) for c in rgb)  # the same tint as in the .svg
+        items = r"\\".join(r"\textbullet\ " + _tex_escape(str(it)) for it in lane.get("items", []))
+        boxes.append(rf"\fcolorbox[RGB]{{136,136,136}}{{{tint}}}{{\begin{{minipage}}[c][8.5\baselineskip][c]{{9em}}\raggedright"
+                     rf"\centerline{{\textbf{{{_tex_escape(str(lane.get('label', '')))}}}}}\smallskip {items}\end{{minipage}}}}")
+    return [r"\resizebox{\linewidth}{!}{%", "%\n\\ $\\rightarrow$\\ %\n".join(boxes) + "%", "}"]
+
+
 def export_latex(
     root: Path,
     template_id: str = "",
@@ -754,7 +807,7 @@ def export_latex(
 ) -> Dict[str, object]:
     """Faithfully convert checked main Markdown manuscript + ledgers into Aries-EM-compliant official-template LaTeX."""
     tid = template_id or _guess_template_id(root)
-    meta = TEMPLATE_CATALOG.get(tid, TEMPLATE_CATALOG["elsarticle"])
+    meta = _template_meta(root, tid)
     out = out_dir or (root / "submission/out")
     out.mkdir(parents=True, exist_ok=True)
 
@@ -781,6 +834,10 @@ def export_latex(
         for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv") if r.get("figure_file")
     }
 
+    flow_specs = {Path(r["figure_file"]).name: rosmanu.load_flow_spec(root / r["script"])
+                  for r in read_csv(root / "ledgers/FIGURE_MANIFEST.csv")
+                  if (r.get("script") or "").endswith(".json") and r.get("figure_file") and (root / r["script"]).is_file()}
+
     title_page = read_text(root / "submission/TITLE_PAGE.md")
     tm = re.search(r"^#\s+(.+)$", title_page or clean_md, re.M)
     title = tm.group(1).strip() if tm else "Untitled Manuscript"
@@ -798,10 +855,13 @@ def export_latex(
     doc_class = str(meta["doc_class"])
     class_opts = str(meta["class_options"])
     bib_style = str(meta["bib_style"])
-    if tid == "elsarticle" and re.search(r"author[\s-]*(?:year|date)|harvard", rosjournal.parse_profile(
-            read_text(root / "submission/JOURNAL_PROFILE.md")).get("reference style", ""), re.I):
+    author_year = re.search(r"author[\s-]*(?:year|date)|harvard", rosjournal.parse_profile(
+            read_text(root / "submission/JOURNAL_PROFILE.md")).get("reference style", ""), re.I)
+    if tid == "elsarticle" and author_year:
         bib_style, class_opts = "elsarticle-harv", class_opts + ",authoryear"  # the profile's style, not the numbered default
-    cite_cmd = "citep" if tid == "elsarticle" and "harv" in bib_style else "cite"
+    if tid == "article" and author_year:
+        bib_style = "plainnat"
+    cite_cmd = "citep" if bib_style in {"elsarticle-harv", "plainnat"} else "cite"
     use_frontmatter = bool(meta.get("frontmatter"))
 
     opts_str = f"[{class_opts}]" if class_opts else ""
@@ -809,10 +869,12 @@ def export_latex(
         f"\\documentclass{opts_str}{{{doc_class}}}",
         r"\usepackage[utf8]{inputenc}",
         r"\usepackage[T1]{fontenc}",
-        *([r"\renewcommand{\rmdefault}{ptm}"] if tid == "elsarticle" else []),  # Times; other classes set their own font
+        *([r"\renewcommand{\rmdefault}{ptm}"] if tid in {"elsarticle", "article"} else []),  # Times; other classes set their own font
+        *([r"\usepackage[%s]{natbib}" % ("authoryear,round" if author_year else "numbers,sort&compress")] if tid == "article" else []),
         r"\usepackage{textcomp}",
         r"\usepackage{amsmath,amssymb}",
         r"\usepackage{graphicx}",
+        *([r"\usepackage{xcolor}"] if flow_specs else []),
         r"\usepackage{booktabs,array,tabularx}",
         *SUPERSCRIPT_FIX,
         r"\usepackage[hidelinks]{hyperref}",
@@ -845,6 +907,7 @@ def export_latex(
         lines += [
             rf"\title{{{_tex_escape(title)}}}",
             rf"\author{{{_tex_escape(author_str)}" + (rf" \\ {_tex_escape(affil_str)}" if affil_str else "") + "}",
+            *([r"\date{}"] if tid == "article" else []),
             r"\maketitle",
         ]
 
@@ -920,6 +983,7 @@ def export_latex(
                 in_list = False
             alt_cap, raw_target = fm.group(1).strip(), fm.group(2).strip()
             src = _resolve_project_figure(root, raw_target)
+            flow = flow_specs.get(Path(raw_target).name) if src.suffix.lower() == ".svg" else None
             if src.suffix.lower() in {".png", ".svg"}:
                 for pref in (".pdf", ".eps"):
                     cand = src.with_suffix(pref)
@@ -927,7 +991,10 @@ def export_latex(
                         src = cand
                         break
             flat_name = _safe_flat_fig_name(src, used_stems)
-            if src.is_file():
+            if src.suffix.lower() == ".svg" and not flow:
+                raise ValueError(f"LaTeX cannot place {raw_target}: let its script save the same figure as .pdf beside the "
+                                 ".svg (matplotlib: savefig('name.pdf')), run it with `rosctl run`, then export again")
+            if src.is_file() and not flow:
                 shutil.copy2(src, out / flat_name)
                 copied_figs.append(flat_name)
             cap = manifest_caps.get(Path(raw_target).name) or manifest_caps.get(src.name) or alt_cap
@@ -935,7 +1002,7 @@ def export_latex(
             body_lines += [
                 r"\begin{figure}[htbp]",
                 r"\centering",
-                rf"\includegraphics[width=\linewidth]{{{flat_name}}}",
+                *(_flowchart_tex(flow) if flow else [rf"\includegraphics[width=\linewidth]{{{flat_name}}}"]),
                 rf"\caption{{{_convert_inline(FIGURE_NUMBER_RE.sub('', cap), cite_cmd)}}}",
                 rf"\label{{fig:{label}}}",
                 r"\end{figure}",
@@ -1002,7 +1069,7 @@ def export_latex(
 
     tex_name = "manuscript_DRAFT.tex" if draft else "manuscript.tex"
     tex_path = out / tex_name
-    tex_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(tex_path, "\n".join(lines) + "\n")
     order_path = write_em_upload_order(out)
     return {
         "tex": tex_path.relative_to(root).as_posix(),
@@ -1069,19 +1136,24 @@ def compile_latex(tex_path: Path, overfull_tol_pt: float = 10.0) -> Tuple[int, R
     if not latexmk and not engine:
         rep = Report("LaTeX compile")
         rep.block(
-            "TeX toolchain (latexmk / pdflatex / xelatex) is not installed on this machine; install TeX Live "
-            "(e.g. `brew install --cask mactex-no-gui` or TinyTeX) before final LaTeX compilation [C127]"
+            "LaTeX is not installed on this computer: run `rosctl setup --install` (Studio: Settings > Installed tools), "
+            "then compile again. Nothing was compiled [C127]"
         )
         return 2, rep, "TeX toolchain not installed"
 
-    cmd = (
-        [latexmk, "-norc", "-no-shell-escape", "-xelatex" if want_xe else "-pdf",
-         "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
-        if latexmk
-        else [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
-    )
+    def run(cmd: List[str]) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+
     try:
-        proc = subprocess.run(cmd, cwd=tex_path.parent, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        proc = run([latexmk, "-norc", "-no-shell-escape", "-xelatex" if want_xe else "-pdf",
+                    "-interaction=nonstopmode", "-halt-on-error", tex_path.name]) if latexmk else None
+        if engine and (proc is None or (proc.returncode and re.search(r"\bperl\b", proc.stdout + proc.stderr, re.I))):
+            once = [engine, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", tex_path.name]
+            proc = run(once)  # latexmk is missing, or MiKTeX has it without Perl: the same passes by hand
+            if proc.returncode == 0 and shutil.which("bibtex") and "\\bibliography{" in read_text(tex_path):
+                run([str(shutil.which("bibtex")), tex_path.stem])
+            for _ in range(2 if proc.returncode == 0 else 0):
+                proc = run(once)
     except (OSError, subprocess.TimeoutExpired) as exc:
         rep = Report("LaTeX compile")
         rep.block(f"LaTeX compiler failed or timed out: {exc} [C127]")
@@ -1211,17 +1283,16 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
         "submission/COVER_LETTER.md",
         "submission/HIGHLIGHTS.md",
         "submission/TITLE_PAGE.md",
-        "submission/SUBMISSION_CHECKLIST.md",
         "submission/REPORTING_CHECKLIST.md",
     ):
         src = root / rel
-        if src.is_file():
+        if src.is_file() and not placeholders(read_text(src)):  # an unfilled template is not something to upload
             shutil.copy2(src, pack / src.name)
             included.append(src.name)
 
     write_em_upload_order(pack)
-    playbook = pack / "HUMAN_SUBMISSION_PLAYBOOK.md"
-    playbook.write_text(
+    playbook = out / "HUMAN_SUBMISSION_PLAYBOOK.md"  # beside the pack: only files for the journal go into it
+    rosio.atomic_write_text(playbook,
         "# Human Submission Playbook\n\n"
         f"- Detected format: **{fmt}** ({note})\n"
         f"- Built: {now_utc()}\n\n"
@@ -1230,10 +1301,8 @@ def build_submission_pack(root: Path) -> Dict[str, object]:
         "3. If you submit LaTeX, upload the files to Overleaf (or the portal's own build) and read its log: your computer's "
         "LaTeX version differs from the journal's, so a clean build here does not prove a clean build there.\n"
         "4. Upload the files yourself in the journal portal (Aries Editorial Manager / ScholarOne / etc.).\n"
-        "5. **Q1 Research OS NEVER submits on your behalf.**\n",
-        encoding="utf-8",
-    )
-    included += ["UPLOAD_ORDER.txt", "HUMAN_SUBMISSION_PLAYBOOK.md"]
+        "5. **Q1 Research OS NEVER submits on your behalf.**\n")
+    included += ["UPLOAD_ORDER.txt"]
     return {"format": fmt, "note": note, "pack_dir": pack.relative_to(root).as_posix(), "files": included}
 
 
@@ -1412,9 +1481,9 @@ def _title_page_authors(root: Path) -> List[str]:
         line = re.sub(r"^\**\s*authors?\s*\**\s*:\s*\**", "", raw.strip(), flags=re.I)  # 'Authors: A. Smith, B. Jones'
         if not line or line.startswith("#") or ":" in line[:28]:
             continue
-        if "@" in line or "http://" in line or "https://" in line or "university" in line.lower() or "department" in line.lower():
-            continue
-        for part in re.split(r"[,;&]|\band\b", line):
+        for part in re.split(r"[,;&(]|\band\b", line):
+            if re.search(r"@|https?://|university|department|institut|college|laborator", part, re.I):
+                break  # the affiliation starts here: what follows on this line is an address, not a person
             cand = re.sub(r"[*†‡\d\[\]()]", "", part).strip()
             words = [w for w in cand.split() if len(w) >= 2 and w[0].isupper()]
             if len(words) >= 2:
@@ -1472,6 +1541,9 @@ def check_blind_review(root: Path, force: bool = False) -> Report:
     if not force and not is_double_blind(root):
         return rep
     authors = _title_page_authors(root)
+    if not authors:
+        rep.block("submission/TITLE_PAGE.md: no author name could be read, so the manuscript cannot be checked for names; "
+                  "write a line 'Authors: First Last, First Last' under the title [C137, E155]")
     text_targets = [*manuscript_files(root)]
     out_dir = root / "submission/out"
     if out_dir.is_dir():

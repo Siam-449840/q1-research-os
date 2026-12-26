@@ -51,6 +51,11 @@ def use_system_ca_bundle(env=os.environ, candidates=("/etc/ssl/cert.pem", "/etc/
 
 if getattr(sys, "frozen", False):
     use_system_ca_bundle()
+    if sys.platform.startswith("linux"):  # the bundle's own libraries must not be forced on brew, pandoc or an AI CLI
+        _orig = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if _orig:
+            os.environ["LD_LIBRARY_PATH"] = _orig
 
 RUNNABLE = {"rosctl.py", "rosmanu.py"}
 APP_NAME = "Q1 Research Studio"
@@ -96,7 +101,8 @@ def native_window(url: str) -> bool:
     except Exception:  # noqa: BLE001  (any import failure means: use the browser)
         return False
     try:
-        webview.create_window(APP_NAME, url, width=1360, height=880, min_size=(980, 640))
+        webview.create_window(APP_NAME, url, width=1360, height=880, min_size=(980, 640),
+                              text_select=True)  # off by default: nothing on the page could be selected or copied
         webview.start()
         return True
     except Exception:  # noqa: BLE001  (e.g. no WebView2 runtime): fall back to the browser
@@ -141,7 +147,9 @@ def _show(server) -> int:
 
 def main(argv: list) -> int:
     import rosbase
+    import rossetup
     rosbase.utf8_stdio()
+    rossetup.extend_path()  # a double-clicked app starts with a bare PATH: no Homebrew, uv or AI assistant on it
     try:
         return _dispatch(argv)
     except Exception:  # noqa: BLE001  a windowed build would show a modal error box and hang a Studio job: print it

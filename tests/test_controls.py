@@ -154,26 +154,39 @@ class TestLanguageLint(unittest.TestCase):
 
 
 class TestSearchControls(ProjectCase):
+    def test_an_approved_writing_profile_is_checked_at_every_gate(self):
+        state = rosctl.load_state(self.proj)
+        self.assertNotIn("[writing profile]", blockers(rosctl.run_stage_checks(self.proj, state, "intake")))
+        state.update(proposal_approval={"at": "x"}, writing_profile={"author_count": "several"})
+        self.assertIn("[writing profile]", blockers(rosctl.run_stage_checks(self.proj, state, "intake")))
+
+    def test_a_search_older_than_a_year_is_named(self):
+        for age, warned in ((366, True), (365, False), (0, False)):
+            rep = rosctl.Report("s")
+            rosctl._check_search_log(self.proj, [{"date": "2019-01-01"}, {"date": rosctl.rosauto.days_ago(age)}], rep, rep.block)
+            self.assertEqual("[E13]" in " ".join(rep.warnings), warned, age)
+
     def test_search_log_requires_counter_evidence_grey_and_raw_outputs(self):
         self.write("literature/search_raw/q1.json", json.dumps({"total": 12, "papers": []}))
         rows = "date,source,query,filters,purpose,hits,screened,included,raw_output,notes\n"
         self.write("ledgers/SEARCH_LOG.csv", rows + "2026,openalex,q,x,main,99,1,0,literature/search_raw/q1.json,\n"
                    "2026,crossref,q,x,main,3,1,0,,\n")
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         text = blockers(rep)
         for tag in ("[E86]", "[E15]", "raw_output file missing", "hits 99 != total 12"):
             self.assertIn(tag, text)
         self.write("ledgers/SEARCH_LOG.csv", rows + "2026,openalex,q,x,counter-evidence,12,1,0,literature/search_raw/q1.json,\n"
                    "2026,crossref,q,x,grey/regional,12,1,0,literature/search_raw/q1.json,\n")
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         self.assertEqual(rep.blockers, [])
 
 
 class TestDesignControls(unittest.TestCase):
     def test_leading_research_question_is_blocked(self):
         self.assertTrue(rosqa.check_neutral_questions("**RQ1:** Why does biochar increase rice yield?")[0])
+        self.assertTrue(rosqa.check_neutral_questions("**RQ1:** How much better is weight A than weight B for this?")[0])
         self.assertTrue(rosqa.check_neutral_questions("We aim to prove that biochar works.")[0])
         self.assertEqual(rosqa.check_neutral_questions("**RQ1:** What is the effect of biochar on rice yield?")[0], [])
 
@@ -188,6 +201,16 @@ class TestDesignControls(unittest.TestCase):
         self.assertEqual(rosqa.check_protocol_requirements(strong)[0], [])
         regression = "Linear regression with residual normality and homoscedasticity diagnostics; seeds and baseline."
         self.assertFalse(any("[E55]" in m for m in rosqa.check_protocol_requirements(regression)[0]))  # pilot false positive
+
+    def test_a_heading_or_a_comment_of_the_template_is_not_an_answer(self):
+        template = (rosctl.FRAMEWORK_ROOT / "templates/project/protocol/PROTOCOL.md").read_text(encoding="utf-8")
+        for plan, error in (("Tukey tests follow.", "E42"), ("Yields are longitudinal.", "E119"), ("A power analysis sets n.", "E26"),
+                            ("We train a random forest.", "E57"), ("We use a Kaggle benchmark.", "E109"),
+                            ("We mine both GitHub projects.", "E123"), ("A classifier for precision agriculture.", "E55")):
+            text = "\n".join(ln for ln in template.splitlines() if not ln.startswith("<") or ln.startswith("<!--"))
+            text = text.replace("## 5. Primary Analysis\n", f"## 5. Primary Analysis\n\n{plan}\n")
+            self.assertIn(error, " ".join(rosqa.check_protocol_requirements(text)[0]), plan)
+        self.assertEqual(rosqa.check_protocol_requirements("## Causal model\n<!-- farmer survey -->\nPlain text.")[0], [])
 
 
 class TestDataControls(ProjectCase):
@@ -303,14 +326,18 @@ class TestManuscriptControls(ProjectCase):
         self.assertIn("hypothesis H2 is never reported", text)
         self.assertIn("[E61]", text)
 
-    def test_ai_usage_log_required_and_declared(self):
-        self.write("manuscript/manuscript.md", "## Declaration of Generative AI Use\nNone.\n")
+    def test_ai_usage_log_required_and_never_denied(self):
         self.assertIn("[E108]", blockers(rosctl.check_ai_log(self.proj)))
         self.write("ledgers/AI_USAGE_LOG.csv", "timestamp_utc,tool,model,model_version,purpose,prompt_ref,output_ref,notes\n"
                    "2026-11-14,Claude Code,claude-opus-5-5,2026-11,drafting methods,p1,o1,\n")
-        self.assertIn("[E75]", blockers(rosctl.check_ai_log(self.proj)))
-        self.write("manuscript/manuscript.md", "## Declaration of Generative AI Use\nClaude Code drafted text; authors verified.\n")
         self.assertEqual(rosctl.check_ai_log(self.proj).blockers, [])
+        self.write("manuscript/manuscript.md", "## Declaration of Generative AI Use\nNone.\n")
+        self.assertIn("[E75]", blockers(rosctl.check_ai_declaration(self.proj)))
+        for rel in ("manuscript/manuscript.md", "submission/COVER_LETTER.md"):
+            self.write(rel, "No AI tools were used.\n")
+            self.assertIn("denies AI use", blockers(rosctl.check_ai_log(self.proj)), rel)
+            self.write(rel, "## Declaration of Generative AI Use\nClaude Code was used for the methods text; authors verified.\n")
+        self.assertEqual(rosctl.check_ai_log(self.proj).blockers + rosctl.check_ai_declaration(self.proj).blockers, [])
 
     def test_invented_participant_quote_is_blocked(self):
         self.write("data/raw/interviews/t1.txt", "Farmer 3: we stopped using urea because prices doubled last year.")
@@ -385,6 +412,14 @@ class TestProtocolExecution(ProjectCase):
         self.write("protocol/PROTOCOL.md", "## 7. Robustness\nA1 primary model. A2 sensitivity excluding top 10%.\n## 11. Deviations\n2026-11-14 | A2 not run | reason | none\n")
         self.write("manuscript/manuscript.md", "## Methods\nAnalysis A2 was not run (see deviations).\n")
         self.assertEqual(rosctl.check_execution(self.proj, {}).blockers, [])
+        ledger = hdr + "A1,primary,done,results/a1.json,$.rmse,\nA2,sensitivity,deviation,,,not run\n"
+        self.write("ledgers/PROTOCOL_EXECUTION.csv", ledger + "A9,added after seeing the results,done,results/a1.json,$.rmse,\n")
+        self.assertIn("A9 is not in the frozen protocol", blockers(rosctl.check_execution(self.proj, {})))
+        self.write("ledgers/PROTOCOL_EXECUTION.csv", ledger + "A9,added after seeing the results,deviation,,,\n")
+        self.assertIn("A9 is not in the frozen protocol", blockers(rosctl.check_execution(self.proj, {})))
+        self.write("protocol/PROTOCOL.md", "## 7. Robustness\nA1 primary model. A2 sensitivity excluding top 10%.\n## 11. Deviations\n"
+                   "2026-11-14 | A2 not run | reason | none\n2026-11-15 | A9 added, exploratory | reason | none\n")
+        self.assertEqual(rosctl.check_execution(self.proj, {}).blockers, [])
 
     def test_unfrozen_protocol_without_analysis_ids_is_blocked(self):
         self.write("protocol/PROTOCOL.md", "## 2. Hypotheses\nH1 Decision rule: x\n## 11. Deviations\n")
@@ -406,6 +441,7 @@ class TestReviewAndSubmissionControls(ProjectCase):
         self.assertIn("[E107]", blockers(rosctl.check_injection(self.proj, {})))
         self.write("literature/text/y.txt", "ACCESS: full-text\nnormal​text")
         self.assertIn("zero-width", blockers(rosctl.check_injection(self.proj, {})))
+        self.assertIn("first in line 2: 'normal<U+200B>text'", blockers(rosctl.check_injection(self.proj, {})))  # the owner sees the place
         code, _ = quiet(rosctl.main, ["ack-injection", "literature/text/x.txt"])
         self.assertEqual(code, 3)  # agents cannot acknowledge
 

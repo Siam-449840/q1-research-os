@@ -15,8 +15,9 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    - **If `rosctl context revision --check` fails:** stop and fix the summary first.
 2. Paste the journal's decision letter verbatim into `review/DECISION_LETTER.md` (the researcher does this; the gate
    blocks until it is filled). Then edit the manuscript. **Who owns which change (no approval loop):**
-   - After `rosctl approve submission`, edits to `manuscript/*.md` belong to `revision`. They do NOT make the `review`,
-     `human_review` or `submission` approvals stale, and the human-review freeze no longer applies.
+   - After `rosctl approve submission` AND the journal's letter in `review/DECISION_LETTER.md`, edits to `manuscript/*.md`
+     belong to `revision`. They do NOT make the `review`, `human_review` or `submission` approvals stale. Without the
+     letter the signed text stays frozen (`C126`).
    - A reviewer-requested change to data, analysis, results, figures or ledgers DOES make the earlier approvals stale,
      as it should: run `rosctl change --reason "journal decision letter: <what changed>"`, redo the reset stages, and
      the researcher re-approves them.
@@ -25,7 +26,7 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    - **If a reviewer comment is ambiguous (`C96`):** DO NOT guess! Add a `**Clarification:**` block inside `review/RESPONSE_TO_REVIEWERS.md` listing >= 2 concrete readings (`- Reading A: ...`, `- Reading B: ...`) and STOP for the researcher to record `- Decision: owner chose Reading <X>` or `- Decision: asked the editor: <question >= 6 words>`.
 3. For every new analysis or figure requested by reviewers:
    - Document any protocol addition under `protocol/PROTOCOL.md` `## Deviations` (NEVER edit the frozen core, `C23`).
-   - Run new scripts ONLY via `rosctl run -- <command>` and update `NUMBER_PROVENANCE.csv`, `CLAIM_SUPPORT.csv`, and `FIGURE_MANIFEST.csv` (`rosctl sync-captions`, `rosctl provenance --apply`).
+   - Run new scripts ONLY via `rosctl run -- <command>` and update `NUMBER_PROVENANCE.csv`, `CLAIM_SUPPORT.csv`, and `FIGURE_MANIFEST.csv` (`rosctl sync-captions`, `rosctl provenance --apply`, which also moves each claim row with its sentence).
 4. Write `review/RESPONSE_TO_REVIEWERS.md` (>= 50 words) using exact structured headings for EVERY reviewer comment (`C52`):
    - `**Comment <R#.#>:** <verbatim reviewer comment>`
    - `**Response <R#.#>:** <polite, evidence-backed response>`
@@ -39,6 +40,7 @@ Start this stage ONLY after a real journal decision letter arrives. Address ever
    rosctl check captions
    rosctl gate revision
    ```
+   - When it says "waiting for owner", STOP: only the researcher signs the revised text, with `rosctl approve revision` (`H31`).
    - **If `rosctl gate revision` fails:** fix every flagged missing response, unresolved clarification, or unverified `**Change**` quote and re-run.
 
 ## Worked Example

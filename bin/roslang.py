@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from rosbase import (
+    ARGUMENT_MAP,
     CITE_RE,
     Report,
     find_section,
@@ -34,7 +35,8 @@ def _manuscript_files(root: Path) -> List[Path]:
     mdir = root / "manuscript"
     if not mdir.is_dir():
         return []
-    return sorted(p for p in mdir.glob("*.md") if p.is_file() and not p.name.startswith("_"))
+    return sorted(p for p in mdir.glob("*.md") if p.is_file() and not p.name.startswith("_")
+                  and p.name.lower() != Path(ARGUMENT_MAP).name.lower())
 
 REQUIRED_PROFILE_FIELDS = (
     "author_count",
@@ -243,6 +245,14 @@ def check_writing_profile(root: Path, state: Optional[dict] = None, *, require_g
                 "state.json writing_profile does not match ledgers/STAGE_MANIFEST.jsonl (hand-edited?): "
                 "update only via human-only `rosctl writing-profile set ...` [C130, E146]"
             )
+    text = "\n".join(read_text(p) for p in _manuscript_files(root))
+    bangla, latin = len(re.findall(r"[\u0980-\u09FF]", text)), len(re.findall(r"[A-Za-z]", text))
+    language = (profile.get("manuscript_language") or "English").strip()
+    if bangla + latin > 500 and (is_bangla_manuscript(profile) and bangla < latin or is_english_manuscript(profile) and latin < bangla):
+        rep.block(f"the writing profile says the manuscript is in {language}, but most of it is in {'English' if latin > bangla else 'Bangla'}: "
+                  f"change the text, or the researcher changes the profile (`rosctl writing-profile set --language ...`) [C130, E146]")
+    if not is_english_manuscript(profile) and not is_bangla_manuscript(profile):
+        rep.warn(f"the language checks know English and Bangla only: for '{language}' a person has to check the language [C130]")
     saved_journal = (saved.get("journal") or "").strip().lower()
     now_journal = current_target_journal(root).strip().lower()
     if saved_journal and now_journal and saved_journal != now_journal:
@@ -501,6 +511,9 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
             if not line.strip():
                 continue
             loc = f"{rel}:{lineno}"
+            # the rows of this very line; a row for another claim from the same paper says nothing about this one
+            claims_here = {k: [r for r in claims_by_key.get(k, []) if (r.get("manuscript_location") or "").strip() == loc]
+                           or claims_by_key.get(k, []) for k in citekeys}
 
             # 1. Second-person "you/your" [E145]
             m = SECOND_PERSON_RE.search(line)
@@ -561,7 +574,7 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
             if m_b:
                 weak_claim = any(
                     (row.get("support_level") or "").strip().lower() in {"partially_supports", "contrasts", "weak"}
-                    for k in citekeys for row in claims_by_key.get(k, [])
+                    for k in citekeys for row in claims_here[k]
                 )
                 if weak_claim or WEAK_EVIDENCE_LINE_RE.search(line):
                     rep.block(
@@ -583,7 +596,7 @@ def check_academic_language(root: Path, state: Optional[dict] = None) -> Report:
                         continue
                     verb = next((g for g in m_sr.groups() if g), m_sr.group(0))
                     for k in sent_keys:
-                        for row in claims_by_key.get(k, []):
+                        for row in claims_here[k]:
                             lvl = (row.get("support_level") or "").strip().lower()
                             q = row.get("evidence_quote") or ""
                             if (lvl and lvl != "supports") or TENTATIVE_QUOTE_RE.search(q):

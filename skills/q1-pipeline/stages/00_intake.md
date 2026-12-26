@@ -35,9 +35,10 @@ Validate that the researcher's proposal (`PROPOSAL.md` on Track B, or `proposal/
      - `Journal language guide URL:` official `https://` URL + 6 `Guide — ...` lines (`language`, `US/UK English`, `voice and person`, `tense`, `abbreviations`, `units`) quoted from the guide or `not specified in guide`.
    - **If `Method source: own` (`C84`):** ensure the researcher wrote `protocol/OWNER_METHOD.md` (>= 150 words; agents never edit it).
    - **If any researcher input is missing:** write `UNKNOWN — needs researcher` and ask the researcher; never invent values (`E144`).
+   - **Track A and the researcher has no idea yet:** offer 2-3 options in `notes/IDEA_OPTIONS.md` (question, data, closest known works, risk). The researcher chooses and writes `proposal/BRIEF.md` in their own words; log the choice with `decided_by`. Never choose for them.
 5. Log any intake design decision in `ledgers/DECISION_LOG.csv` with exact header:
    `timestamp_utc,stage,decision,options_considered,rationale,decided_by`
-6. Run the intake verifiers:
+6. Run the intake verifiers (Track A: only `rosctl gate intake`; PROPOSAL.md is drafted after the literature stage, leave it alone now):
    ```bash
    rosctl lint-proposal
    rosctl writing-profile check

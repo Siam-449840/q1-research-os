@@ -33,6 +33,8 @@ except ImportError:  # pragma: no cover
     import sre_parse as _re_parser  # type: ignore
 
 import rosapps
+import rosio
+import rosowner
 import rosqa
 from rosbase import Report, load_state, read_text, strip_code
 from roschecks import manuscript_files
@@ -73,22 +75,17 @@ def _atomic_write_json(path: Path, data: object, private: bool = True) -> None:
     if private:
         _chmod_safe(path.parent, 0o700)
     text = json.dumps(data, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-    tmp = path.with_suffix(f".{os.getpid()}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(text, encoding="utf-8")
+    with rosio.atomic_open(path) as fh:
         if private:
-            _chmod_safe(tmp, 0o600)
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+            _chmod_safe(Path(fh.name), 0o600)
+            _chmod_safe(path, 0o600)
+        fh.write(text)
 
 
 def _append_jsonl(path: Path, entry: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     _chmod_safe(path.parent, 0o700)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(dict(entry), ensure_ascii=False, sort_keys=True) + "\n")
+    rosio.append_text(path, json.dumps(dict(entry), ensure_ascii=False, sort_keys=True) + "\n")
     _chmod_safe(path, 0o600)
 
 
@@ -448,6 +445,21 @@ def propose_rules(
     return list(proposals.values())
 
 
+def _rule_text(rule: Mapping[str, object]) -> str:
+    return "hermes-rule " + json.dumps({k: v for k, v in rule.items() if k != "sig"}, sort_keys=True, ensure_ascii=False)
+
+
+def signed_rules(env: Optional[Mapping[str, str]] = None, strict: bool = False) -> Tuple[List[Dict[str, object]], List[str]]:
+    """(accepted rules that carry the researcher's signature, ids of the others). The list lies outside every project,
+    where any program can write, and every project's AI reads it: a rule without the signature is never used. [C125]"""
+    good, bad = [], []
+    for rid, r in load_rules_store(env, strict=strict).get("rules", {}).items():
+        ok = isinstance(r, dict) and r.get("id") == rid and r.get("sig") and rosowner.verify(
+            rosowner.public_key(env), _rule_text(r), str(r["sig"]))
+        good.append(r) if ok else bad.append(str(rid))
+    return good, bad
+
+
 def accept_rule(rule_id: str, note: str = "", env: Optional[Mapping[str, str]] = None) -> Dict[str, object]:
     """Human acceptance of a proposed Hermes rule. Adds to versioned active rules store & changelog."""
     proposals = load_proposals(env)
@@ -467,6 +479,8 @@ def accept_rule(rule_id: str, note: str = "", env: Optional[Mapping[str, str]] =
         "note": scrub_lesson_text(note)[:300],
         "rule_set_version": store["version"],
     }
+    rule.pop("sig", None)
+    rule["sig"] = rosowner.sign(_rule_text(rule))
     proposals[rule_id] = dict(rule)
     store["rules"][rule_id] = dict(rule)
     _save_proposals(proposals, env)
@@ -480,7 +494,7 @@ def accept_rule(rule_id: str, note: str = "", env: Optional[Mapping[str, str]] =
 
 
 def reject_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str]] = None) -> Dict[str, object]:
-    """Human rejection of a proposed rule without adding it to active rules."""
+    """Human rejection of a proposed rule; one that was accepted before goes out of use."""
     proposals = load_proposals(env)
     prop = proposals.get(rule_id)
     if not prop:
@@ -490,6 +504,10 @@ def reject_rule(rule_id: str, reason: str = "", env: Optional[Mapping[str, str]]
     prop["updated_utc"] = now
     prop["note"] = scrub_lesson_text(reason)[:300]
     _save_proposals(proposals, env)
+    store = load_rules_store(env)
+    if store["rules"].pop(rule_id, None):
+        store["version"] = int(store.get("version", 0)) + 1
+        _save_rules_store(store, env)
     _append_jsonl(
         lessons_dir(env) / "changelog.jsonl",
         {"at": now, "action": "reject", "rule_id": rule_id, "version": prop.get("version", 1), "note": prop["note"]},
@@ -677,16 +695,21 @@ def pin_project_rules(root: Path, env: Optional[Mapping[str, str]] = None) -> Pa
         "schema": LESSON_SCHEMA,
         "pinned_utc": rosapps.now_utc(),
         "rule_set_version": store.get("version", 0),
-        "rules": list(store.get("rules", {}).values()),
+        "rules": signed_rules(env, strict=True)[0],
     }
     target = root / PIN_REL
+    before = target.read_bytes() if target.is_file() else None
     _atomic_write_json(target, pin, private=False)
     stage_name = STAGES[0]
     if (root / ".ros/state.json").is_file():
         st = load_state(root)
         passed = st.get("passed", {}) if isinstance(st.get("passed"), dict) else {}
         stage_name = next((s for s in STAGES if s not in passed), STAGES[-1])
-    rosstages.append_manifest(root, "hermes-pin", stage_name, pin_sha=sha256_file(target))
+    try:
+        rosstages.append_manifest(root, "hermes-pin", stage_name, pin_sha=sha256_file(target))
+    except SystemExit:  # not signed by the researcher: the earlier pin stays
+        target.unlink() if before is None else rosio.atomic_write_bytes(target, before)
+        raise
     return target
 
 
@@ -807,7 +830,7 @@ def active_rules(
     if pin is not None:
         pool = [r for r in pin.get("rules", []) if isinstance(r, dict)]
     else:
-        pool = list(load_rules_store(env, strict=strict).get("rules", {}).values())
+        pool = signed_rules(env, strict=strict)[0]
     matched: List[Dict[str, object]] = []
     for r in pool:
         if not _matches_scope(str(r.get("stage", "*")), stage):
@@ -855,9 +878,13 @@ def check_hermes_rules(
     rep = Report("hermes learned rules")
     try:
         rules = active_rules(root, stage=stage, env=env, strict=True)
+        unsigned = [] if (root / PIN_REL).is_file() else signed_rules(env, strict=True)[1]
     except ValueError as exc:
         rep.block(f"{exc} [C125]")
         return rep
+    for rid in unsigned:
+        rep.block(f"learned rule {rid} is in the list but not signed by you, so no AI is given it: accept it yourself "
+                  f"(`rosctl hermes accept-rule --rule-id {rid}`) or remove it (`rosctl hermes rollback-rule --rule-id {rid}`) [C125]")
 
     enforceable = [r for r in rules if r.get("kind") in {"lint", "gate"} and r.get("anti_pattern")]
     if not enforceable:

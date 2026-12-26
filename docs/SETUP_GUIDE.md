@@ -45,7 +45,7 @@ by you (links in the plan).
 
 ```bash
 ./install.sh --with-tools     # paper-search-mcp, PaperQA2, academic-refchecker, bibvet, zotero-mcp (via uv)
-./install.sh --with-extras    # pinned K-Dense scientific skills + claude-scholar → curated 29-skill pack
+./install.sh --with-extras    # pinned K-Dense scientific skills + claude-scholar → curated 25-skill pack
 ./install.sh --global-skills  # copy q1-* skills to ~/.claude/skills (all Claude Code projects)
 ```
 
@@ -56,8 +56,24 @@ export ROS_EXTRA_SKILLS="$HOME/.local/share/q1-research-os/extra-skills"
 ```
 
 New projects then receive the curated skills automatically (statistics, visualisation, writing,
-peer review, citation management, geospatial, Bayesian modelling, anti-AI-style writing, and others).
+peer review, geospatial, Bayesian modelling, and others).
 All third-party skills are fetched at the commits pinned in [`tools.lock`](../tools.lock).
+
+The extra skills are advice for the agent. They cannot approve, pass a gate or change a rule: if one says something else than the
+project's `AGENTS.md`, the project wins. Where both cover the same task:
+
+| Task | In Q1 Research OS | Extra skill | Use | Why |
+| - | - | - | - | - |
+| Test choice, power, models | `q1-pipeline` stages 3 and 5, `rosctl check stats` | `experimental-design`, `statistical-analysis`, `statistical-power`, `statsmodels`, `scikit-learn`, `shap`, `pymc`, `uncertainty-and-units` | the skill for how, rosctl to run it | numbers count only from `rosctl run` and after the second calculation |
+| Look at the data | your scripts through `rosctl run` | `exploratory-data-analysis`, `polars`, `geopandas`, `geomaster` | the skill for how | the protocol says what may be looked at before the freeze |
+| Figures | stage 7, `rosctl check figures` | `scientific-visualization`, `matplotlib`, `seaborn`, `publication-chart-skill` | the skill for how, the gate decides | the journal's sizes come from `JOURNAL_PROFILE.md` |
+| Question and hypotheses | `q1-proposal` | `hypothesis-generation`, `scientific-critical-thinking` | `q1-proposal` | the lock and the suggestion ledger hang on it |
+| Writing | `q1-write` | `scientific-writing`, `venue-templates`, `results-analysis` | `q1-write` | one target journal, every claim bound to its source |
+| Review and answers to reviewers | `q1-review`, stage 12 | `peer-review`, `paper-self-review`, `scholar-evaluation`, `review-response` | `q1-review` | independence and the issue ledger are checked there |
+
+Left out on purpose: `literature-review` (asks for AI-made pictures over a paid service), `citation-management` and `citation-verification`
+(collect from Google Scholar, which its terms do not allow; one text explains how to get around its limits), `writing-anti-ai` (aims at
+hiding that an AI wrote). `rosctl search`, `rosctl verify-refs` and `q1-write` do these tasks.
 
 ## 3. Create a project
 

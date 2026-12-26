@@ -6,8 +6,8 @@
     "title": "Proposal intake",
     "plain": "Write down what you want to study, in your own words, so the AI assistant works in the right direction.",
     "you": [
-     "Choose the track: A if you have only an idea, B if you already have a written proposal.",
-     "Fill in the brief (Track A) or import your proposal file (Track B).",
+     "Only an idea (Track A): write it in the box above, a few sentences are enough.",
+     "A written proposal (Track B): press 'Choose my proposal file'.",
      "Answer the AI's questions about topic, data, setting and target journal."
     ],
     "ai": [
@@ -28,8 +28,8 @@
     "title": "প্রস্তাব গ্রহণ",
     "plain": "আপনি কী নিয়ে গবেষণা করতে চান, তা নিজের ভাষায় লিখে রাখুন, যাতে AI সহকারী সঠিক দিকে কাজ করে।",
     "you": [
-     "Track বেছে নিন: শুধু একটা আইডিয়া থাকলে A, লেখা প্রস্তাব থাকলে B।",
-     "Brief পূরণ করুন (Track A) অথবা আপনার প্রস্তাবের ফাইল আনুন (Track B)।",
+     "শুধু আইডিয়া থাকলে (Track A): উপরের বক্সে লিখুন, কয়েকটা বাক্যই যথেষ্ট।",
+     "লেখা প্রস্তাব থাকলে (Track B): 'আমার প্রস্তাবের ফাইল বাছুন' চাপুন।",
      "বিষয়, ডেটা, প্রেক্ষাপট আর লক্ষ্য জার্নাল নিয়ে AI-এর প্রশ্নের উত্তর দিন।"
     ],
     "ai": [
@@ -250,7 +250,7 @@
     "title": "Analysis",
     "plain": "Run the frozen plan as tested code. Every run is logged, so every result can be traced to the exact command that made it.",
     "you": [
-     "Watch the runs in Activity.",
+     "If a run takes long, you can watch it under More, Activity.",
      "Decide what to do with failed runs (keep them as evidence or rerun).",
      "Read the gap hunt for the analysis."
     ],
@@ -274,7 +274,7 @@
     "title": "বিশ্লেষণ",
     "plain": "ফ্রিজ করা পরিকল্পনা পরীক্ষিত কোড হিসেবে চালান। প্রতিটি রান লগ হয়, তাই প্রতিটি ফলাফল ঠিক কোন command থেকে এসেছে তা খুঁজে পাওয়া যায়।",
     "you": [
-     "Activity পাতায় রানগুলো দেখুন।",
+     "কোনো রান বেশি সময় নিলে 'আরও' মেনুর 'কার্যক্রম' পাতায় দেখতে পারেন।",
      "ব্যর্থ রান নিয়ে সিদ্ধান্ত নিন (প্রমাণ হিসেবে রাখবেন, নাকি আবার চালাবেন)।",
      "বিশ্লেষণের ফাঁক খোঁজার নোট পড়ুন।"
     ],
@@ -389,7 +389,7 @@
     "plain": "Write the paper so that every number has a source, every citation is verified, and a reader can follow it without knowing your workflow.",
     "you": [
      "Read the draft as a reader would. Is it clear and short enough?",
-     "Check the Reader checks page: internal codes, long paragraphs, workflow words.",
+     "Look for internal codes, long paragraphs and workflow words; the check lists them too.",
      "Fill in the parts only you can write (authors, funding, statements)."
     ],
     "ai": [
@@ -413,7 +413,7 @@
     "plain": "এমনভাবে পেপার লিখুন যাতে প্রতিটি সংখ্যার উৎস থাকে, প্রতিটি citation যাচাই করা হয়, আর পাঠক আপনার কাজের পদ্ধতি না জেনেও বুঝতে পারেন।",
     "you": [
      "পাঠকের চোখে খসড়াটি পড়ুন। এটি কি পরিষ্কার আর যথেষ্ট সংক্ষিপ্ত?",
-     "Reader checks পাতা দেখুন: অভ্যন্তরীণ কোড, লম্বা অনুচ্ছেদ, কাজের শব্দ।",
+     "অভ্যন্তরীণ কোড, লম্বা অনুচ্ছেদ আর কাজের শব্দ আছে কি না দেখুন; যাচাইও এগুলো ধরে।",
      "যে অংশগুলো শুধু আপনিই লিখতে পারেন (লেখক, অর্থায়ন, বিবৃতি) সেগুলো পূরণ করুন।"
     ],
     "ai": [
@@ -484,12 +484,12 @@
   "human_review": {
    "en": {
     "title": "Human review and sign-off",
-    "plain": "Only you edit the manuscript directly now. After each round of your edits, the OS diffs your changes, teaches Hermes locally, re-runs every check, and lets the AI write suggestions only until you sign off.",
+    "plain": "Only you edit the paper now. After each round of your changes the app runs every check again. The AI may only suggest, until you sign off.",
     "you": [
      "Read review/HUMAN_REVIEW_BRIEF.md and inspect every output folder.",
      "Edit manuscript/*.md and captions directly in your own editor.",
-     "Run `rosctl human-review analyse`, decide on each AI suggestion yourself, and repeat as many rounds as you want.",
-     "Sign off in your own terminal by typing `I ACCEPT FINAL MANUSCRIPT`."
+     "Press 'Check my changes', decide on each AI suggestion yourself, and repeat as many rounds as you want.",
+     "Press Sign off and type `I ACCEPT FINAL MANUSCRIPT` in the secure window."
     ],
     "ai": [
      "Generates review/HUMAN_REVIEW_BRIEF.md mapping every output file.",
@@ -509,12 +509,12 @@
    },
    "bn": {
     "title": "হিউম্যান রিভিউ ও চূড়ান্ত সাইন-অফ",
-    "plain": "এখন শুধু আপনি সরাসরি পাণ্ডুলিপি সম্পাদনা করবেন। আপনার প্রতিটি রাউন্ডের সম্পাদনার পর OS পরিবর্তনগুলো diff করে, Hermes-কে শেখায়, সব gate আবার চালায়, আর AI শুধু পরামর্শ লেখে—যতক্ষণ না আপনি চূড়ান্ত সাইন-অফ করেন।",
+    "plain": "এখন শুধু আপনিই পেপারটা বদলাবেন। প্রতিবার বদলানোর পর অ্যাপ সব যাচাই আবার চালায়। সাইন-অফ পর্যন্ত AI শুধু পরামর্শ দিতে পারে।",
     "you": [
      "review/HUMAN_REVIEW_BRIEF.md পড়ুন এবং প্রতিটি আউটপুট ফোল্ডার যাচাই করুন।",
      "নিজের এডিটরে manuscript/*.md এবং ছবির ক্যাপশন সরাসরি সম্পাদনা করুন।",
-     "`rosctl human-review analyse` চালিয়ে AI-এর পরামর্শগুলো নিজে গ্রহণ বা বাতিল করুন।",
-     "নিজের টার্মিনালে `I ACCEPT FINAL MANUSCRIPT` লিখে পাণ্ডুলিপি স্থির করুন।"
+     "'আমার পরিবর্তন যাচাই করুন' চাপুন, AI-এর পরামর্শগুলো নিজে গ্রহণ বা বাতিল করুন, যতবার দরকার।",
+     "সাইন-অফ চাপুন, নিরাপদ জানালায় `I ACCEPT FINAL MANUSCRIPT` লিখুন।"
     ],
     "ai": [
      "প্রতিটি আউটপুট ফাইলের মানচিত্রসহ review/HUMAN_REVIEW_BRIEF.md তৈরি করে।",
@@ -744,7 +744,7 @@
   "en": [
    [
     "What should I do right now?",
-    "Open Home. The big card always shows the one next step, who does it (you or the AI assistant), and the button for it."
+    "Open 'What to do now'. It shows one step at a time: give the work to your AI, check it, and approve when you are needed. The step that is due is open; the others wait."
    ],
    [
     "Do I need a terminal?",
@@ -756,11 +756,11 @@
    ],
    [
     "How do I connect my AI?",
-    "Open AI assistant. Pick your tool, press 'Open project', then press 'Copy task' and paste it into the assistant. The assistant reads the project rules on its own."
+    "On 'What to do now', pick your AI and press the big button. The app opens it and copies the task; paste the task into the chat. Any other AI that can open a folder works too: choose 'Another AI'."
    ],
    [
     "A check failed. What now?",
-    "Open Checks. Problems are grouped by what fixes them. Copy the task for your AI assistant, or fix the file yourself, then press 'Check again'."
+    "That is normal. On 'What to do now' press 'Copy the message for my AI', paste it into the same chat, wait until the AI has finished, then press 'Check again'."
    ],
    [
     "A stage turned orange (stale).",
@@ -774,7 +774,7 @@
   "bn": [
    [
     "এখন আমার কী করা উচিত?",
-    "Home খুলুন। বড় কার্ডে সবসময় পরের একটি ধাপ, কে করবে (আপনি নাকি AI সহকারী) আর তার বোতাম দেখায়।"
+    "'এখন কী করবেন' পাতা খুলুন। সেখানে একবারে একটা কাজ থাকে: AI-কে কাজ দিন, যাচাই করুন, আর দরকার হলে অনুমোদন দিন। যেটা এখন করতে হবে সেটাই খোলা থাকে।"
    ],
    [
     "আমার কি terminal লাগবে?",
@@ -786,11 +786,11 @@
    ],
    [
     "আমার AI কীভাবে যুক্ত করব?",
-    "AI assistant পাতা খুলুন। আপনার টুল বেছে 'Open project' চাপুন, তারপর 'Copy task' চেপে সহকারীর কাছে পেস্ট করুন। সহকারী প্রজেক্টের নিয়ম নিজেই পড়ে নেয়।"
+    "'এখন কী করবেন' পাতায় আপনার AI বেছে বড় বোতামটা চাপুন। অ্যাপ সেটা খুলে কাজটা কপি করে দেয়, আপনি চ্যাটে পেস্ট করুন। ফোল্ডার খুলতে পারে এমন অন্য AI হলেও চলবে: 'অন্য AI' বাছুন।"
    ],
    [
     "একটি check ব্যর্থ হয়েছে। এখন কী?",
-    "Checks পাতা খুলুন। সমস্যাগুলো কী দিয়ে ঠিক হবে সেই অনুযায়ী সাজানো। AI সহকারীর জন্য কাজটি কপি করুন, অথবা নিজে ফাইল ঠিক করুন, তারপর 'Check again' চাপুন।"
+    "এটা স্বাভাবিক। 'এখন কী করবেন' পাতায় 'AI-এর জন্য বার্তাটা কপি করুন' চাপুন, একই চ্যাটে পেস্ট করুন, AI শেষ করলে 'আবার যাচাই করুন' চাপুন।"
    ],
    [
     "একটি ধাপ কমলা (stale) হয়ে গেছে।",
@@ -805,11 +805,11 @@
  "step0": {
   "en": {
    "title": "Step 0: install and connect an AI brain",
-   "plain": "The OS needs one AI assistant (the 'brain') to do the heavy work. Pick one of the four, install it, sign in once, then open your project in it from the AI assistant page.",
+   "plain": "The OS needs one AI (the 'brain') to do the heavy work. Install one of these and sign in once. Then the big button on 'What to do now' opens your project in it.",
    "you": [
     "Install one brain: Antigravity, Claude Code, Codex or OpenCode.",
     "Sign in to it once (its own login).",
-    "On the AI assistant page, press Open project."
+    "On 'What to do now', choose it and press the big button."
    ],
    "ai": [
     "Reads the project rules (AGENTS.md / CLAUDE.md) and the stage playbook.",
@@ -818,15 +818,15 @@
    "judge": [
     "Which brain and which paid plan to use; what data you may send to it."
    ],
-   "done": "The AI assistant page shows a brain as installed and signed in."
+   "done": "Your AI appears as a choice on 'What to do now'."
   },
   "bn": {
    "title": "ধাপ ০: একটি AI brain ইনস্টল ও যুক্ত করুন",
-   "plain": "ভারী কাজগুলো করার জন্য OS-এর একটি AI সহকারী ('brain') লাগে। চারটির একটি বেছে নিন, ইনস্টল করুন, একবার sign in করুন, তারপর AI assistant পাতা থেকে প্রজেক্টটি তাতে খুলুন।",
+   "plain": "ভারী কাজগুলো করতে OS-এর একটা AI ('brain') লাগে। এগুলোর একটা ইনস্টল করে একবার sign in করুন। তারপর 'এখন কী করবেন' পাতার বড় বোতাম আপনার প্রজেক্ট তাতে খুলবে।",
    "you": [
     "একটি brain ইনস্টল করুন: Antigravity, Claude Code, Codex বা OpenCode।",
     "একবার তাতে sign in করুন (তার নিজের login)।",
-    "AI assistant পাতায় Open project চাপুন।"
+    "'এখন কী করবেন' পাতায় সেটা বেছে বড় বোতামটা চাপুন।"
    ],
    "ai": [
     "প্রজেক্টের নিয়ম (AGENTS.md / CLAUDE.md) আর ধাপের playbook পড়ে।",
@@ -835,7 +835,7 @@
    "judge": [
     "কোন brain আর কোন paid plan ব্যবহার করবেন; কোন ডেটা তাকে পাঠানো যাবে।"
    ],
-   "done": "AI assistant পাতায় একটি brain ইনস্টল ও sign in করা দেখায়।"
+   "done": "'এখন কী করবেন' পাতায় আপনার AI বাছাই করা যায়।"
   }
  }
 }

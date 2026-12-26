@@ -26,7 +26,7 @@ Every search query, reference, and source text MUST be produced by logged tools 
    ```bash
    rosctl screen import
    rosctl screen decide --id R00001 --decision include --stage-screened full_text --tier primary_empirical
-   rosctl screen decide --id R00002 --decision exclude --stage-screened title_abstract --reason "out of scope"
+   rosctl screen decide --id R00002,R00010-R00025 --decision exclude --stage-screened title_abstract --reason "out of scope"
    rosctl screen prisma
    rosctl screen check
    ```

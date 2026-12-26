@@ -6,6 +6,7 @@ double-blind residue verifier [C137], and verified-only Zotero 7 local connector
 from __future__ import annotations
 
 import json
+import urllib.parse
 import sys
 import unittest
 import zipfile
@@ -89,6 +90,7 @@ class TestBuiltinMultiSourceSearch(ProjectCase):
             self.assertEqual(len(raw["papers"]), 1, src)
             if src == "dblp":
                 self.assertIn("dblp.uni-trier.de", raw["host"])
+            self.assertEqual("sent as (TITLE_ABS:(release drift)) AND PUB_YEAR" in row["filters"], src == "europe_pmc", row["filters"])
 
         # Non-Atom HTTP 200 from arXiv fails closed and logs nothing
         before = len(rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"))
@@ -151,6 +153,52 @@ class TestSnowballing(ProjectCase):
         slog = rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv")
         self.assertEqual(slog[-1]["purpose"], "snowball")
         self.assertTrue((self.proj / slog[-1]["raw_output"]).is_file())
+        self.assertEqual(slog[-1]["source"], "openalex+semantic_scholar_snowball")
+
+    def test_a_record_two_searches_returned_is_counted_twice_and_a_second_import_adds_nothing(self):
+        paper = {"title": "Found by both searches", "doi": "10.1000/both", "year": 2020}
+        for name, source, more in (("a", "openalex", "One"), ("b", "openalex", "Two"), ("s1", "snowball:openalex", "Three"), ("s2", "snowball:openalex", "Three")):
+            papers = [{**paper, "source": source}, {"title": f"Only {more} has this", "doi": f"10.1000/{more}", "year": 2021, "source": source}]
+            self.write(f"literature/search_raw/{name}.json", json.dumps({"total": 2, "papers": papers}))
+        rosscreen = rosctl.rosscreen
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_unique"], res["added_duplicates"]), (4, 2))
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_unique"], res["added_duplicates"]), (0, 0))
+        path = self.proj / rosscreen.SCREENING_LEDGER  # as an older version left it: without the second find
+        rows = [r for r in rosctl.read_csv(path) if (r["decision"], r["source"]) != ("duplicate", "openalex")]
+        rosscreen._write_rows(path, rows)
+        res = rosscreen.import_candidates(self.proj)
+        self.assertEqual((res["added_duplicates"], res["found_again"]), (1, 1))
+
+    def test_a_citation_list_that_was_cut_off_is_said_logged_and_warned_about(self):
+        works = [{"id": f"https://openalex.org/W{i}", "doi": f"https://doi.org/10.1000/c.{i}", "display_name": f"Citing {i}"} for i in range(100, 330)]
+
+        def fake_fetch(url, headers):
+            if "/works/doi:" in url:
+                return 200, json.dumps({"id": "https://openalex.org/W1", "cited_by_count": 230,
+                                        "referenced_works": [f"https://openalex.org/W{i}" for i in range(2, 42)]})
+            q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+            if q.get("filter") == "cites:W1":
+                size, page = int(q["per-page"]), int(q.get("page", 1))
+                return 200, json.dumps({"meta": {"count": 230}, "results": works[(page - 1) * size:page * size]})
+            return 200, json.dumps({"results": []})
+
+        seed, log = "10.1000/seed(1);2-x", self.proj / "ledgers/SEARCH_LOG.csv"
+        info = rossnowball.snowball_seeds(self.proj, [seed], limit=30, fetch=fake_fetch)
+        self.assertEqual(info["cut"], [f"30 of 230 citing of {seed}", f"30 of 40 references of {seed}"])
+        rows = rosctl.read_csv(log)
+        self.assertEqual((rows[-1]["source"], rossnowball.still_cut(rows)), ("openalex_snowball", info["cut"]))
+        self.assertIn("2 citation list(s) were not read to the end (30 of 230 citing", " ".join(rosctl.stage_literature(self.proj, {}).warnings))
+        info = rossnowball.snowball_seeds(self.proj, [seed], direction="citing", limit=500, fetch=fake_fetch)
+        self.assertEqual((info["fetched"], info["cut"]), (230, []))  # three pages
+        self.assertEqual(rossnowball.still_cut(rosctl.read_csv(log)), [f"30 of 40 references of {seed}"])
+
+    def test_semantic_scholar_says_when_there_is_more_or_no_answer(self):
+        def fake_fetch(url, headers):
+            return (200, json.dumps({"next": 5, "data": [{"citingPaper": {"title": "T"}}]})) if "/citations" in url else (429, "")
+        _, raw = rossnowball._s2_snowball("10.1/x", "both", 5, fake_fetch)
+        self.assertEqual(raw["cut"], [(1, "more", "citing"), (0, "an unknown number", "references")])
 
 
 class TestScreeningAndPrisma(ProjectCase):
@@ -175,11 +223,11 @@ class TestScreeningAndPrisma(ProjectCase):
 
         # Excluding without reason is refused fail-closed
         with self.assertRaises(ValueError):
-            rosscreen.record_decision(self.proj, "R00004", "exclude", "title_abstract", "")
+            rosscreen.record_decisions(self.proj, "R00004", "exclude", "title_abstract", "")
 
-        rosscreen.record_decision(self.proj, "R00001", "include", "full_text", "", "primary_empirical")
-        rosscreen.record_decision(self.proj, "R00003", "exclude", "title_abstract", "wrong domain erratum")
-        rosscreen.record_decision(self.proj, "R00004", "exclude", "full_text", "hardware only")
+        rosscreen.record_decisions(self.proj, "R00001", "include", "full_text", "", "primary_empirical")
+        rosscreen.record_decisions(self.proj, "R00003", "exclude", "title_abstract", "wrong domain erratum")
+        rosscreen.record_decisions(self.proj, "R00004", "exclude", "full_text", "hardware only")
         out_path, counts = rosscreen.write_prisma_flow(self.proj)
         self.assertEqual((counts["identified"], counts["duplicates"], counts["screened"], counts["included"]), (4, 1, 3, 1))
         self.assertTrue(rosscreen.check_screening(self.proj).ok)
@@ -285,6 +333,10 @@ class TestPdfPreflightAndContentMismatch(ProjectCase):
         # 2. Content quality catches paywall stubs, garbled CID dumps, wrong page-1 DOI, and real-prose mismatch
         self.assertEqual(rosaccess.check_extracted_quality("Please Sign in to access this article. Purchase PDF now.")[0], "PAYWALL_STUB")
         self.assertEqual(rosaccess.check_extracted_quality(" ".join(f"(cid:{i})" for i in range(30)))[0], "GARBLED")
+        plos = "PLoS ONE 11(6): e0156571. doi:10.1371/journal.\npone.0156571\nEditor: A. Person"  # as pdftotext prints it
+        self.assertEqual(rosaccess.check_extracted_quality(plos, expected_doi="10.1371/journal.pone.0156571")[0], "OK")
+        self.assertEqual(rosaccess._match_pdf_to_bib(plos, {"k": {"doi_norm": "10.1371/journal.pone.0156571"}}), ("k", "page1-doi"))
+        self.assertEqual(rosaccess.check_extracted_quality(plos, expected_doi="10.1371/journal.pone.0999999")[0], "MISMATCH")
         self.assertEqual(
             rosaccess.check_extracted_quality("Article header doi: 10.1000/wrong.paper.99\nBody text", expected_doi="10.1000/right.paper.1")[0],
             "MISMATCH",

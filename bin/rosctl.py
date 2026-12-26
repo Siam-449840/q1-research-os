@@ -30,6 +30,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # siblings load even when started through a symlink
 
+import rosio  # noqa: E402
 from rosbase import *  # noqa: E402,F401,F403  (layered: base <- proposal <- checks <- stages <- rosctl)
 from rosproposal import *  # noqa: E402,F401,F403
 from roschecks import *  # noqa: E402,F401,F403
@@ -37,7 +38,9 @@ from rosknow import *  # noqa: E402,F401,F403
 from rosstages import *  # noqa: E402,F401,F403
 from rosstages import _check_search_log  # noqa: E402,F401  (used by tests through rosctl)
 from rospacket import *  # noqa: E402,F401,F403
+import rosselftest  # noqa: E402
 import rossetup  # noqa: E402
+import rosattrib  # noqa: E402
 import rosapps  # noqa: E402
 import roshermes  # noqa: E402
 import roshuman  # noqa: E402
@@ -45,6 +48,7 @@ import roslatex  # noqa: E402
 import roscontext  # noqa: E402
 import rosscope  # noqa: E402
 import roslang  # noqa: E402
+import rosprompts  # noqa: E402
 import rosstudio  # noqa: E402
 import rosmanu  # noqa: E402
 import rossearch  # noqa: E402
@@ -55,6 +59,8 @@ import rosquick  # noqa: E402
 import rospdfimg  # noqa: E402
 import rosgraph  # noqa: E402
 import roseval  # noqa: E402
+import rosbridge  # noqa: E402
+from rosbridge import check_bridge  # noqa: E402,F401  (named in core/CONTROLS.csv)
 
 
 # --------------------------------------------------------------------------- commands
@@ -73,14 +79,16 @@ def find_root(start: Path) -> Path:
 
 
 def init_collisions(target: Path) -> List[str]:
-    """Files that `init` would overwrite - init must never destroy existing work."""
-    dests = [Path(n) for n in ("AGENTS.md", "CLAUDE.md", "GEMINI.md")]
+    """Files that `init` would overwrite - init must never destroy existing work. What an `init` that was cut short left
+    (the same bytes, or the first part of them) holds no work, so running it again finishes the project."""
+    dests = {Path(n): FRAMEWORK_ROOT / "core/CONSTITUTION.md" for n in ("AGENTS.md", "CLAUDE.md", "GEMINI.md")}
     tpl = FRAMEWORK_ROOT / "templates/project"
-    dests += [p.relative_to(tpl) for p in tpl.rglob("*") if p.is_file()]
+    dests.update({p.relative_to(tpl): p for p in tpl.rglob("*") if p.is_file()})
     skills = FRAMEWORK_ROOT / "skills"
     for d in (".claude/skills", ".agents/skills", ".agent/skills"):
-        dests += [Path(d) / p.relative_to(skills) for p in skills.rglob("*") if p.is_file()]
-    return [str(d) for d in dests if (target / d).exists()]
+        dests.update({Path(d) / p.relative_to(skills): p for p in skills.rglob("*") if p.is_file()})
+    return [str(d) for d, src in dests.items() if (target / d).exists()
+            and not ((target / d).is_file() and src.read_bytes().startswith((target / d).read_bytes()))]
 
 
 def copy_extra_skills(source: str, dest: Path) -> None:
@@ -94,7 +102,7 @@ def copy_extra_skills(source: str, dest: Path) -> None:
     for skill in sorted(p for p in src.iterdir() if (p / "SKILL.md").is_file()):
         if (dest / skill.name).exists():
             continue
-        shutil.copytree(skill, dest / skill.name, symlinks=False)
+        rosio.copy_tree(skill, dest / skill.name)
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -123,17 +131,17 @@ def cmd_init(args: argparse.Namespace) -> int:
         for c in clashes[:20]:
             print(f"  {c}")
         return 2
-    shutil.copytree(FRAMEWORK_ROOT / "templates/project", target, dirs_exist_ok=True)
+    rosio.copy_tree(FRAMEWORK_ROOT / "templates/project", target)
     constitution = read_text(FRAMEWORK_ROOT / "core/CONSTITUTION.md")
     for name in ("AGENTS.md", "CLAUDE.md", "GEMINI.md"):
-        (target / name).write_text(constitution, encoding="utf-8")
+        rosio.atomic_write_text(target / name, constitution)
     if domain_src.is_dir():
-        shutil.copytree(domain_src, target / ".ros/domain", dirs_exist_ok=True)
+        rosio.copy_tree(domain_src, target / ".ros/domain")
     else:
         write_weak_pack(registry[args.domain], target / ".ros/domain")
-    shutil.copytree(FRAMEWORK_ROOT / "core", target / ".ros/core", dirs_exist_ok=True)
+    rosio.copy_tree(FRAMEWORK_ROOT / "core", target / ".ros/core")
     for skills_dir in (".claude/skills", ".agents/skills", ".agent/skills"):
-        shutil.copytree(FRAMEWORK_ROOT / "skills", target / skills_dir, dirs_exist_ok=True)
+        rosio.copy_tree(FRAMEWORK_ROOT / "skills", target / skills_dir)
         copy_extra_skills(args.extra_skills, target / skills_dir)
     state = {"version": STATE_VERSION, "framework_version": VERSION, "domain": args.domain,
              "modes": modes, "created": now_utc(), "passed": {}, "approvals": {}}
@@ -142,11 +150,13 @@ def cmd_init(args: argparse.Namespace) -> int:
     save_state(target, state)
     if not git(["rev-parse", "--git-dir"], target):
         git(["init", "-q"], target)
+    commit_hook(target)
     if args.track:
         append_manifest(target, rosloop.TRACK_EVENT, "intake", track=args.track, reason="chosen at rosctl init")
+    seal(target, core_files(target))
     if args.track == "A":
         (target / rosloop.BRIEF).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE, target / rosloop.BRIEF)
+        rosio.atomic_copy(FRAMEWORK_ROOT / rosloop.BRIEF_TEMPLATE, target / rosloop.BRIEF)
     print(f"Created project at {target} (domain: {args.domain}; modes: {', '.join(modes)}; "
           f"proposal track: {args.track or 'not chosen'}).")
     print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, {'domain': args.domain})]}")
@@ -189,7 +199,10 @@ def cmd_domain(args: argparse.Namespace) -> int:
 def cmd_knowledge(args: argparse.Namespace) -> int:
     """Propose (agent or human), then accept or roll back (human only) a change to a pack or the registry. [C89]"""
     if args.action == "list":
-        for p in list_proposals(FRAMEWORK_ROOT):
+        props = list_proposals(FRAMEWORK_ROOT)
+        if not props:
+            print("No knowledge proposals yet. Add one with `rosctl knowledge propose`.")
+        for p in props:
             print(f"  {p['id']}  {p['status']:<11} {p['target']}  (source {p['source']})")
         return 0
     if args.action == "propose":
@@ -203,10 +216,8 @@ def cmd_knowledge(args: argparse.Namespace) -> int:
     if not args.id:
         print(f"error: `rosctl knowledge {args.action}` needs a proposal id (K0001)")
         return 2
-    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-    if refusal:
-        print(f"REFUSED: {refusal}")
-        print("AI agents: STOP here, show the proposal to the owner, and ask them to run this command.")
+    if _human_guard("AI agents: STOP here, show the proposal to the owner, and ask them to run this command.",
+                    prove=f"knowledge {args.action} {args.id}"):
         return 3
     fn = accept_knowledge if args.action == "accept" else rollback_knowledge
     version = fn(FRAMEWORK_ROOT, args.id)
@@ -270,7 +281,7 @@ def _upgrade_figure_manifest_caption(root: Path) -> bool:
     if not path.is_file():
         return False
     rows = read_csv(path)
-    with path.open(encoding="utf-8-sig", newline="") as fh:
+    with rosio.open_csv(path) as fh:
         header = [c.strip() for c in next(csv.reader(fh), []) if c.strip()]
     if not header or "caption" in header:
         return False
@@ -280,22 +291,19 @@ def _upgrade_figure_manifest_caption(root: Path) -> bool:
         for m in rosjournal.CAPTIONED_IMAGE_RE.finditer(read_text(mf)):
             embed_caps[Path(m.group(2)).name] = " ".join(m.group(1).split())
     new_header = [*header, "caption"]
-    tmp = path.with_suffix(".mig.tmp")
-    try:
-        with tmp.open("w", encoding="utf-8", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=new_header, lineterminator="\n")
-            w.writeheader()
-            for r in rows:
-                row_out = {k: r.get(k, "") for k in new_header}
-                fname = Path(row_out.get("figure_file", "")).name
-                if fname and fname in embed_caps:
-                    row_out["caption"] = embed_caps[fname]
-                w.writerow(row_out)
-        os.replace(tmp, path)
-    except Exception:
-        tmp.unlink(missing_ok=True)
-        raise
+    with atomic_open(path) as fh:
+        w = csv.DictWriter(fh, fieldnames=new_header, lineterminator="\n")
+        w.writeheader()
+        for r in rows:
+            row_out = {k: r.get(k, "") for k in new_header}
+            fname = Path(row_out.get("figure_file", "")).name
+            if fname and fname in embed_caps:
+                row_out["caption"] = embed_caps[fname]
+            w.writerow(row_out)
     return True
+
+
+NO_ATTRIBUTION = {"commit": "", "pr": "", "sessionUrl": False}  # Claude Code adds no credit line; the hook checks it
 
 
 def _upgrade_claude_settings_deny(root: Path) -> bool:
@@ -309,11 +317,21 @@ def _upgrade_claude_settings_deny(root: Path) -> bool:
         return False
     deny = data.setdefault("permissions", {}).setdefault("deny", [])
     added = [r for r in CLAUDE_REQUIRED_DENY if r not in deny]
-    if not added:
+    if not added and data.get("attribution") == NO_ATTRIBUTION:
         return False
+    data["attribution"] = NO_ATTRIBUTION
     deny.extend(added)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(path, json.dumps(data, indent=2) + "\n")
     return True
+
+
+def commit_hook(root: Path) -> None:
+    """Every commit of the project, by whichever agent, passes the no-AI-credit check. [C142]"""
+    top = git(["rev-parse", "--show-toplevel"], root)
+    if top and Path(top).resolve() == root.resolve():  # a surrounding repository belongs to somebody else
+        note = rosattrib.install_hook(root)
+        if note:
+            print(f"note: {note}")
 
 
 def _upgrade_reference_ledger(root: Path) -> bool:
@@ -321,7 +339,7 @@ def _upgrade_reference_ledger(root: Path) -> bool:
     path = root / rosrefs.LEDGER
     if not path.is_file():
         return False
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         reader = csv.DictReader(fh)
         header = [h.strip() for h in reader.fieldnames or []]
         rows = list(reader)
@@ -333,7 +351,8 @@ def _upgrade_reference_ledger(root: Path) -> bool:
     w.writeheader()
     for r in rows:
         w.writerow({**{k.strip(): v for k, v in r.items() if k}, **{c: "" for c in missing}})
-    atomic_write_text(path, out.getvalue())
+    with sealed(root, rosrefs.LEDGER.as_posix()):
+        atomic_write_text(path, out.getvalue())
     return True
 
 
@@ -341,20 +360,22 @@ def _refresh_framework_files(root: Path, state: dict) -> List[str]:
     """Refresh every rosctl-managed copy in the project (never the owner's files). Returns what changed."""
     changes: List[str] = []
     if _upgrade_claude_settings_deny(root):
-        changes.append("upgraded .claude/settings.json with the current deny rules")
+        changes.append("upgraded .claude/settings.json (current deny rules, no AI credit in commits)")
     if _upgrade_reference_ledger(root):
         changes.append(f"added missing columns to {rosrefs.LEDGER}")
     for sdir in (".claude/skills", ".agent/skills", ".agents/skills"):
         if (root / sdir).is_dir():
-            shutil.copytree(FRAMEWORK_ROOT / "skills", root / sdir, dirs_exist_ok=True)
-    shutil.copytree(FRAMEWORK_ROOT / "core", root / ".ros/core", dirs_exist_ok=True)  # rosctl-managed copy
+            rosio.copy_tree(FRAMEWORK_ROOT / "skills", root / sdir)
+    rosio.copy_tree(FRAMEWORK_ROOT / "core", root / ".ros/core")  # rosctl-managed copy
+    seal(root, core_files(root))
     changes.append("refreshed skills and .ros/core")
+    commit_hook(root)
     dom = str(state.get("domain") or "").strip()
     domains_root = (FRAMEWORK_ROOT / "domains").resolve()
     if dom and dom != "_template" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,60}", dom):
         cand_dom = (domains_root / dom).resolve()
         if domains_root in cand_dom.parents and cand_dom.is_dir() and (root / ".ros/domain").is_dir():
-            shutil.copytree(cand_dom, root / ".ros/domain", dirs_exist_ok=True)
+            rosio.copy_tree(cand_dom, root / ".ros/domain")
             changes.append(f"refreshed Tier-A domain pack '.ros/domain' ({dom})")
     return changes
 
@@ -362,7 +383,10 @@ def _refresh_framework_files(root: Path, state: dict) -> List[str]:
 def cmd_migrate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     path = root / STATE_FILE
-    state = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        raise rosio.Unreadable(path, "it is damaged") from None
     raw_ver = state.get("version", 1)
     try:
         old_ver = int(raw_ver)
@@ -381,7 +405,7 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     new = migrate_state(state)
     backup = path.with_name(f"state.v{old_ver}.json")
     if not backup.exists():
-        backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        rosio.atomic_write_text(backup, path.read_text(encoding="utf-8"))
     for old, newname in PRE_REVIEW_RENAMES.items():
         src, dst = root / "review" / old, root / "review" / newname
         if src.exists() and not dst.exists():
@@ -433,24 +457,28 @@ def cmd_import_proposal(args: argparse.Namespace) -> int:
     kept = root / "proposal/source" / f"{sha[:12]}_{src.name}"
     if not kept.exists():
         kept.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(src, kept)
+        rosio.atomic_copy(src, kept)
         kept.chmod(0o444)
     current = read_text(root / "PROPOSAL.md")
     template = read_text(FRAMEWORK_ROOT / "templates/project/PROPOSAL.md")
     untouched = not current.strip() or current == template
     target = "PROPOSAL.md" if untouched else "proposal/PROPOSAL.imported.md"
     (root / target).parent.mkdir(parents=True, exist_ok=True)
-    (root / target).write_text(text if text.endswith("\n") else text + "\n", encoding="utf-8")
+    rosio.atomic_write_text(root / target, text if text.endswith("\n") else text + "\n")
     rep = lint_proposal(root / target)
     lines = import_report(src, sha, tool, target, text, "" if untouched else current)
     lines += ["", f"## Lint: score {proposal_score(rep)}/100, {len(rep.blockers)} blocker(s)", ""]
     lines += [f"- {b}" for b in rep.blockers]
-    (root / "proposal/IMPORT_REPORT.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    rosio.atomic_write_text(root / "proposal/IMPORT_REPORT.md", "\n".join(lines) + "\n")
     print(f"Imported {src.name} with {tool} -> {target} (original kept read-only at {kept.relative_to(root)}).")
     print(f"Lint: score {proposal_score(rep)}/100, {len(rep.blockers)} blocker(s). Report: proposal/IMPORT_REPORT.md")
     if not untouched:
         print("PROPOSAL.md already had your text, so it was left unchanged; merge from proposal/PROPOSAL.imported.md.")
-    print("Next: ask the agent to restructure it into the template with the q1-proposal skill; it must not invent content.")
+    if untouched and not rep.blockers:
+        print("Next: rosctl gate intake")
+    else:
+        print("Next: ask the agent to work in the blockers of that report with the q1-proposal skill (it must not invent content), then: "
+              "rosctl lint-proposal")
     return 0
 
 
@@ -464,8 +492,10 @@ def cmd_lint_proposal(args: argparse.Namespace) -> int:
 CODE_TAG = re.compile(r"\s*\[((?:[CEH]\d+[a-z]?)(?:\s*,\s*[CEH]\d+[a-z]?)*)\]\s*$")
 
 
-def plain_item(text: str) -> dict:
-    """A blocker or warning split into the reader's sentence, its control codes and the command that fixes it."""
+def plain_item(text: str, root: Optional[Path] = None) -> dict:
+    """A blocker or warning split into the reader's sentence, its control codes, the place (`file:line`, needs the
+    project) and the command that fixes it."""
+    rel, line = roscontext.locate(root, text) if root else ("", 0)
     pre = re.match(r"^(?:\s*\[(?![CEH]\d)[^\]]+\])*\s*", text)  # '[report] [sub-report] ' tags
     text = text[:pre.end()] + canonical_tags(text[pre.end():])  # a leading '[C139, E159]' tag moves to the end
     m = CODE_TAG.search(text)
@@ -475,12 +505,12 @@ def plain_item(text: str) -> dict:
     where = re.findall(r"\[([^\]]+)\]", prefix.group(0)) if prefix else []
     checks = [w for w in where if "/" not in w and "." not in w]  # drop file-name tags
     return {"text": body[prefix.end():] if prefix else body, "codes": codes, "check": (checks or [""])[-1],
-            "fix": next((h for needle, h in NEXT_HINTS if needle in text), "")}
+            "where": f"{rel}:{line}" if line else rel, "fix": next((h for needle, h in NEXT_HINTS if needle in text), "")}
 
 
-def report_dict(rep: Report) -> dict:
-    return {"title": rep.title, "ok": rep.ok, "blockers": [plain_item(b) for b in rep.blockers],
-            "warnings": [plain_item(w) for w in rep.warnings]}
+def report_dict(rep: Report, root: Optional[Path] = None) -> dict:
+    return {"title": rep.title, "ok": rep.ok, "blockers": [plain_item(b, root) for b in rep.blockers],
+            "warnings": [plain_item(w, root) for w in rep.warnings]}
 
 
 def emit_json(obj: dict) -> None:
@@ -497,6 +527,27 @@ def status_dict(root: Path, state: dict) -> dict:
                        "approved": st in state.get("approvals", {})})
     return {"project": str(root), "domain": state.get("domain"), "current": current_stage(state), "stages": stages,
             "blocked": state.get("blocked"), "overrides": override_lines(root)}
+
+
+MAX_STATUS_BLOCKERS = 5
+
+
+def last_work(root: Path) -> List[str]:
+    """Where the previous session stopped: the last logged run and the files written last (a half-written one is there)."""
+    out = []
+    runs = read_csv(root / "ledgers/RUN_LOG.csv")
+    if runs:
+        r = runs[-1]
+        failed = "" if r.get("exit_code") == "0" else " <- FAILED: look at this first"
+        out.append(f"Last run: {r.get('timestamp_utc')} `{r.get('command', '')[:120]}` exit code {r.get('exit_code')}{failed}")
+    found = [p for d in roscontext.PROJECT_DIRS + ("analysis", "results", "notes") for p in (root / d).glob("*")]
+    found += [p for d in ("analysis", "results", "manuscript", "literature") for p in (root / d).glob("*/*")] + [root / "PROPOSAL.md"]
+    files = [p for p in found if p.is_file() and p.suffix not in {".pyc", ".lock"}
+             and p.name not in {"STAGE_MANIFEST.jsonl", "OUTPUT_MANIFEST.jsonl", "RUN_LOG.csv"}]
+    for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:3]:
+        when = datetime.fromtimestamp(p.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        out.append(f"Last changed: {when} {p.relative_to(root).as_posix()}")
+    return out
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -520,11 +571,20 @@ def cmd_status(args: argparse.Namespace) -> int:
     blocked = state.get("blocked")
     if blocked:
         print(f"BLOCKED at {blocked['stage']} since {blocked['at']} ({blocked['count']} blocker(s)):")
-        for b in blocked["blockers"]:
-            print(f"  - {b}")
-        print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` groups them by command).")
+        for b in blocked["blockers"][:MAX_STATUS_BLOCKERS]:
+            print(f"  - {b[:200]}")
+        print(f"Resume: fix these, then `rosctl gate {blocked['stage']}` (`rosctl next` shows which one to do now, and how).")
+    for line in last_work(root):
+        print(line)
+    if current_stage(state) != "DONE":
+        print("Continue here: rosctl next   (it prints ONE next action first)")
     if stale:
-        print(f"Inputs changed since pass/approval: {', '.join(stale)}. Run `rosctl change --reason \"<why>\"`.")
+        signed = [st for st in stale if st in state.get("approvals", {})]
+        if signed:
+            print(f"Inputs changed since pass/approval: {', '.join(stale)}. Run `rosctl change --reason \"<why>\"`.")
+        else:
+            print(f"Files of {', '.join(stale)} were edited after the stage passed. The next gate that passes checks them again "
+                  f"and clears this. Only if the study itself changed: `rosctl change --reason \"<why>\"`.")
     overrides = override_lines(root)
     if overrides:
         print(f"Checklist overrides ({len(overrides)}, see {OVERRIDES}):")
@@ -541,8 +601,8 @@ def stale_stages(root: Path, state: dict) -> List[str]:
     for st in STAGES:
         passed = state.get("passed", {}).get(st, {})
         entry = approval_entry(entries, st, state.get("approvals", {}).get(st, {}))
-        if ("inputs" in passed and unowned_changes(state, st, pass_changes(passed["inputs"], fingerprint(root, [st], cache)))) or (
-                entry and unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        if ("inputs" in passed and unowned_changes(root, state, st, pass_changes(passed["inputs"], fingerprint(root, [st], cache)))) or (
+                entry and unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                                      fingerprint(root, approval_window(st), cache)))):
             out.append(st)
     return out
@@ -551,6 +611,16 @@ def stale_stages(root: Path, state: dict) -> List[str]:
 def cmd_change(args: argparse.Namespace) -> int:
     """Requirement change: find what changed, reset only the affected stages and every later one, log why. [C83]"""
     root = find_root(Path.cwd())
+    with file_lock(root / STATE_FILE):  # a gate running now must not write the old approvals back
+        return _change(root, args)
+
+
+def log_change(root: Path, e: dict) -> None:
+    rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
+        e["at"], "rosctl change", e["reason"], *(";".join(e[k]) for k in ("changed", "passes_reset", "approvals_reset")), e["hash"]])))
+
+
+def _change(root: Path, args: argparse.Namespace) -> int:
     state = load_state(root)
     reason = args.reason.strip()
     if len(reason.split()) < MIN_CHANGE_REASON_WORDS:
@@ -560,6 +630,13 @@ def cmd_change(args: argparse.Namespace) -> int:
     if problems:
         print(f"error: {problems[0]}. Restore it from git first.")
         return 1
+    drop_taken_back(state, entries)
+    logged = {r.get("manifest") for r in read_csv(root / CHANGE_LOG)}
+    for e in entries:  # a row lost by a kill or a deletion comes back from the manifest
+        if e.get("event") == "change" and e["hash"] not in logged:
+            log_change(root, e)
+            print(f"Written back to {CHANGE_LOG}: the change of {e['at']}.")
+    save_state(root, state)
     reopened = rosloop.reopen_if_changed(root, state, f"rosctl change: {reason}")
     if reopened:
         save_state(root, state)
@@ -568,14 +645,18 @@ def cmd_change(args: argparse.Namespace) -> int:
     cache: Dict[str, str] = {}
     changed = {project_path(root, p) for p in args.paths}
     for st, rec in state.get("passed", {}).items():
-        changed.update(unowned_changes(state, st, pass_changes(rec["inputs"], fingerprint(root, [st], cache)))
+        changed.update(unowned_changes(root, state, st, pass_changes(rec["inputs"], fingerprint(root, [st], cache)))
                        if "inputs" in rec else [])
     for st, appr in state.get("approvals", {}).items():
         entry = approval_entry(entries, st, appr)
-        changed.update(unowned_changes(state, st, changed_inputs(entry.get("inputs", {}),
+        changed.update(unowned_changes(root, state, st, changed_inputs(entry.get("inputs", {}),
                                                                   fingerprint(root, approval_window(st), cache)))
                        if entry else [])
     excluded = rosloop.excluded_inputs(root)
+    for rel in sorted(changed):  # a deleted input is still a known one; a typing error is not
+        if not (root / rel).exists() and not stages_reading(rel, excluded):
+            print(f"error: {rel} is read by no stage, and no such file exists: check the name. Nothing was recorded.")
+            return 2
     affected = sorted({st for rel in changed for st in stages_reading(rel, excluded)}, key=STAGES.index)
     if not affected:
         print("No registered stage input changed" + (f" ({', '.join(sorted(changed))} is read by no stage)" if changed
@@ -588,13 +669,15 @@ def cmd_change(args: argparse.Namespace) -> int:
         state["passed"].pop(s)
     for s in approvals:
         state["approvals"].pop(s)  # the protocol freeze (protocol_hash) stays: core edits still go under Deviations
+    if state.get("blocked", {}).get("stage") in later:
+        state.pop("blocked")  # that list was about files as they were before the change
+    state.pop("ready", None)
     if "human_review" in passes or "human_review" in approvals:
         state.pop("human_review_freeze", None)  # unfreeze manuscript so the researcher can revise & re-sign off
     files = sorted(changed)
-    h = append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
-                        approvals_reset=approvals)
-    rosauto.append_row(root / CHANGE_LOG, CHANGE_HEADER, dict(zip(CHANGE_HEADER, [
-        now_utc(), getpass.getuser(), reason, ";".join(files), ";".join(passes), ";".join(approvals), h])))
+    append_manifest(root, "change", affected[0], reason=reason, changed=files, passes_reset=passes,
+                    approvals_reset=approvals)
+    log_change(root, read_manifest(root)[0][-1])
     save_state(root, state)
     print(f"Changed: {', '.join(files)}")
     print(f"Directly affected stages: {', '.join(affected)}")
@@ -615,9 +698,6 @@ def cmd_verify(args: argparse.Namespace) -> int:
         rep.block(p)
     upto = next((s for s in reversed(STAGES) if s in state.get("approvals", {})), STAGES[0])
     rep.extend(check_approval_integrity(root, state, upto, entries, {}))
-    for st in state.get("passed", {}):
-        if state["passed"][st].get("manifest") and state["passed"][st]["manifest"] not in {e["hash"] for e in entries}:
-            rep.block(f"{st} pass is not recorded in {MANIFEST}: re-run `rosctl gate {st}`")
     stale = [s for s in stale_stages(root, state) if s in state.get("passed", {}) and s not in state.get("approvals", {})]
     for st in stale:
         rep.warn(f"{st} pass is stale: its inputs changed since it passed")
@@ -627,41 +707,75 @@ def cmd_verify(args: argparse.Namespace) -> int:
     return 0 if rep.ok else 1
 
 
+def report_done(root: Path, state: dict) -> int:
+    """Every stage has a pass: say so, unless files changed after the pass that proves them."""
+    stale = stale_stages(root, state)
+    if not stale:
+        print("All stages passed.")
+        return 0
+    print(f"Every stage passed once, but files of {', '.join(stale)} changed after that. Changed on purpose: "
+          f"`rosctl change --reason \"<why>\"` reopens the affected stages. Not on purpose: restore the files.")
+    return 1
+
+
 def cmd_gate(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     state = load_state(root)
     if not args.stage and current_stage(state) == "DONE":
-        print("All stages passed.")
-        return 0
+        return report_done(root, state)
     stage = stage_id(args.stage or current_stage(state))
+    before = json.dumps(state, sort_keys=True)
+    drop_taken_back(state, read_manifest(root)[0])
     rep = run_stage_checks(root, state, stage)
+    with file_lock(root / STATE_FILE):
+        if json.dumps(load_state(root), sort_keys=True) != before:  # saving now would undo what the other command did
+            print(f"NOT RECORDED: another command changed this project while the gate ran. Run `rosctl gate {stage}` again.", file=sys.stderr)
+            return 1
+        return _record_gate(args, root, state, stage, rep)
+
+
+def _record_gate(args: argparse.Namespace, root: Path, state: dict, stage: str, rep: Report) -> int:
     if rep.ok and stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
         rep.block(f"checks pass; waiting for owner: `rosctl approve {stage}` (must be typed by a human)")
     as_json = getattr(args, "json", False)
     if as_json:
-        emit_json({"command": "gate", "stage": stage, "report": report_dict(rep)})
+        emit_json({"command": "gate", "stage": stage, "report": report_dict(rep, root)})
     else:
         print(f"Domain coverage: {COVERAGE_TEXT[domain_coverage(FRAMEWORK_ROOT, state)]}")
         rep.print()
     if rep.ok:
         inputs = fingerprint(root, [stage])
+        for earlier in STAGES[:STAGES.index(stage)]:  # this gate just re-checked them on today's files
+            if "inputs" in state.get("passed", {}).get(earlier, {}) and earlier not in APPROVAL_STAGES:
+                state["passed"][earlier]["inputs"] = fingerprint(root, [earlier])
+        locking = stage == "analysis" and not state.get("tests_lock")
+        if locking:
+            state["tests_lock"] = test_files(root)
+        lock = {"tests_lock": tests_lock_digest(state["tests_lock"])} if locking and state["tests_lock"] else {}
         state.setdefault("passed", {})[stage] = {"at": now_utc(), "commit": git_commit(root), "inputs": inputs,
-                                                 "manifest": append_manifest(root, "pass", stage, inputs=inputs)}
+                                                 "manifest": append_manifest(root, "pass", stage, inputs=inputs, **lock)}
         if state.get("blocked", {}).get("stage") == stage:
             state.pop("blocked")
-        if stage == "analysis" and not state.get("tests_lock"):
-            state["tests_lock"] = test_files(root)
-            if not as_json:
-                print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
+        state.pop("ready", None)
+        if locking and not as_json:
+            print(f"Locked {len(state['tests_lock'])} test/evaluation files (changes now need the owner).")
         save_state(root, state)
         if not as_json:
             print(f"{stage} PASSED. Next stage: {current_stage(state)}")
+            if stage == "intake":
+                print("Checked: the form of the idea. Not checked yet: DOIs, quotes from the author guide, and whether the idea is new, sound and possible "
+                      "(the next three stages).")
             if stage == "submission":
                 print(SUBMIT_YOURSELF)
         return 0
     for later in STAGES[STAGES.index(stage):]:  # a regression invalidates every later pass too
         state.get("passed", {}).pop(later, None)
-    if not any("waiting for owner" in b for b in rep.blockers):  # a pending approval is not a block
+    state.pop("ready", None)
+    if any("waiting for owner" in b for b in rep.blockers):  # a pending approval is not a block: the work itself is done
+        state["ready"] = {"stage": stage, "at": now_utc()}
+        if state.get("blocked", {}).get("stage") == stage:
+            state.pop("blocked")
+    else:
         state["blocked"] = {"stage": stage, "at": now_utc(), "blockers": rep.blockers[:MAX_SAVED_BLOCKERS],
                             "count": len(rep.blockers)}
     save_state(root, state)
@@ -677,15 +791,14 @@ def cmd_approve(args: argparse.Namespace) -> int:
     if stage not in APPROVAL_STAGES:
         print(f"error: only {', '.join(s for s in STAGES if s in APPROVAL_STAGES)} need approval")
         return 2
-    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-    if refusal:
-        print(f"REFUSED: {refusal}")
-        print("AI agents: STOP here, summarise the evidence, and ask the owner to run this command.")
+    drop_taken_back(state, read_manifest(root)[0])
+    if _human_guard("AI agents: STOP here, summarise the evidence, and ask the owner to run this command."):
         return 3
     rep = run_stage_checks(root, state, stage)
     rep.print()
     if not rep.ok:
         print("Cannot approve: stage checks fail.")
+        send_back(root, stage, "checks")
         return 1
     stale = packet_refusal(root, stage)
     if stale:
@@ -715,10 +828,7 @@ def approve_proposal(args: argparse.Namespace) -> int:
     """Owner approval of PROPOSAL.md, bound to its SHA-256 and to SUGGESTIONS.csv; logged as a round. [C101, C102]"""
     root = find_root(Path.cwd())
     state = load_state(root)
-    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-    if refusal:
-        print(f"REFUSED: {refusal}")
-        print("AI agents: STOP here, summarise the suggestion report, and ask the owner to run this command.")
+    if _human_guard("AI agents: STOP here, summarise the suggestion report, and ask the owner to run this command."):
         return 3
     if "literature" not in state.get("approvals", {}):
         print("Cannot approve the proposal before the literature stage is approved: the suggestions rest on it.")
@@ -739,6 +849,14 @@ def approve_proposal(args: argparse.Namespace) -> int:
                  ).strip().lower() != "ack":
             print("Not approved: decide or acknowledge the MINOR rows. Nothing was recorded.")
             return 1
+    todo = rosloop.to_work_in(root) if rosloop.project_track(state) == "B" else []
+    if todo:
+        print("You accepted these. Each must now stand in PROPOSAL.md; after the lock they are too late:")
+        for r in todo:
+            print(f"  {r.get('id', '')} {r['severity']}: {r.get('suggestion', '')[:160]}")
+        if input("Look in PROPOSAL.md. Type 'all in' if every one is there: ").strip().lower() != "all in":
+            print("Not approved: the AI works them in first. Nothing was recorded.")
+            return 1
     sha = rosloop.lock_shas(root)[0]
     track = rosloop.project_track(state)
     print(f"Proposal track {track}: {rosloop.TRACKS.get(track, '?')}.")
@@ -755,17 +873,23 @@ def approve_proposal(args: argparse.Namespace) -> int:
 def record_proposal_approval(root: Path, state: dict, note: str, minor_ids: List[str]) -> int:
     """Acknowledge MINOR rows, log the round, and chain the approval into STAGE_MANIFEST. Returns the round."""
     rnd = rosloop.next_round(root)
+    before = (root / rosloop.SUGGESTIONS).read_bytes() if minor_ids else b""
     if minor_ids:
         rosloop.acknowledge_minor(root, minor_ids, rnd)
     proposal, suggestions = rosloop.lock_shas(root)
     report = rosloop.latest_report(root)
     report_rel = report.relative_to(root).as_posix() if report else ""
     wp = roslang.effective_writing_profile(root, state)
-    h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
-                        round=rnd, report=report_rel, minor_acknowledged=minor_ids,
-                        **({"writing_profile": wp} if wp else {}))
+    try:
+        h = append_manifest(root, "approve-proposal", "intake", proposal_sha256=proposal, suggestions_sha256=suggestions,
+                            round=rnd, report=report_rel, minor_acknowledged=minor_ids,
+                            **({"writing_profile": wp} if wp else {}))
+    except SystemExit:  # not signed: the rows acknowledged a moment ago go back as they were
+        if minor_ids:
+            rosio.atomic_write_bytes(root / rosloop.SUGGESTIONS, before)
+        raise
     rosloop.append_round(root, rnd, "approve", note, report_rel)
-    state["proposal_approval"] = {"at": now_utc(), "by": getpass.getuser(), "round": rnd, "sha256": proposal,
+    state["proposal_approval"] = {"at": now_utc(), "by": "researcher", "round": rnd, "sha256": proposal,
                                   "suggestions_sha256": suggestions, "note": note, "manifest": h}
     if wp:
         state["writing_profile"] = wp
@@ -827,21 +951,75 @@ def approval_refusal(env: Dict[str, str], ancestry: List[str], is_tty: bool) -> 
     marker = next((m for m in AGENT_ENV_MARKERS if env.get(m)), "")
     if marker:
         return f"running inside an AI agent session (environment marker {marker})."
-    agent = next((a for a in ancestry if a in AGENT_PROCESS_NAMES or a.startswith("language_server")), "")
+    # the first word, lower case: the desktop apps run as "Claude", "Claude Helper", "Codex", ...
+    agent = next((a for a in ancestry if a and (a.lower().split()[0] in AGENT_PROCESS_NAMES
+                                                or a.lower().startswith("language_server"))), "")
     if agent:
         return f"launched from an AI agent process ({agent}). Use your own terminal."
+    if not ancestry:  # an agent's sandbox can forbid reading it
+        return ("the list of running programs cannot be read here, so it is not clear who started this. Use your own terminal; "
+                "on a small Linux system install `ps` (package procps) first.")
     return ""
+
+
+RETURNED = "review/RETURNED.md"
+
+
+MAX_RETURN_POINTS = 30
+
+
+def send_back(root: Path, stage: str, cid: str) -> None:
+    """A 'no' may carry its reason to the AI: `rosctl next` shows it until the stage is approved."""
+    print(f"  Not approved. What must change first? One point per line, in at least three words; an empty line ends.\n"
+          f"  What you type here is for the AI and is saved as plain text in {RETURNED}: never your passphrase.")
+    points: List[str] = []
+    for _ in range(MAX_RETURN_POINTS):  # a refused line counts too: an input that never changes must not ask for ever
+        why = input("  > ").strip()
+        if not why:
+            break
+        if re.match(r"I (?:APPROVE|ACCEPT)\b", why):
+            print("  This is not the approval: nothing was approved and nothing was saved. Run the command again.")
+            return
+        if len(why.split()) < 3:
+            print("  Not taken: say it in at least three words.")
+            continue
+        points.append(why)
+    if points and input(f"  Save these {len(points)} line(s) for the AI, readable by everyone who opens the project? If one of them is your passphrase, "
+                        f"type no. (type yes or no): ").strip().lower() == "yes":
+        for why in points:
+            rosio.append_text(root / RETURNED, f"- {now_utc()} | {stage} | [{cid}] {why} (files {packet_fingerprint(root, stage)[:12]})\n")
+        print(f"  Written to {RETURNED}; `rosctl next` shows it to the AI.")
+    elif points:
+        print("  Not saved: the answer was not 'yes'. To give your reasons again, run the same command.")
+
+
+def sent_back(root: Path, state: dict, stage: str) -> List[str]:
+    """The researcher's reasons for a stage that is not approved yet, newest last."""
+    if stage in state.get("approvals", {}):
+        return []
+    return [ln.split("|", 2)[2].strip() for ln in read_text(root / RETURNED).splitlines()
+            if ln.count("|") >= 2 and ln.split("|")[1].strip() == stage]
 
 
 def confirm_checklist(root: Path, stage: str) -> Optional[List[str]]:
     """Mandatory human-review items for this stage (core human controls plus project overrides). Confirmed ids or None."""
     rows = effective_checklist(root, stage)
+    if stage == "review":
+        print("Who wrote the reviews (for H20):")
+        for line in rosreview.table_lines(rosreview.provenance(root, read_manifest(root)[0])):
+            print(f"  {line}")
+    if stage in PRE_REVIEW_FOCUS:
+        who = re.search(r"^\W*Reviewer\W+(.+)$", read_text(root / f"review/PRE_REVIEW_{stage}.md"), re.M | re.I)
+        print(f"Review before this approval: signed '{who[1].strip() if who else 'nobody'}'. rosctl cannot check who really wrote it; "
+              f"do you know?  (review/PRE_REVIEW_{stage}.md)")
     print(f"Human checklist for {stage} ({len(rows)} items). Type the full word 'yes' only if you personally verified it.")
     for cid, text in rows:
         answer = input(f"  [{cid}] {text} (type yes or no): ").strip().lower()
         if answer != "yes":
             hint = " (type the full word 'yes' to confirm)" if answer in {"y", "ye", "ok"} else ""
-            print(f"  [{cid}] not confirmed{hint}. Nothing was recorded; do the check, then run approve again.")
+            print(f"  [{cid}] not confirmed{hint}. No approval was recorded; do the check, then run approve again.")
+            if not hint:
+                send_back(root, stage, cid)
             return None
     return [cid for cid, _ in rows]
 
@@ -852,7 +1030,7 @@ def record_approval(root: Path, state: dict, stage: str, note: str,
     fresh = load_state(root)
     state.clear()
     state.update(fresh)
-    record = {"at": now_utc(), "by": getpass.getuser(), "commit": git_commit(root), "note": note,
+    record = {"at": now_utc(), "by": "researcher", "commit": git_commit(root), "note": note,
               "ancestry": process_ancestry()[:6], "checklist": checklist or [], "spot_checks": spots or []}
     extra_manifest: Dict[str, object] = {}
     if stage == "human_review":
@@ -885,7 +1063,9 @@ def cmd_packet(args: argparse.Namespace) -> int:
     rep = write_packet(root, load_state(root), stage)
     print(f"Wrote {packet_rel(stage)}: gate {'PASS' if rep.ok else 'FAIL'} ({len(rep.blockers)} blockers). "
           + ("Show it to the owner; they read it, then run `rosctl approve " + stage + "`." if rep.ok
-             else "Fix the blockers first (`rosctl next`), then regenerate the packet."))
+             else "Fix these first, then run the same command again:"))
+    if not rep.ok:
+        rep.print()
     return 0 if rep.ok else 1
 
 
@@ -903,6 +1083,20 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     if not args.target:
         print(f"error: `rosctl checklist {args.action}` needs a {'stage' if args.action == 'add' else 'item id'}")
         return 2
+    with file_lock(root / OVERRIDES):  # two at once would take the same number, and one item would be lost
+        return _change_checklist(root, args, stages)
+
+
+def _log_override(root: Path, action: str, at: str, row: Dict[str, str]) -> None:
+    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {**row, "action": action, "timestamp_utc": at, "by": "rosctl" if action == "add" else "researcher"})
+
+
+def _change_checklist(root: Path, args: argparse.Namespace, stages: List[str]) -> int:
+    listed = {r.get("manifest") for r in read_csv(root / OVERRIDES)}
+    for e in read_manifest(root)[0]:  # a row lost by a kill or a deletion comes back from the manifest, as in the change log
+        if e.get("event") in {"checklist-add", "checklist-remove"} and e["hash"] not in listed:
+            _log_override(root, e["event"].split("-")[1], e["at"], {**{k: e.get(k, "") for k in ("stage", "item_id", "text", "reason")}, "manifest": e["hash"]})
+            print(f"Written back to {OVERRIDES}: {e['event']} {e.get('item_id')} of {e['at']}.")
     problems = checklist_overrides(root)[1]
     if problems:
         print(f"error: {problems[0]}. Restore {OVERRIDES} from git first.")
@@ -912,6 +1106,10 @@ def cmd_checklist(args: argparse.Namespace) -> int:
         if stage not in stages or words(args.text or "") < MIN_ITEM_WORDS:
             print(f"error: add needs an approval stage ({', '.join(stages)}) and --text of >= {MIN_ITEM_WORDS} words")
             return 2
+        same = next((i for i, text in effective_checklist(root, stage) if text == args.text.strip()), "")
+        if same:  # typed twice, or stopped half-way the first time
+            print(f"This item is already on the {stage} checklist as {same}; nothing was added.")
+            return 0
         n = 1 + sum(r["action"] == "add" for r in read_csv(root / OVERRIDES))
         row = {"action": "add", "stage": stage, "item_id": f"P{n:02d}", "text": args.text.strip(), "reason": ""}
     else:
@@ -923,18 +1121,22 @@ def cmd_checklist(args: argparse.Namespace) -> int:
             print(f"REFUSED: removing a checklist item needs --reason of >= {MIN_OVERRIDE_REASON_WORDS} words; it is "
                   f"logged and shown in every review packet and the final report.")
             return 2
-        refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-        if refusal:
-            print(f"REFUSED: {refusal}")
-            print("AI agents: STOP here; only the owner may remove a checklist item.")
+        if _human_guard("AI agents: STOP here; only the owner may remove a checklist item."):
             return 3
         row = {"action": "remove", "stage": stage, "item_id": args.target, "text": "", "reason": args.reason.strip()}
     row["manifest"] = append_manifest(root, f"checklist-{row['action']}", stage, item_id=row["item_id"],
                                       text=row["text"], reason=row["reason"])
-    rosauto.append_row(root / OVERRIDES, OVERRIDE_HEADER, {"timestamp_utc": now_utc(), "by": getpass.getuser(), **row})
-    print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}. Approvals of {stage} must now confirm "
-          f"the new checklist; regenerate its packet.")
+    _log_override(root, row["action"], now_utc(), row)
+    print(f"{row['action']} {row['item_id']} ({stage}) recorded in {OVERRIDES}."
+          + (f" An approval of {stage} must now confirm the new checklist; regenerate its packet." if row["action"] == "add"
+             else " It is not asked any more; every packet and the final report show that you took it off."))
     return 0
+
+
+def core_files(root: Path) -> List[str]:
+    """The project's copy of the rules it is judged by: controls, rubric, stages, constitution."""
+    return [p.relative_to(root).as_posix() for p in sorted((root / ".ros/core").rglob("*"))
+            if p.is_file() and p.name not in OS_METADATA_FILES]
 
 
 def _snapshot_outputs(root: Path) -> Dict[str, str]:
@@ -943,6 +1145,14 @@ def _snapshot_outputs(root: Path) -> Dict[str, str]:
     for mf in manuscript_files(root):
         snap[mf.relative_to(root).as_posix()] = sha256_file(mf)
     return snap
+
+
+def log_run(root: Path, command: str, code: int, start: float, note: str) -> None:
+    with sealed(root, "ledgers/RUN_LOG.csv"):
+        rosauto.append_row(root / "ledgers/RUN_LOG.csv",
+                           ["timestamp_utc", "command", "git_commit", "exit_code", "duration_s", "notes"],
+                           {"timestamp_utc": now_utc(), "command": command, "git_commit": git_commit(root),
+                            "exit_code": str(code), "duration_s": f"{time.time() - start:.1f}", "notes": note})
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -964,13 +1174,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     else:
         # Even if a script fails, still record any manuscript/*.md mutations so C126 cannot be bypassed
         record_outputs(root, cmd, before, started_ns, manuscript_only=True)
-    log = root / "ledgers/RUN_LOG.csv"
-    new = not log.exists() or log.stat().st_size == 0
-    with log.open("a", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh, lineterminator="\n")
-        if new:
-            w.writerow(["timestamp_utc", "command", "git_commit", "exit_code", "duration_s", "notes"])
-        w.writerow([now_utc(), " ".join(cmd), git_commit(root), code, f"{time.time() - start:.1f}", args.note or ""])
+    log_run(root, " ".join(cmd), code, start, args.note or "")
     if code != 0:
         print(f"RUN FAILED (exit {code}). Rule: STOP, report the error, never invent results.")
     return code
@@ -991,16 +1195,68 @@ def record_outputs(root: Path, cmd: List[str], before: Dict[str, str], started_n
              "inputs": analysis_inputs(root)}
     path = root / OUTPUT_MANIFEST
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    with sealed(root, OUTPUT_MANIFEST.as_posix()):
+        rosio.append_text(path, json.dumps(entry, sort_keys=True) + "\n")
 
 
-def _human_guard() -> int:
+def _human_guard(agents: str = "AI agents: STOP here; only the researcher may do this.", prove: str = "") -> int:
+    """3 when a human-only command must stop here. `prove`: also ask for the owner's signature now, for a decision that
+    is not written to a project's STAGE_MANIFEST (those are signed as they are recorded)."""
     refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
     if refusal:
         print(f"REFUSED: {refusal}")
+        print(agents)
         return 3
+    if not rosowner.public_key() and not rosowner.create_key():
+        return 3
+    if prove:
+        rosowner.sign(f"{prove} {now_utc()}")
     return 0
+
+
+def cmd_owner_key(args: argparse.Namespace) -> int:
+    """HUMAN ONLY (except `show`): the key that signs the researcher's decisions. [C53, C82]"""
+    if args.action == "show":
+        pub = rosowner.public_key()
+        print(f"Owner key: {rosowner.fingerprint(pub)} ({rosowner.key_path().with_suffix('.pub')})" if pub
+              else "No owner key yet: the researcher runs `rosctl owner-key setup` in a real terminal.")
+        return 0
+    had = bool(rosowner.public_key())
+    if _human_guard():
+        return 3
+    if args.action == "setup":
+        if had:
+            print(f"You already have an owner key: {rosowner.fingerprint(rosowner.public_key())}.")
+        return 0
+    root = find_root(Path.cwd())
+    state = load_state(root)
+    entries, problems = read_manifest(root)
+    if problems:
+        print(f"error: {problems[0]}. Restore that file from git, then run this again.")
+        return 1
+    if check_owner_decisions(root, state, entries).ok:
+        print("Every human decision in this project is already signed; nothing to do.")
+        return 0
+    unsigned = rosowner.unsigned_decisions(entries)[0]
+    lock, acks = state.get("tests_lock") or {}, state.get("injection_acks", {})
+    print("These decisions are recorded as yours but carry no signature of your key:")
+    for e in unsigned:
+        print(f"  {e['at']}  {e['event']:<18} {e['stage']:<13} by {e.get('by', '')}")
+    print(f"  test lock: {len(lock)} file(s); sources marked safe: {', '.join(acks) or 'none'}")
+    seals = {r: sha256_file(root / r) for r in [*recorded_seals(entries), *SEALED_LEDGERS, rosscope.SCOPE_ALLOWLIST]
+             if (root / r).is_file()}
+    for b in check_seals(root, entries).blockers:
+        print(f"  {b}")
+    if input(f"If you did not take every one of them, type no. Otherwise type exactly '{ADOPT_PHRASE}': ").strip() != ADOPT_PHRASE:
+        print("Nothing was recorded.")
+        return 1
+    append_manifest(root, rosowner.ADOPT, stage_now(root), covers=[e["hash"] for e in unsigned],
+                    tests_lock=tests_lock_digest(lock) if lock else "", injection_acks=acks, seals=seals)
+    print(f"Signed {len(unsigned)} earlier decision(s). Next: `rosctl verify`.")
+    return 0
+
+
+ADOPT_PHRASE = "THESE DECISIONS ARE MINE"
 
 
 def cmd_relock_tests(args: argparse.Namespace) -> int:
@@ -1012,8 +1268,10 @@ def cmd_relock_tests(args: argparse.Namespace) -> int:
     if len(args.reason.split()) < 5:
         print("error: --reason must explain the change in >= 5 words")
         return 2
-    state["tests_lock"] = test_files(root)
-    state.setdefault("relocks", []).append({"at": now_utc(), "by": getpass.getuser(), "reason": args.reason})
+    lock = test_files(root)
+    append_manifest(root, "relock-tests", "analysis", tests_lock=tests_lock_digest(lock), reason=args.reason)
+    state["tests_lock"] = lock
+    state.setdefault("relocks", []).append({"at": now_utc(), "by": "researcher", "reason": args.reason})
     save_state(root, state)
     print(f"Relocked {len(state['tests_lock'])} files.")
     return 0
@@ -1030,7 +1288,17 @@ def cmd_ack_injection(args: argparse.Namespace) -> int:
         return 2
     rel = f.relative_to(root.resolve()).as_posix()
     state = load_state(root)
-    state.setdefault("injection_acks", {})[rel] = sha256_file(f)
+    found = rosqa.scan_injection(f.read_text(encoding="utf-8", errors="replace"))
+    if not found:
+        print(f"Nothing to acknowledge: {rel} holds no text that looks like an instruction to an AI.")
+        return 2
+    print(f"Found in {rel}:")
+    for x in found:
+        print(f"  - {x}")
+    print("Your signature says: I looked at these places in the file, and the text there is only data, no instruction to obey.")
+    sha = sha256_file(f)
+    append_manifest(root, "ack-injection", stage_now(root), file=rel, sha256=sha)
+    state.setdefault("injection_acks", {})[rel] = sha
     save_state(root, state)
     print(f"Acknowledged {rel} (re-flagged automatically if the file changes).")
     return 0
@@ -1125,13 +1393,12 @@ def cmd_retain_run(args: argparse.Namespace) -> int:
         print(f"error: no RUN_LOG row starts within {RUN_MATCH_SECONDS} s of the folder stamp; give --run-log "
               f"<timestamp_utc> or --decision <DECISION_LOG timestamp_utc that names {folder}>")
         return 2
-    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": getpass.getuser(), "folder": folder,
+    entry = {"seq": len(entries) + 1, "at": now_utc(), "by": "rosctl", "folder": folder,
              "reason": args.reason, "run_log": run, "decision": decision, "files": files,
              "prev": entries[-1]["hash"] if entries else ""}
     entry["hash"] = retained_entry_hash(entry)
     append_manifest(root, "retain-run", "analysis", folder=folder, retained=entry["hash"], n_files=len(files))
-    with (root / RETAINED_RUNS).open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+    rosio.append_text(root / RETAINED_RUNS, json.dumps(entry, sort_keys=True) + "\n")
     ref = f"RUN_LOG {run['timestamp_utc']} (exit {run['exit_code']})" if run else "no RUN_LOG row"
     ref += f"; DECISION_LOG {decision['timestamp_utc']}" if decision else ""
     print(f"Retained {folder}: {len(files)} files hashed; {ref}. Any change to these files blocks again.")
@@ -1155,7 +1422,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
         print("error: --reason must explain in >= 5 words what changed the hash")
         return 2
     prov = root / "ledgers/DATA_PROVENANCE.csv"
-    with prov.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(prov) as fh:
         reader = csv.DictReader(fh)
         header, rows = list(reader.fieldnames or []), list(reader)
     row = next((r for r in rows if r.get("dataset_id") == args.dataset_id), None)
@@ -1189,7 +1456,7 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
     if old == new:
         print(f"{args.dataset_id}: recorded hash already matches; nothing to do.")
         return 0
-    note = (f"rehash {now_utc()} by {getpass.getuser()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
+    note = (f"rehash {now_utc()} (rosctl rehash-data): sha256 {old} -> {new}; git HEAD "
             f"{head_sha} verified, no file differs from HEAD (file modes ignored), fsck connected; reason: {args.reason}")
     row["notes"] = (row.get("notes", "") + " | " + note).strip(" |")
     row["sha256"] = new
@@ -1204,6 +1471,14 @@ def cmd_rehash_data(args: argparse.Namespace) -> int:
     return 0
 
 
+def _no_answer(rows: List[Dict[str, str]], kept: List[Dict[str, str]]) -> str:
+    silent = sum(bool(rosrefs.NO_ANSWER_RE.match(r["status"])) for r in rows)
+    if not silent:
+        return ""
+    same = sum(a is not b for a, b in zip(rows, kept))
+    return f" now; no answer for {silent} (network?): {same} keep their last good result and its date. Run it again online"
+
+
 def cmd_verify_deps(args: argparse.Namespace) -> int:
     """Network step: check declared packages exist on PyPI/CRAN and are not brand new. [E105]"""
     root = find_root(Path.cwd())
@@ -1211,15 +1486,59 @@ def cmd_verify_deps(args: argparse.Namespace) -> int:
     if not rows:
         print("no declared dependencies found (requirements*.txt, pyproject.toml, DESCRIPTION)")
         return 0
-    path = rosrefs.write_dep_ledger(root, rows)
+    kept = rosrefs.keep_known(sealed_rows(root, rosrefs.DEP_LEDGER.as_posix()), rows, ("package", "ecosystem"))
+    with sealed(root, rosrefs.DEP_LEDGER.as_posix(), rewrite=True):
+        path = rosrefs.write_dep_ledger(root, kept)
     bad = [r for r in rows if r["status"] != "verified"]
     for r in rows:
         print(f"  {r['status']:<12} {r['ecosystem']:<5} {r['package']:<30} first release {r['first_release'] or '-'}")
-    print(f"wrote {path.relative_to(root)}: {len(rows) - len(bad)}/{len(rows)} verified")
+    print(f"wrote {path.relative_to(root)}: {len(rows) - len(bad)}/{len(rows)} verified{_no_answer(rows, kept)}")
     return 1 if bad else 0
 
 
 NEXT_HINTS = [
+    # who has to act comes first: a missing researcher input or an independent reviewer is never the agent's to invent
+    ("writing_profile missing", "RESEARCHER input: ask for these values, never guess; write their answer under '### Writing Profile' in "
+                                "PROPOSAL.md, then: rosctl writing-profile check"),
+    ("(got revise)", "read the reviewer's points in that file and work in what is yours, then ask for a new review by the same outside reader"),
+    ("'## In my own words'", "RESEARCHER only: they write this section themselves (you may teach and ask questions), then: rosctl next"),
+    ("'## What I do not know yet'", "RESEARCHER input: ask what they cannot explain yet, write their own answers there (>= 3), then: rosctl next"),
+    ("'## Core concepts'", "add one bullet per concept with its [@citekey] (a new source first: rosctl add-ref <DOI>), then: rosctl next"),
+    ("ISSUES.csv is empty", "one row per point the reviewers raised: issue_id,reviewer,severity,location,issue,action,status,resolution_note, then: rosctl check review"),
+    ("HUMAN_REVIEW_BRIEF.md missing", "rosctl human-review brief"),
+    ("no analysed round yet", "RESEARCHER first reads the brief and edits the manuscript in their own editor; after that: rosctl human-review analyse"),
+    ("is not in PROPOSAL.md; choosing the journal", "RESEARCHER input: ask which journal, then correct the name in submission/JOURNAL_PROFILE.md or PROPOSAL.md"),
+    ("PRE_REVIEW_", "an INDEPENDENT reviewer writes this file, not you: ask the researcher for a person or another AI model in a new session. "
+                    "First lines 'Reviewer: <name or model>' and 'Verdict: proceed | revise', at least 150 words"),
+    ("missing review/REVIEW_", "rosctl review-run editor|methods|domain|reproducibility|stats --brain claude|codex|opencode   (one role per run; at least one reviewer of another model family, or a person)"),
+    ("no reviewer wrote 'SCORE|", "rosctl review-run editor --brain claude|codex|opencode   (scores come only from the reviewers' files; then copy them to review/Q1_SCORECARD.csv)"),
+    ("dimension '", "copy score, evidence and reviewer from the 'SCORE|dimension|score|evidence' lines in review/REVIEW_*.md to "
+                    "review/Q1_SCORECARD.csv, never higher, then: rosctl check review"),
+    ("GAP_HUNT_", "copy review/GAP_HUNT_TEMPLATE.md to the file the blocker names, fill all 7 categories with a label per finding, then: rosctl next"),
+    ("GUIDE_FOR_AUTHORS", "rosctl journal save <guide_url> --to guide --name author-guidelines   (refused or login: the researcher saves the page from the browser)"),
+    ("SEARCH_LOG needs >= 10", "rosctl search \"<query>\" --source openalex --purpose main   (at least 10 queries over 3 sources)"),
+    ("CLOSEST_WORK.csv needs", "add one row per closest paper to literature/CLOSEST_WORK.csv (columns: playbook step), after rosctl fetch-text <citekey>"),
+    ("SCHEMA.csv", "write data/SCHEMA.csv: one row per analysed column (file,column,type,unit,min,max,date_format,coded_numeric,notes), then: rosctl check schema"),
+    ("no successful `rosctl run`", "write the analysis script the protocol plans, then: rosctl run -- python3 analysis/<script>.py"),
+    ("no passing test run", "rosctl run -- python3 -m unittest discover -s analysis/tests"),
+    ("has no test_* files", "write analysis/tests/test_<name>.py with real assertions about your own functions, then: rosctl run -- python3 -m unittest discover -s analysis/tests"),
+    ("results/ is empty", "the analysis script must write its results there: rosctl run -- python3 analysis/<script>.py"),
+    ("no split manifest", "let the analysis script write results/splits/<name>.csv (fold,split,group), then: rosctl run -- python3 analysis/<script>.py"),
+    ("no environment lock", "write requirements.txt with exact pins (package==version, 'pip freeze' shows them), then: rosctl check environment"),
+    ("RECOMPUTATION_AUDIT.csv has no rows", "write analysis/recompute/recompute_all.py (other library, writes the audit file), then: rosctl run -- python3 analysis/recompute/recompute_all.py"),
+    ("has no re-computed statistic", "add this hypothesis to the re-computation script, then: rosctl run -- python3 analysis/recompute/recompute_all.py"),
+    ("manuscript/figures/ has no", "write one script per figure, then: rosctl run -- python3 analysis/<figure_script>.py"),
+    ("study_flowchart", "rosctl flowchart   (writes the study flowchart the manuscript shows)"),
+    ("is never reported in the manuscript", "report this hypothesis in Results with its number, uncertainty and [Source: results/<file>], also when it was not supported"),
+    ("SUBMISSION_CHECKLIST.md has unchecked", "check each open item yourself against the files; tick '- [x]' only what you verified, ask the researcher for the rest"),
+    ("owner_verified=yes", "RESEARCHER only: they check the journal's quartile and write the row in submission/JOURNAL_CHECK.csv"),
+    ("C144", "rosctl argument-map   (writes the form when it is missing; fill every <part> from the protocol and results), then: rosctl check argument-map"),
+    ("C145", "correct the abstract or the last paragraph of the Introduction in manuscript/manuscript.md, then: rosctl check abstract"),
+    ("C146", "rosctl cold-reader --brain claude|codex|opencode   (a fresh session; or without --brain: writes the text for a new chat or a person)"),
+    ("[test lock]", "put the locked test back as it was (git or a backup) and correct the CODE, then: rosctl next   (if the test itself was "
+                    "wrong, stop and tell the researcher: only the owner relocks tests)"),
+    ("DECISION_LETTER.md", "RESEARCHER only: they paste the journal's decision letter there word for word"),
+    ("claimed change not found", "make the change in manuscript/manuscript.md first, then copy the exact new words into the '**Change**' line"),
     ("[C105]", "rosctl journal discover \"<journal>\"; rosctl journal save <url> --to guide|exemplar --name <name>; then "
                "fill submission/REQUIREMENTS.csv with verbatim guide quotes (stage playbook 03_protocol.md)"),
     ("[C106]", "use the current guideline version listed in core/GUIDELINES.csv in submission/REPORTING_CHECKLIST.md"),
@@ -1228,7 +1547,8 @@ NEXT_HINTS = [
     ("rosctl approve proposal", "OWNER, in your own terminal: rosctl approve proposal   (after deciding every BLOCKER/MAJOR row)"),
     ("[suggestion", "write or fix proposal/SUGGESTION_REPORT_rN.md and proposal/SUGGESTIONS.csv (stage playbook 02_literature.md)"),
     ("[proposal track A]", "quote the source next to every [@citekey] in the gap section (\"verbatim text\")"),
-    ("[proposal]", "edit PROPOSAL.md (docs/PROPOSAL_GUIDE.md) or ask the agent: 'use the q1-proposal skill'; then rosctl lint-proposal"),
+    ("[proposal]", "fill PROPOSAL.md with the researcher's own facts (how: the q1-proposal skill or docs/PROPOSAL_GUIDE.md; ask for what is "
+                   "not known, never invent), then: rosctl lint-proposal"),
     ("[neutral questions]", "rephrase the research question neutrally in PROPOSAL.md"),
     ("run `rosctl verify-refs`", "rosctl verify-refs"),
     ("failed registry verification", "fix or remove the entry, then rosctl verify-refs (or rosctl add-ref <DOI> for a correct one)"),
@@ -1236,7 +1556,12 @@ NEXT_HINTS = [
     ("raw_output file missing", "re-run searches with: rosctl search \"<query>\" --source openalex --purpose main"),
     ("counter-evidence", "rosctl search \"<query against your hypothesis>\" --purpose counter-evidence"),
     ("grey/regional", "rosctl search \"<regional/grey query>\" --purpose grey/regional"),
-    ("has no row in ledgers/NUMBER_PROVENANCE", "rosctl provenance --apply   (then add the ambiguous ones by hand)"),
+    ("has no row in ledgers/NUMBER_PROVENANCE", "rosctl provenance --apply   (it prints a ready command for each number that needs a choice)"),
+    ("(off-by-one or stale line)", "rosctl provenance --apply   (each row follows its own sentence)"),
+    ("without a CLAIM_SUPPORT", "rosctl cite-claim <citekey> \"<exact words from literature/text/<citekey>.txt>\""),
+    ("[C70]", "write submission/REPORTING_CHECKLIST.md: one row per guideline item with the place in the manuscript (playbook 08_manuscript.md)"),
+    ("PROTOCOL_EXECUTION", "add one row per planned analysis A1, A2 ... to ledgers/PROTOCOL_EXECUTION.csv (playbook 08_manuscript.md)"),
+    ("not in refs/refs.bib", "rosctl add-ref <DOI>   (or remove the citation)"),
     ("not produced by a logged", "regenerate the file: rosctl run -- <script>"),
     ("STALE", "re-run the producing script: rosctl run -- <script>"),
     ("rosctl verify-deps", "rosctl verify-deps"),
@@ -1247,7 +1572,9 @@ NEXT_HINTS = [
     ("C94", "rosctl render   (or save the PDF from Word and run: rosctl render --pdf <file.pdf>)"),
     ("C97", "write the requested file yourself first; the review packet is refused until it exists (rosctl packet <stage>)"),
     ("C116", "rosctl flowchart   (writes the PRISMA/data flow figure from manuscript/flowchart.json)"),
-    ("C117", "rewrite the AI statement in your own words, then: rosctl declare-ai --publisher elsevier|springer|ieee|plos|wiley|taylor|mdpi|frontiers|generic"),
+    ("the AI declaration is not written yet", "RESEARCHER only: rosctl declare-ai   (shows the journal's words and the place), then write it in your own editor"),
+    ("C117", "RESEARCHER only: rosctl declare-ai   (before human_review: remove every line about AI help from the manuscript)"),
+    ("C142", "remove the line, metadata or file the blocker names, rebuild, then: rosctl check attribution"),
     ("C120", "rosctl sync-captions   (captions come only from ledgers/FIGURE_MANIFEST.csv), then rosctl check captions"),
     ("C121", "fix the figure or the text so panels/axes/units agree, then: rosctl check figure-consistency"),
     ("C122", "fix the statistic or its reporting as the blocker says, then: rosctl check stats-rigor"),
@@ -1270,49 +1597,145 @@ NEXT_HINTS = [
     ("C139", "rosctl extract-figures <citekey>   (regenerates traced figure images), then: rosctl check extracted-figures"),
     ("C140", "rosctl graph; rosctl export-obsidian   (never edit the derived vault), then: rosctl check graph-sync"),
     ("C141", "rosctl eval run --brain deterministic   (re-run; never edit scorecards), then: rosctl check eval-integrity"),
+    ("C143", "read the code in analysis/<task>/, then: rosctl bridge verify <task>; then rosctl check bridge"),
+    ("proposal/BRIEF.md", "ask the RESEARCHER these questions and write down their answers in their words; never choose the idea for them. "
+                          "Then: rosctl gate intake"),
+    # generic, last: the file still has to be written
+    *((words, "write this file with real content: replace each <...>, concrete facts from the project's files, no filler (unknown: ask "
+              "the researcher), then: rosctl next") for words in ("placeholder", "be specific", " words (<")),
+    ("has an unreadable value", "correct that value in submission/JOURNAL_PROFILE.md from the saved guide, then: rosctl check journal"),
+    ("[C72]", "correct submission/JOURNAL_PROFILE.md from the saved guide in submission/guide/, then: rosctl check journal"),
     ("needs owner approval", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("waiting for owner", "OWNER, in your own terminal: rosctl approve <stage>"),
     ("predates the current human checklist", "OWNER: re-run rosctl approve <stage>"),
 ]
 
 
+MANUAL_FIX = "edit the file as the playbook step says"
+FOR_RESEARCHER = re.compile(r"OWNER|RESEARCHER|INDEPENDENT reviewer|owner runs|the owner's own decision|owner (?:must|re-runs|acknowledges)")
+MAX_ITEMS, MAX_KINDS = 5, 3  # of the one action, and kinds of other blockers: a small model reads this many times
+
+
+def next_action(root: Path, stage: str, blockers: List[str]) -> dict:
+    """The ONE thing to do now: the first blocker an agent can fix, with its neighbours in the same file that need the
+    same fix. Only when nothing is left for the agent: what the researcher has to do."""
+    items = []
+    for b in blockers:
+        rel, line = roscontext.locate(root, b)
+        hint = next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX)
+        if rel == UNDERSTANDING and line:
+            above = re.findall(r"^## .+$", "\n".join(read_text(root / rel).splitlines()[:line]), re.M)
+            hint = next((h for needle, h in NEXT_HINTS if above and above[-1].strip() in needle), hint)  # never the AI's to fill
+        items.append({"text": b, "file": rel, "line": line, "fix": hint, "human": bool(FOR_RESEARCHER.search(hint + b))})
+    if not items:
+        return {}
+    head = next((i for i in items if not i["human"]), items[0])
+    same = [i for i in items if (i["fix"], i["file"], i["human"]) == (head["fix"], head["file"], head["human"])]
+    same.sort(key=lambda i: i["line"])
+    shown = [plain_item(i["text"], root) for i in same[:MAX_ITEMS]]
+    key = re.search(r"@([\w:-]+)|literature/text/([\w:-]+)\.txt", head["text"])
+    fix = head["fix"].replace("<stage>", stage)
+    if key:
+        fix = fix.replace("<citekey>", key.group(1) or key.group(2))
+    named = re.search(r"rosctl check ([\w-]+)", fix)
+    slug = next((t.lower().replace(" ", "-") for t in reversed(re.findall(r"\[([^\]]+)\]", head["text"]))
+                 if t.lower().replace(" ", "-") in CHECKS), "")
+    recheck = f"rosctl check {named.group(1) if named else slug}" if named or slug else (
+        "rosctl lint-proposal" if head["file"] == "PROPOSAL.md" else "")
+    step = roscontext.playbook_step(root, stage, head["text"], head["file"])
+    brief = f"{roscontext.CONTEXT_DIR}/{stage}{roscontext.BRIEF_SUFFIX}"
+    read = [f"{step} (the playbook step)"] if step else []
+    if head["file"] and head["line"]:
+        read.append(f"{head['file']} from line {1 if 'PRE_REVIEW' in head['file'] else max(1, head['line'] - 5)}")
+    read.append(f"{brief} (question, hypotheses, decisions)" if (root / brief).is_file() else
+                f"`rosctl context {stage} --read` once per session")
+    return {"who": "researcher" if head["human"] else "ai", "items": shown, "same": len(same), "file": head["file"],
+            "do": fix, "read": read, "recheck": recheck, "open": len(items)}
+
+
+def print_next_action(act: dict, stage: str) -> None:
+    ask = act["who"] == "researcher"
+    print(f"NEXT ACTION: {'STOP and ask the RESEARCHER (you must not do this yourself)' if ask else 'fix this'}"
+          + (f" in {act['file']}" if act["file"] else ""))
+    for i in act["items"]:
+        said = i["text"][len(act["file"]):].lstrip(": ") if act["file"] and i["text"].startswith(act["file"]) else i["text"]
+        print(f"  - {i['where'] + ': ' if i['where'] else ''}{said[:180]}")
+    if act["same"] > len(act["items"]):
+        print(f"    (the first {len(act['items'])} of {act['same']} of this kind; `rosctl next` then shows the following ones)")
+    print(f"  Do:       {act['do']}")
+    print(f"  Read:     {'; '.join(act['read'])}")
+    print(f"  Finished: these lines are gone from `rosctl next`" + (f" (quick check: `{act['recheck']}`)" if act["recheck"] else ""))
+
+
 def cmd_next(args: argparse.Namespace) -> int:
-    """Show the current stage's blockers grouped by the command that fixes them. Writes nothing."""
+    """First exactly one next action, then the other blockers grouped by the command that fixes them. Writes nothing."""
     root = find_root(Path.cwd())
     state = load_state(root)
     stage = current_stage(state)
     if stage == "DONE":
         if getattr(args, "json", False):
             emit_json({"command": "next", "stage": "DONE", "report": None})
-        else:
-            print("All stages passed.")
-        return 0
+            return 0
+        return report_done(root, state)
     rep = run_stage_checks(root, state, stage)
+    act = next_action(root, stage, rep.blockers)
+    returned = sent_back(root, state, stage)
     if getattr(args, "json", False):
-        emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "report": report_dict(rep)})
+        emit_json({"command": "next", "stage": stage, "stage_name": STAGE_NAMES[stage], "next_action": act,
+                   "report": report_dict(rep, root)})
         return 0 if rep.ok else 1
-    print(f"Current stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
+    if act:
+        print_next_action(act, stage)
+    elif returned and returned[-1].endswith(f"(files {packet_fingerprint(root, stage)[:12]})"):
+        print(f"NEXT ACTION: work in the points the researcher sent back (below); nothing of this stage has changed since. Then: rosctl packet {stage}")
+    elif stage in APPROVAL_STAGES and stage not in state.get("approvals", {}):
+        print(f"NEXT ACTION: rosctl packet {stage}   (then the OWNER reads review/PACKET_{stage}.md and runs, in their own terminal "
+              f"or in Studio: rosctl approve {stage})")
+    else:
+        print(f"NEXT ACTION: rosctl gate {stage}   (nothing blocks: this records the pass and opens the next stage)")
+    latest = [why for why in returned if why.rsplit("(files ", 1)[-1] == returned[-1].rsplit("(files ", 1)[-1]]
+    for why in latest:
+        print(f"THE RESEARCHER SENT THIS BACK: {why}")
+    if len(returned) > len(latest):
+        print(f"  ({len(returned) - len(latest)} older point(s) from earlier rounds: {RETURNED})")
+    print(f"\nCurrent stage {stage} ({STAGE_NAMES[stage]}): {len(rep.blockers)} blockers")
     groups: Dict[str, List[str]] = {}
     for b in rep.blockers:
-        hint = next((h for needle, h in NEXT_HINTS if needle in b), "manual fix (see the blocker text and the stage playbook)")
-        groups.setdefault(hint, []).append(b)
-    for hint, items in sorted(groups.items(), key=lambda kv: -len(kv[1])):
-        print(f"\n  -> {hint}   [{len(items)}]")
-        for b in items[:4]:
-            print(f"     - {b[:150]}")
-        if len(items) > 4:
-            print(f"     ... and {len(items) - 4} more")
+        groups.setdefault(next((h for needle, h in NEXT_HINTS if needle in b), MANUAL_FIX), []).append(b)
+    for hint, items in list(groups.items())[:MAX_KINDS]:
+        print(f"  [{len(items)}] {hint[:70]}{' ...' if len(hint) > 70 else ''} | e.g. {items[0][:60]}")
+    if len(groups) > MAX_KINDS:
+        print(f"  ... and {len(groups) - MAX_KINDS} more kinds (all of them: rosctl gate {stage})")
     return 0 if rep.ok else 1
+
+
+SEARCH_SHOWN = 10
+
+
+def _say_failed(prefix: str, exc: object) -> None:
+    print("\n".join(x for x in (f"{prefix}: {exc}", rosrefs.what_to_do(str(exc))) if x))
 
 
 def cmd_search(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     try:
-        row = rosauto.run_search(root, args.query, args.source, args.purpose, args.year_from, rosrefs.http_fetch)
+        row = rosauto.run_search(root, args.query, args.source, args.purpose, args.year_from, rosrefs.http_fetch, args.limit)
     except (RuntimeError, ValueError) as exc:
-        print(f"SEARCH FAILED: {exc}")
+        _say_failed("SEARCH FAILED", exc)
         return 1
     print(f"logged: {row['hits']} hits from {row['source']} -> {row['raw_output']}")
+    papers = rosscreen.raw_papers(root / row["raw_output"], row["source"])
+    for p in papers[:SEARCH_SHOWN]:
+        print(f"  {p['year'] or '----'}  {p['title'][:110]}  [{p['doi'] or 'no DOI'}]")
+    if papers:
+        print(f"  {len(papers)} records saved, the first {min(len(papers), SEARCH_SHOWN)} shown. "
+              "Keep a relevant one: rosctl add-ref <DOI>")
+        left = int(row["hits"]) - len(papers)
+        if 0 < left <= 200:
+            print(f"  {left} more match and were NOT saved: nobody will screen them. Repeat with --limit {min(int(row['hits']), 100)}"
+                  + (", or narrow the query" if int(row["hits"]) > 100 else ""))
+    else:
+        print("  nothing found: search again with fewer, broader words (some sources need every word to match)")
     return 0
 
 
@@ -1324,12 +1747,15 @@ def cmd_snowball(args: argparse.Namespace) -> int:
             root, list(args.seeds), direction=args.direction, limit=args.limit, fetch=rosrefs.http_fetch,
         )
     except (RuntimeError, ValueError) as exc:
-        print(f"SNOWBALL FAILED: {exc}")
+        _say_failed("SNOWBALL FAILED", exc)
         return 1
     print(
         f"snowball ({info['direction']}): {info['fetched']} edge hits, {info['new_candidates']} new "
         f"({info['total_unique']} unique total) -> {info['ledger']} (raw: {info['raw_output']})"
     )
+    if info["cut"]:
+        print(f"NOT COMPLETE: fetched only {', '.join(info['cut'])}. The rest was not seen: run it again with a higher --limit "
+              f"(now {args.limit})")
     return 0
 
 
@@ -1346,13 +1772,27 @@ def cmd_screen(args: argparse.Namespace) -> int:
             f"imported into {rosscreen.SCREENING_LEDGER}: +{res['added_unique']} unique, "
             f"+{res['added_duplicates']} duplicates ({res['total_rows']} total)"
         )
+        if res["found_again"]:
+            print(f"  {res['found_again']} of the duplicates are records already listed that another saved search returned too "
+                  "(before v4.2.0 they were left out). Run `rosctl screen prisma` again and correct counts you already wrote down.")
+        return 0
+    if args.action == "show":
+        try:
+            shown = rosscreen.abstracts(root, args.record_id, rosrefs.http_fetch)
+        except (ValueError, RuntimeError) as exc:
+            print(f"FAILED: {exc}")
+            return 1
+        for r, text in shown:
+            print(f"{r['record_id']} [{r['decision']}] {r['title']} ({r['year']}) {r['doi']}\n  "
+                  + rosscreen.shorten(text, r["record_id"], rosscreen.ABSTRACT_WORDS if len(shown) > 1 else 10**6))
+        print(f"{len(shown)} record(s), at most {rosscreen.SHOW_AT_ONCE} at once. Then: rosctl screen decide --id <ids> --decision include|exclude --reason \"...\"")
         return 0
     if args.action == "decide":
         if not args.record_id or not args.decision:
-            print("error: `rosctl screen decide` requires --id <R00001> and --decision include|exclude|duplicate|pending")
+            print("error: `rosctl screen decide` requires --id <R00001 or R00001,R00010-R00025> and --decision include|exclude|duplicate|pending")
             return 2
         try:
-            row = rosscreen.record_decision(
+            rows = rosscreen.record_decisions(
                 root, args.record_id, args.decision,
                 stage_screened=args.stage_screened, exclusion_reason=args.reason,
                 evidence_tier=args.tier, notes=args.note,
@@ -1360,7 +1800,8 @@ def cmd_screen(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"REFUSED: {exc}")
             return 2
-        print(f"updated {row['record_id']}: decision={row['decision']} stage={row['stage_screened']}")
+        for row in rows:
+            print(f"updated {row['record_id']}: decision={row['decision']} stage={row['stage_screened']}  {row['title'][:80]}")
         return 0
     if args.action == "prisma":
         out, counts = rosscreen.write_prisma_flow(root)
@@ -1407,15 +1848,31 @@ def cmd_zotero(args: argparse.Namespace) -> int:
 def cmd_add_ref(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     rc = 0
+    answers: Dict[Tuple[str, str], Tuple[int, str]] = {}
+
+    def fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
+        at = (url, str(sorted(headers.items())))
+        if at not in answers:
+            answers[at] = rosrefs.http_fetch(url, headers)
+        return answers[at]
+    if len(args.dois) > 1:
+        print(f"asking the registries about {len(args.dois)} references, about 5 seconds each ...", flush=True)
+        # ask the registries for several papers at once; the files are written one by one below
+        rosrefs.verify_bib({d: f"doi = {{{rosrefs.norm_doi(d)}}}" for d in args.dois}, fetch, pause_s=0)
     for doi in args.dois:
         try:
-            key, row = rosauto.add_reference(root, doi, rosrefs.http_fetch, args.key if len(args.dois) == 1 else "")
+            with sealed(root, rosrefs.LEDGER.as_posix()):
+                key, row = rosauto.add_reference(root, doi, fetch, args.key if len(args.dois) == 1 else "")
         except RuntimeError as exc:
             print(f"  FAILED {doi}: {exc}")
             rc = 1
             continue
         status = row.get("status")
-        print(f"  {status:<18} @{key}  {row.get('registered_title', '')[:70]}")
+        print(f"  {status:<18} @{key}  {row.get('registered_title', '')[:70]}", flush=True)
+        joined = re.findall(r"\b[a-z]*[A-Z]?[a-z]{4,}[A-Z][a-z]{3,}\b", row.get("registered_title", ""))
+        if joined:
+            print(f"      look at the title: is '{joined[0]}' two words? The registry may have lost a space; correct the title in refs/refs.bib "
+                  f"from the paper itself")
         rc = rc or (0 if status in rosrefs.OK_STATUSES | {"already_present"} else 1)
     return rc
 
@@ -1425,6 +1882,7 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
     rc = 0
     before, started_ns = _snapshot_outputs(root), time.time_ns()
     for key in args.keys:
+        tried = len(read_csv(root / rosaccess.ACCESS_LOG))
         try:
             level = rosauto.fetch_text(root, key, rosrefs.http_fetch, rosaccess.http_get_bytes)
             print(f"  {level:<14} literature/text/{key}.txt")
@@ -1433,7 +1891,12 @@ def cmd_fetch_text(args: argparse.Namespace) -> int:
         except (RuntimeError, ValueError) as exc:
             print(f"  FAILED {key}: {exc}")
             rc = 1
-    print(f"  every attempt: {rosaccess.ACCESS_LOG}")
+            level = ""
+        for r in read_csv(root / rosaccess.ACCESS_LOG)[tried:] if level != "full-text" else []:
+            if r["url"].startswith("http") and r["outcome"] in {"failed", "mismatch", "not-a-pdf"}:
+                print(f"    tried {r['url']}: {r['note']}")
+    if (root / rosaccess.ACCESS_LOG).is_file():
+        print(f"  every attempt: {rosaccess.ACCESS_LOG}")
     record_outputs(root, ["rosctl", "fetch-text", *args.keys], before, started_ns)  # a hand-written text cannot pass [E8]
     return rc
 
@@ -1443,7 +1906,7 @@ def _cli_fail(args: argparse.Namespace, cmd: str, prefix: str, exc: object, rc: 
     if getattr(args, "json", False):
         emit_json({"command": cmd, "ok": False, "error": msg})
     else:
-        print(f"{prefix}: {msg}")
+        _say_failed(prefix, exc)
     return rc
 
 
@@ -1558,6 +2021,43 @@ def cmd_export_obsidian(args: argparse.Namespace) -> int:
         emit_json({"command": "export-obsidian", **res})
     else:
         print(f"exported derived read-only Obsidian vault -> {res['vault_dir']} ({res['papers']} papers, {res['concepts']} concepts)")
+    return 0
+
+
+def cmd_bridge(args: argparse.Namespace) -> int:
+    """Send an analysis task to Claude Science as a zip, take the answer back, run its code again here. [C143]"""
+    root = find_root(Path.cwd())
+    try:
+        if args.action == "export":
+            out = rosbridge.export(root, args.task, args.file)
+            bid, rel = out.parent.name, out.relative_to(root).as_posix()
+            print(f"Wrote {rel}. Look inside before you send it. Then:")
+            print("  1. open a new chat on claude.ai and choose Science in the + menu;")
+            print(f"  2. attach {rel} and write: Do the task in TASK.md and give me {bid}_answer.zip;")
+            for f in json.loads((out.parent / "BUNDLE.json").read_text(encoding="utf-8"))["files"]:
+                if f.get("attach_yourself"):
+                    print(f"     {f['path']} is not in the zip ({f['attach_yourself']}): you decide whether to attach it;")
+            print(f"  3. download the answer, then: rosctl bridge import {bid} <the downloaded zip>")
+        elif args.action == "import":
+            info = rosbridge.receive(root, args.id, Path(args.answer).expanduser())
+            print(f"{args.id}: answer kept as {info['answer']}, code in analysis/{args.id}/. Its numbers do not count yet.")
+            for problem in info["problems"]:
+                print(f"  it reports a problem: {problem}")
+            print(f"Read the code, then: rosctl bridge verify {args.id}")
+        elif args.action == "verify":
+            command = rosbridge.run_command(root, args.id)
+            rosbridge.mark_old(root, args.id)
+            code = cmd_run(argparse.Namespace(command=command, note=f"bridge {args.id}"))
+            if code:
+                return code
+            same, line = rosbridge.record(root, args.id)
+            print(("SAME NUMBERS: " if same else "DIFFERENT NUMBERS: ") + line)
+            return 0 if same else 1
+        else:
+            print("\n".join(rosbridge.overview(root)) or "No tasks for Claude Science yet.")
+    except (ValueError, OSError) as exc:
+        print(f"BRIDGE FAILED: {exc}")
+        return 1
     return 0
 
 
@@ -1686,12 +2186,13 @@ def cmd_track(args: argparse.Namespace) -> int:
     if args.track not in rosloop.TRACKS or words(args.reason) < 3:
         print("error: `rosctl track set A|B --reason \"<why, >= 3 words>\"`")
         return 2
-    refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-    if refusal:
-        print(f"REFUSED: {refusal}")
-        print("AI agents: STOP; the proposal track is the owner's decision.")
-        return 3
     old = rosloop.project_track(state)
+    logged = [e for e in read_manifest(root)[0] if e.get("event") == rosloop.TRACK_EVENT]
+    if args.track == old and logged and logged[-1].get("track") == old:
+        print(f"This project is already on Track {old}: nothing was changed, no pass or approval was reset.")
+        return 2
+    if _human_guard("AI agents: STOP; the proposal track is the owner's decision."):
+        return 3
     reset = sorted(set(state.get("passed", {})) | set(state.get("approvals", {})), key=STAGES.index)
     state["passed"], state["approvals"], state["track"] = {}, {}, args.track
     state.pop("human_review_freeze", None)
@@ -1713,6 +2214,8 @@ def cmd_search_data(args: argparse.Namespace) -> int:
         return 1
     for row in log:
         print(f"  {row['source']:<10} {row['outcome']:<7} {row['hits'] or '-':>7} hits  {row['raw_output'] or row['note']}")
+        if row["outcome"] != "ok" and rosrefs.what_to_do(row["note"]):
+            print("             " + rosrefs.what_to_do(row["note"]))
     ok = [r for r in log if r["outcome"] == "ok"]
     print(f"  candidates: {rosdata.CANDIDATES}; log: {rosdata.SEARCH_LOG}. A candidate is a lead: read its licence and "
           f"access terms on the landing page before `rosctl fetch`.")
@@ -1726,8 +2229,19 @@ def cmd_journal(args: argparse.Namespace) -> int:
     `save` keeps one public guide page or exemplar with its URL, date and SHA-256. [C107]"""
     root = find_root(Path.cwd())
     try:
+        if args.action in ("discover", "save") and not args.name:
+            raise ValueError("give the journal name (discover) or the page URL (save)")
         if args.action == "discover":
-            info, rows = rosreq.discover(root, args.name, rosrefs.http_fetch, args.type, args.years)
+            info, rows = rosreq.discover(root, args.name, rosrefs.http_fetch, args.type, args.years, topic=args.topic)
+            if not args.topic:
+                print("  the newest articles of any topic; for papers like yours: --topic \"<two or three words of your title>\"")
+        elif args.action == "suggest":
+            quoted, absent, unsure = rosreq.suggest_requirements(root)
+            print(f"{rosreq.REQUIREMENTS}: {quoted} rows with a sentence copied from the guide, {absent} not named by the "
+                  f"usual words, {unsure} without a sentence. These are guesses by keyword and some are wrong.\nNow read each row: keep or "
+                  f"replace the quote, look for the missing ones in the guide yourself ('not-applicable' only when it really says nothing), set status to "
+                  f"{' | '.join(rosreq.STATUSES)} and write your name in checked_by. Then: rosctl gate protocol")
+            return 0
         else:
             written = rosreq.save_page(root, args.name, args.to, args.save_as, rosaccess.http_get_bytes)
     except (RuntimeError, ValueError) as exc:
@@ -1772,6 +2286,12 @@ def cmd_config(args: argparse.Namespace) -> int:
             source = "env" if os.environ.get(env) else ("file" if rosconfig.load().get(key) else "-")
             print(f"  {key:<20} {rosconfig.shown(key, rosconfig.get(key)):<28} [{source}; env {env}] {what}")
         return 0
+    if args.action == "set" and args.key in rosconfig.KEYS and rosconfig.KEYS[args.key][1] and not args.value:
+        # typed here it stays out of the shell history and off the screen
+        args.value = getpass.getpass(f"{args.key} (not shown while you type or paste): ") if sys.stdin.isatty() else ""
+        if not args.value.strip():
+            print(f"error: no value for {args.key}. In your own terminal: rosctl config set {args.key}")
+            return 2
     try:
         values = rosconfig.load()
         if args.action == "set":
@@ -1812,9 +2332,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
     except Exception as exc:  # noqa: BLE001 - any failure is reported and logged, never hidden
         print(f"FETCH FAILED: {exc}")
         row, code = None, 1
-    rosauto.append_row(root / "ledgers/RUN_LOG.csv", ["timestamp_utc", "command", "git_commit", "exit_code", "duration_s", "notes"],
-                       {"timestamp_utc": now_utc(), "command": f"rosctl fetch {args.url} --id {args.id}", "git_commit": git_commit(root),
-                        "exit_code": str(code), "duration_s": f"{time.time() - start:.1f}", "notes": "data download"})
+    log_run(root, f"rosctl fetch {args.url} --id {args.id}", code, start, "data download")
     if row:
         print(f"saved {row['path']} ({row['size_bytes']} bytes, sha256 {row['sha256'][:12]}...), provenance row added, file set read-only")
     return code
@@ -1855,10 +2373,16 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
         else:
             stale.setdefault(key, []).append((ln, row))
     moved = unresolved = 0
+    left_over: List[dict] = []  # the number was deleted, or each place that shows it has its own row already
     shifts: Dict[str, List[Tuple[int, int]]] = {}  # file -> (old line, shift) of unambiguous moves
     pending = []
     for key, items in stale.items():
         free = sorted(slots.get(key, []))
+        if not free:
+            for ln, row in items:
+                left_over.append(row)
+                print(f"  dropped  {row.get('value'):<10} {key[0]}:{ln} (no unbound {row.get('value')} is left in the text)")
+            continue
         if len(free) != len(items):
             pending.append((key, items, free))
             continue
@@ -1880,12 +2404,12 @@ def relocate_stale_rows(root: Path, apply: bool) -> Tuple[int, int]:
                 unresolved += 1
                 print(f"  RELOCATE {row.get('value'):<10} {key[0]}:{ln} is stale and its new line is ambiguous - "
                       f"fix with `rosctl cite-number`")
-    if apply and moved:
+    if apply and (moved or left_over):
         with atomic_open(path) as fh:
             w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
             w.writeheader()
-            w.writerows(rows)
-    return moved, unresolved
+            w.writerows(r for r in rows if not any(r is x for x in left_over))
+    return moved + len(left_over), unresolved
 
 
 def _next_number_id(rows: List[Dict[str, str]], prefix: str) -> str:
@@ -1903,12 +2427,32 @@ def _next_number_id(rows: List[Dict[str, str]], prefix: str) -> str:
     return f"{prefix}{cand}"
 
 
+def _clear_source(tok: str, line: str, cands: List[Tuple[str, str]], cells: List[Tuple[str, str, str]]
+                  ) -> Tuple[Optional[Tuple[str, str]], str]:
+    """The source of a number when there is no real choice: one cell, several cells that hold the very same value, or a
+    constant of the frozen protocol that stands beside the same word there ('24 months')."""
+    if not cands:
+        return None, ""
+    text = {(f, l): c for f, l, c in cells}
+    if significant_digits(tok) >= 3:
+        if len(cands) == 1:
+            return cands[0], "unique match"
+        exact = [text[c].strip() for c in cands]
+        shared = min(decimals(x) for x in exact)  # 0.547876 in a table and 0.5478761699 in a JSON file are one value
+        same = len(set(exact)) == 1 or shared >= 5 and len({round(to_float(x) or 0, shared) for x in exact}) == 1
+        if same and not any(c[0].startswith("protocol/") for c in cands):
+            return cands[0], "the same value in every candidate"
+    planned = [c for c in cands if c[0].startswith("protocol/") and rosauto.same_words(tok, line, text[c])]
+    return (planned[0], "constant of the frozen protocol") if planned else (None, "")
+
+
 def cmd_provenance(args: argparse.Namespace) -> int:
     """Find the exact results cell for every unprovenanced manuscript number; --apply writes unambiguous rows."""
     root = find_root(Path.cwd())
     moved, unresolved = relocate_stale_rows(root, args.apply)
     if moved or unresolved:
-        print(f"stale locations: {moved} {'moved' if args.apply else 'movable (use --apply)'}, {unresolved} need a decision")
+        print(f"stale locations: {moved} {'cleared' if args.apply else 'to clear (use --apply)'}, {unresolved} need a decision")
+    relocate_claims(root, args.apply)
     prov_rows = read_csv(root / "ledgers/NUMBER_PROVENANCE.csv")
     values = [r.get("value", "") for r in prov_rows]
     files = [root / p for p in tracked_outputs(root) if p.startswith(("results/", "manuscript/tables/"))]
@@ -1917,30 +2461,41 @@ def cmd_provenance(args: argparse.Namespace) -> int:
     applied = ambiguous = missing = 0
     # shortcut: each untraced number still scans every cell (minutes on ~40k results files); index by value if that bites
     cells = rosauto.locator_cells(root, files)  # parse every results file once, not once per number
+    open_values: List[str] = []
     for mf in manuscript_files(root):
-        for ln, tok in manuscript_numbers(read_text(mf)):
-            if any(number_matches(tok, v) for v in values):
+        text = read_text(mf)
+        src = text.splitlines()
+        for ln, tok in manuscript_numbers(text):
+            if any(number_matches(tok, v) for v in values + open_values):  # one row covers a value everywhere
                 continue
             cands = rosauto.locator_candidates(root, tok, value_matches_cell, files, cells)
             loc = f"{mf.relative_to(root).as_posix()}:{ln}"
-            script = (_producing_script(root, cands[0][0]) or ("protocol (pre-registered)" if cands[0][0].startswith("protocol/") else "")) if len(cands) == 1 else ""
-            if len(cands) == 1 and significant_digits(tok) >= 3 and script and args.apply:
+            chosen, how = _clear_source(tok, src[ln - 1], cands, cells)
+            script = (_producing_script(root, chosen[0]) or ("protocol (pre-registered)" if chosen[0].startswith("protocol/") else "")) if chosen else ""
+            if chosen and script and args.apply:
                 new_id = _next_number_id(prov_rows, "auto")
                 row_new = {"number_id": new_id, "value": tok, "manuscript_location": loc,
-                           "results_file": cands[0][0], "locator": cands[0][1], "script": script,
-                           "notes": "rosctl provenance (unique match)"}
+                           "results_file": chosen[0], "locator": chosen[1], "script": script,
+                           "notes": f"rosctl provenance ({how})"}
                 rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER, row_new)
                 prov_rows.append(row_new)
                 values.append(tok)
                 applied += 1
-                print(f"  applied  {tok:<10} {loc} <- {cands[0][0]} [{cands[0][1]}]")
-            elif not cands:
+                print(f"  applied  {tok:<10} {loc} <- {chosen[0]} [{chosen[1]}]")
+                continue
+            open_values.append(tok)
+            if not cands:
                 missing += 1
                 print(f"  MISSING  {tok:<10} {loc}: no results cell rounds to this value (fabricated or mis-typed?)")
+            elif chosen and script:
+                print(f"  ready    {tok:<10} {loc} <- {chosen[0]} [{chosen[1]}] (written with --apply)")
             else:
                 ambiguous += 1
                 why = "too few significant digits" if len(cands) == 1 else f"{len(cands)} candidates"
-                print(f"  CHOOSE   {tok:<10} {loc} ({why}): " + "; ".join(f"{f} [{l}]" for f, l in cands[:4]))
+                print(f"  CHOOSE   {tok:<10} {loc} ({why}). Read the sentence, then run the line that is its real source:")
+                for f, l in cands[:4]:
+                    print(f"             rosctl cite-number --at {loc} {'-- ' if tok.startswith('-') else ''}"
+                          f"{shlex.quote(tok)} {shlex.quote(f)} {shlex.quote(l)}")
     print(f"applied {applied}, need a decision {ambiguous}, no source {missing}")
     return 1 if missing else 0
 
@@ -1960,6 +2515,23 @@ def cmd_cite_number(args: argparse.Namespace) -> int:
     if not script:
         print("REFUSED: --script is required (no logged run produced this file)")
         return 1
+    at = LOCATION_RE.match(args.at)
+    if at:  # a row for a line without the number binds nothing and looks stale for ever
+        lines = [ln for ln, tok in manuscript_numbers(read_text(root / at.group(1)))
+                 if to_float(tok) is not None and to_float(tok) == to_float(args.value)]
+        if int(at.group(2)) not in lines:
+            where = ", ".join(f"{at.group(1)}:{ln}" for ln in lines) or "nowhere in that file"
+            print(f"REFUSED: {args.at} does not show {args.value}. It is on: {where}")
+            return 1
+        ledger = root / "ledgers/NUMBER_PROVENANCE.csv"
+        rows = read_csv(ledger)
+        same = [r for r in rows if r.get("manuscript_location") == args.at and to_float(r.get("value", "")) == to_float(args.value)]
+        if same and len(same) >= lines.count(int(at.group(2))):  # choosing again replaces the older choice
+            with atomic_open(ledger) as fh:
+                w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
+                w.writeheader()
+                w.writerows(r for r in rows if r is not same[0])
+            print(f"replaces {same[0].get('results_file')} [{same[0].get('locator')}]")
     nid = _next_number_id(read_csv(root / "ledgers/NUMBER_PROVENANCE.csv"), "n")
     rosauto.append_row(root / "ledgers/NUMBER_PROVENANCE.csv", rosauto.NUM_HEADER,
                        {"number_id": nid, "value": args.value, "manuscript_location": args.at, "results_file": args.results_file,
@@ -1968,10 +2540,188 @@ def cmd_cite_number(args: argparse.Namespace) -> int:
     return 0
 
 
+def relocate_claims(root: Path, apply: bool) -> int:
+    """Re-point CLAIM_SUPPORT rows whose sentence moved, each to a sentence of its own. A row whose line still cites the
+    work moves only when its claim is plainly another sentence now (text was added above it). [C07, C124]"""
+    path = root / "ledgers/CLAIM_SUPPORT.csv"
+    rows, moved, places = read_csv(path), 0, citation_places(root)
+
+    def fits(row: Dict[str, str], place: Tuple[str, str, str]) -> float:
+        said = claim_words(row.get("claim_text") or "")
+        return len(said & claim_words(place[2])) / max(1, len(said))
+    lost = []
+    for r in rows:
+        at, key = (r.get("manuscript_location") or "").strip(), (r.get("citekey") or "").strip()
+        here = [p for p in places if p[:2] == (at, key)]
+        best = max(here, key=lambda p: fits(r, p), default=None)
+        if best and fits(r, best) >= 0.5:
+            places.remove(best)
+        elif LOCATION_RE.match(at):
+            lost.append((r, at, key, bool(here)))
+    weak = []
+    for r, at, key, still_cited in lost:
+        free = [p for p in places if p[1] == key] or [p for p in citation_places(root) if p[1] == key]
+        best = max(free, key=lambda p: (fits(r, p), p[0] == at), default=None)
+        if not best or best[0] == at or fits(r, best) < (0.8 if still_cited else 0.5):
+            weak.append((r, at, key, still_cited))
+            continue
+        if best in places:
+            places.remove(best)
+        print(f"  moved    @{key} {at} -> {best[0]}")
+        r["manuscript_location"], moved = best[0], moved + 1
+    for key in dict.fromkeys(w[2] for w in weak):  # a claim in other words than the sentence: only the order can tell
+        rows_of, free = [w for w in weak if w[2] == key], [p for p in places if p[1] == key]
+        if len(rows_of) != len(free):
+            for r, at, _, still_cited in rows_of:
+                if not still_cited:
+                    print(f"  not moved @{key} {at}: no sentence fits this row, correct its line yourself")
+            continue
+        order = sorted(rows_of, key=lambda w: (w[1].rsplit(":", 1)[0], int(re.sub(r"\D", "", w[1].rsplit(":", 1)[-1]) or 0)))
+        for (r, at, _, _), place in zip(order, sorted(free, key=lambda p: (p[0].rsplit(":", 1)[0], int(p[0].rsplit(":", 1)[-1])))):
+            if place[0] != at:
+                print(f"  moved    @{key} {at} -> {place[0]} (same order; look at it)")
+                r["manuscript_location"], moved = place[0], moved + 1
+    if apply and moved:
+        with atomic_open(path) as fh:
+            w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()), lineterminator="\n")
+            w.writeheader()
+            w.writerows(rows)
+    return moved
+
+
+def cmd_cite_claim(args: argparse.Namespace) -> int:
+    """Record what a cited source really says: the quote must be in the saved text and the manuscript must cite it. [C08]"""
+    root = find_root(Path.cwd())
+    key, rel = args.citekey.lstrip("@"), f"literature/text/{args.citekey.lstrip('@')}.txt"
+    path = root / "ledgers/CLAIM_SUPPORT.csv"
+    text, places = read_text(root / rel), [p for p in citation_places(root) if p[1] == key]
+    todo = [p for p in unsupported_places(root, read_csv(path)) if p[1] == key]
+    quote = " ".join(args.quote.split())
+    if not text:
+        print(f"REFUSED: {rel} does not exist: rosctl fetch-text {key}")
+        return 1
+    if len(normalise_quote(quote).split()) < 4 or normalise_quote(quote) not in normalise_quote(text):
+        print(f"REFUSED: these words (at least four) are not in {rel}: copy the passage from the file, never from memory")
+        return 1
+    chosen = [p for p in todo + places if not args.at or p[0] == args.at]  # a sentence without a row comes first
+    if not chosen:
+        print(f"REFUSED: {args.at or 'the manuscript'} does not cite [@{key}]"
+              + (f"; it is cited at {', '.join(dict.fromkeys(p[0] for p in places))}" if places else ""))
+        return 1
+    where, sentence = chosen[0][0], re.sub(r"\s*\[@[^\]]*\]", "", chosen[0][2]).strip()
+    start = " ".join(normalise_quote(quote).split()[:4])
+    lines = text.split("\n")  # as editors and grep count: splitlines() also breaks at a PDF's page marks
+    src = next((n for span in (0, 1) for n in range(1, len(lines) + 1)  # on one line, else across a line break
+                if start in normalise_quote("\n".join(lines[n - 1:n + span]))), 1)
+    used = {r.get("claim_id") for r in read_csv(path)}
+    cid = next(f"c{n}" for n in range(1, len(used) + 2) if f"c{n}" not in used)
+    rosauto.append_row(path, rosauto.CLAIM_HEADER, {
+        "claim_id": cid, "manuscript_location": where, "claim_text": args.claim or sentence, "citekey": key,
+        "evidence_location": f"{rel}:{src}", "evidence_quote": quote, "support_level": args.support, "checked_by": args.by})
+    print(f"recorded {cid}: {where} [@{key}] <- {rel}:{src} ({args.support}). Read both sentences once more: does the "
+          "source really say this?")
+    more = [p[0] for p in unsupported_places(root, read_csv(path)) if p[1] == key]
+    if more:
+        print(f"@{key} still has {len(more)} cited sentence(s) without words of their own: {', '.join(more)}")
+    return 0
+
+
+def cmd_review_run(args: argparse.Namespace) -> int:
+    """Run one independent reviewer in a fresh session on the blind files and record who it was. [C46, C47, H20]"""
+    root = find_root(Path.cwd())
+    versions = [int(m.group(1)) for p in (root / "review").glob(f"REVIEW_{args.role}_v*.md")
+                if (m := re.search(r"_v(\d+)\.md$", p.name))]
+    rel = f"review/REVIEW_{args.role}_v{max(versions, default=0) + 1}.md"
+    prompt = rosprompts.render_review_panel(Path("."), args.role, roslang.current_target_journal(root), rel, "<your model id>")
+    prompt += ("\n\nYou see only the blind files in this folder and cannot write files: your final answer IS the content of "
+               "the review file. Skip the steps that run `rosctl`.")
+    print(f"Running {args.brain} as {args.role} reviewer (fresh session, blind files only). This uses your {args.brain} plan.",
+          flush=True)
+    try:
+        got = rosreview.run_review(root, args.role, args.brain, args.model, prompt, rossetup.find_tool)
+    except ValueError as exc:
+        print(f"BLOCKED: {exc}. Nothing was written.")
+        return 1
+    body = rosreview.REVIEWER_RE.sub("", got["text"], count=1).strip()
+    rosio.atomic_write_text(root / rel, f"Reviewer: {got['model']}\n\n{body}\n")
+    append_manifest(root, rosreview.EVENT, "review", file=rel, sha256=sha256_file(root / rel), brain=args.brain,
+                    model=got["model"], session=got["session"], command=got["command"])
+    log_ai_use(root, {"timestamp_utc": now_utc(), "tool": args.brain, "model": got["model"], "model_version": "",
+                        "purpose": f"independent review ({args.role})", "prompt_ref": "core/prompts/review_panel.md",
+                        "output_ref": rel})
+    print(f"Wrote {rel}: model {got['model']}, session {got['session'] or 'not reported'}. Next: `rosctl check reviewers`.")
+    return 0
+
+
+def cmd_argument_map(args: argparse.Namespace) -> int:
+    """Write the form of manuscript/ARGUMENT_MAP.md with the protocol's questions; never over a map that exists. [C144]"""
+    root = find_root(Path.cwd())
+    path = root / ARGUMENT_MAP
+    if path.exists():
+        print(f"{ARGUMENT_MAP} exists and was not changed:")
+        rep = check_argument_map(root)
+        rep.print()
+        return 0 if rep.ok else 1
+    core = protocol_core(root)
+    if not rosmanu.map_ids(core):
+        print("BLOCKED: protocol/PROTOCOL.md names no hypothesis (H1 ...): finish the protocol stage first")
+        return 1
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rosio.atomic_write_text(path, rosmanu.map_form(core))
+    print(f"wrote {ARGUMENT_MAP}: fill every <part>, then `rosctl check argument-map`. Write the paper after that.")
+    return 0
+
+
+def cmd_cold_reader(args: argparse.Namespace) -> int:
+    """Title, abstract and the Introduction's last paragraph go to a reader who knows nothing else; the answer is kept
+    with the digest of exactly that text. [C146]"""
+    root = find_root(Path.cwd())
+    main = main_manuscript(root)
+    text, missing = rosmanu.cold_text(read_text(main) if main else "")
+    if missing:
+        print(f"BLOCKED: the paper has no {', '.join(missing)} yet")
+        return 1
+    prompt = rosmanu.COLD_PROMPT + text
+    if not (args.brain or args.answer):
+        rel = "review/COLD_READER_PACKET.md"
+        rosio.atomic_write_text(root / rel, prompt)
+        print(f"wrote {rel}: paste all of it into a NEW chat, or give it to a person who does not know the study. Save the "
+              f"answer to a file, then: rosctl cold-reader --answer <file> --reader \"<model id or human: name>\"")
+        return 0
+    if args.answer:
+        if args.brain or args.reader.strip().lower() in SELF_REVIEWERS or not read_text(Path(args.answer)).strip():
+            print("REFUSED: --answer needs a file with the reader's words and --reader with who read it (a model id, or "
+                  "'human: name'), and no --brain")
+            return 1
+        got = {"text": read_text(Path(args.answer)), "model": args.reader.strip(), "session": "", "command": "answer brought in"}
+    else:
+        print(f"Running {args.brain} as cold reader (fresh session, sees only this text). This uses your {args.brain} plan.", flush=True)
+        try:
+            got = rosreview.run_review(root, rosreview.COLD_READER, args.brain, args.model, prompt, rossetup.find_tool)
+        except ValueError as exc:
+            print(f"BLOCKED: {exc}. Nothing was written.")
+            return 1
+    rel = f"review/COLD_READER_v{latest_cold_read(root)[0] + 1}.md"
+    body = rosreview.REVIEWER_RE.sub("", got["text"], count=1).strip()
+    rosio.atomic_write_text(root / rel, f"Reviewer: {got['model']}\n\nRead only the title, the abstract and the last "
+                                        f"paragraph of the Introduction.\n\n{body}\n")
+    append_manifest(root, rosreview.EVENT, "review", file=rel, sha256=sha256_file(root / rel), brain=args.brain,
+                    model=got["model"], session=got["session"], command=got["command"], text_sha256=rosmanu.cold_digest(text))
+    if not rosreview.is_human(got["model"]):
+        log_ai_use(root, {"timestamp_utc": now_utc(), "tool": args.brain or "chat", "model": got["model"], "model_version": "",
+                          "purpose": "independent review (cold reader)", "prompt_ref": "rosctl cold-reader", "output_ref": rel})
+    print(f"Wrote {rel}. Compare its answers with what you meant to say; where they differ, the text is unclear.")
+    rep = check_cold_reader(root)
+    rep.print()
+    return 0 if rep.ok else 1
+
+
 def cmd_log_ai(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
-    rosauto.append_row(root / "ledgers/AI_USAGE_LOG.csv", rosauto.AI_HEADER,
-                       {"timestamp_utc": now_utc(), "tool": args.tool, "model": args.model, "model_version": args.model_version,
+    if not (args.tool.strip() and args.model.strip() and args.purpose.strip()):
+        print("error: --tool, --model and --purpose must say something; an empty row records nothing")
+        return 2
+    log_ai_use(root, {"timestamp_utc": now_utc(), "tool": args.tool, "model": args.model, "model_version": args.model_version,
                         "purpose": args.purpose, "prompt_ref": args.prompt_ref, "output_ref": args.output_ref})
     print("AI usage logged.")
     return 0
@@ -1990,7 +2740,7 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
     spec_rel = spec_path.relative_to(root_res).as_posix()
     if not spec_path.is_file():
         spec_path.parent.mkdir(parents=True, exist_ok=True)
-        spec_path.write_text(json.dumps(rosmanu.default_flow_spec(), indent=2) + "\n", encoding="utf-8")
+        rosio.atomic_write_text(spec_path, json.dumps(rosmanu.default_flow_spec(), indent=2) + "\n")
         print(f"wrote {spec_rel}: replace each <short label> with your study's own words (2-5 short items per lane), "
               f"then run `rosctl flowchart` again")
         return 1
@@ -2040,21 +2790,15 @@ def cmd_flowchart(args: argparse.Namespace) -> int:
 
 
 def cmd_declare_ai(args: argparse.Namespace) -> int:
-    """Accurate, journal-policy-aware AI declaration from the AI usage log; never 'the AI wrote this'. [C117]"""
+    """HUMAN ONLY, from human_review on: shows what the researcher needs to write the AI declaration. Writes nothing. [C117]"""
     root = find_root(Path.cwd())
-    rows = [r for r in read_csv(root / "ledgers/AI_USAGE_LOG.csv") if r.get("tool") and r.get("purpose")]
-    publisher = args.publisher or rosmanu.detect_publisher(read_text(root / "submission/JOURNAL_PROFILE.md"))
-    try:
-        text = rosmanu.ai_declaration(rows, publisher, args.authors > 1)
-    except ValueError as exc:
-        print(f"BLOCKED: {exc}")
+    if _human_guard("AI agents: STOP here. The AI declaration is the researcher's own text; never write, draft or change it."):
+        return 3
+    if not declaration_open(root, load_state(root)):
+        print("BLOCKED: the AI declaration comes in human_review (stage 10), after the review is approved. Until then the "
+              "manuscript holds nothing about it, not even a heading.")
         return 1
-    out = root / "submission/AI_DECLARATION.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8")
-    print(text)
-    print(f"saved to {out.relative_to(root)}. Read it, correct anything that is not true, then paste it into the "
-          f"manuscript where it says.")
+    print("\n".join(f"- {x}" for x in ai_declaration_brief(root)))
     return 0
 
 
@@ -2093,7 +2837,7 @@ def cmd_brain(args: argparse.Namespace) -> int:
         return 0
     full = {**next(a for a in rosstudio.AGENTS if a["id"] == aid), **agent}
     cp = rosstudio.save_checkpoint(root, {**cp, "agent": aid, "agent_name": agent["name"], "status": "running"})
-    proc = subprocess.run(rosstudio.agent_background_argv(full, prompt), cwd=str(root), stdin=subprocess.DEVNULL,
+    proc = subprocess.run(rosstudio.agent_background_argv(full, prompt, root), cwd=str(root), stdin=subprocess.DEVNULL,
                           env={**os.environ, **rosstudio.agent_env()},
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
     print(proc.stdout)
@@ -2110,6 +2854,9 @@ def cmd_hash(args: argparse.Namespace) -> int:
         if root.resolve() not in path.parents and path != root.resolve():
             print(f"error: {p} is outside the project ({root})", file=sys.stderr)
             return 2
+        if not path.exists():
+            print(f"error: {p} does not exist", file=sys.stderr)
+            return 2
         w.writerow([path.relative_to(root.resolve()).as_posix(), rosauto.dataset_hash(path, sha256_file), rosauto.dataset_size(path)])
     return 0
 
@@ -2125,10 +2872,7 @@ def cmd_add_data(args: argparse.Namespace) -> int:
     except (OSError, RuntimeError) as exc:
         print(f"ADD-DATA REFUSED: {exc}")
         row, code = None, 1
-    rosauto.append_row(root / "ledgers/RUN_LOG.csv", ["timestamp_utc", "command", "git_commit", "exit_code", "duration_s", "notes"],
-                       {"timestamp_utc": now_utc(), "command": f"rosctl add-data {Path(args.src).name} --id {args.id}",
-                        "git_commit": git_commit(root), "exit_code": str(code), "duration_s": f"{time.time() - start:.1f}",
-                        "notes": f"local data ({args.origin})"})
+    log_run(root, f"rosctl add-data {Path(args.src).name} --id {args.id}", code, start, f"local data ({args.origin})")
     if row:
         print(f"saved {row['path']} ({row['size_bytes']} bytes, sha256 {row['sha256'][:12]}...), provenance row added, "
               f"files set read-only")
@@ -2143,13 +2887,14 @@ def cmd_human_review(args: argparse.Namespace) -> int:
     state = load_state(root)
     if args.action == "brief":
         reset = bool(getattr(args, "reset_baseline", False))
-        if reset and _human_guard():
-            print("AI agents: STOP here; only the human researcher may run `--reset-baseline`.")
+        if reset and _human_guard("AI agents: STOP here; only the human researcher may run `--reset-baseline`.",
+                                  prove="human-review brief --reset-baseline"):
             return 3
         brief = roshuman.write_brief(root, state, reset_baseline=reset)
         print(f"wrote {brief.relative_to(root)} (baseline: {roshuman.BASELINE_REL})")
         return 0
     if args.action == "analyse":
+        relocate_claims(root, True)  # a sentence the researcher added moves the lines below it, not what they say
         res = roshuman.analyse_round(root, state, lambda r, s: stage_manuscript(r, s))
         print(f"Round {res['round']} analysed: {len(res['files_changed'])} file(s) changed "
               f"(+{res['lines_added']}/-{res['lines_removed']}), {res['lessons_recorded']} Hermes lesson(s) recorded, "
@@ -2182,17 +2927,40 @@ def cmd_sync_captions(args: argparse.Namespace) -> int:
     return 0
 
 
+def _blind_review_preview(root: Path) -> Report:
+    """A journal that is not double-blind needs none of this: show what would have to go, without failing the paper."""
+    rep = check_blind_review(root, force=True)
+    if not rep.blockers or roslatex.is_double_blind(root):
+        return rep
+    out = Report(rep.title)
+    out.warn("this journal is not double-blind, so nothing has to change. For a double-blind journal these would have to go:")
+    for b in rep.blockers:
+        out.warn(b)
+    return out
+
+
+def check_journal(root: Path) -> Report:
+    """The profile and, once somebody has begun to write, the manuscript against it."""
+    rep = check_journal_profile(root)
+    blank = read_text(FRAMEWORK_ROOT / "templates/project/manuscript/manuscript.md")
+    if read_text(root / "manuscript/manuscript.md") == blank:
+        rep.warn("the manuscript is still the empty template: its sections, words and keywords are checked once it is written [C73]")
+        return rep
+    return _merge(rep, check_journal_conformance(root))
+
+
 CHECKS: Dict[str, Callable[[Path], Report]] = {
     "numbers": check_numbers, "citations": check_citations, "recompute": check_recompute,
     "review": check_review, "manuscript": check_manuscript_structure, "stats": check_stats,
-    "splits": check_splits, "refs": check_bib,
+    "splits": check_splits, "refs": lambda root: _merge(check_bib(root), check_seals(root, read_manifest(root)[0])),
     "language": lambda root: _merge(check_language(root), check_academic_language(root, load_state(root))),
     "code": check_code,
     "schema": check_schema, "outputs": check_outputs, "environment": check_environment, "ai-log": check_ai_log,
+    "ai-declaration": check_ai_declaration, "attribution": check_attribution,
     "cleaning": check_cleaning_log, "quotes": check_participant_quotes, "metric-split": check_metric_split,
     "reviewers": check_reviewer_diversity, "permissions": check_claude_settings,
     "execution": lambda root: check_execution(root, load_state(root)),
-    "journal": lambda root: _merge(check_journal_profile(root), check_journal_conformance(root)), "style": check_style,
+    "journal": check_journal, "style": check_style,
     "readability": check_readability, "figure-text": check_figure_text,
     "captions": check_captions, "figure-consistency": lambda root: check_figure_consistency(root, supplement_key(root)),
     "stats-rigor": lambda root: check_stats_rigor(root, strict_ci=True),
@@ -2211,11 +2979,13 @@ CHECKS: Dict[str, Callable[[Path], Report]] = {
     "writing-profile": lambda root: check_writing_profile(root, load_state(root)),
     "screening": check_screening,
     "stats-math": check_stats_math,
-    "blind-review": lambda root: check_blind_review(root, force=True),
+    "blind-review": _blind_review_preview,
     "quick-leak": check_quick_leak,
     "extracted-figures": check_extracted_figures,
     "graph-sync": check_graph_sync,
     "eval-integrity": check_eval_integrity,
+    "argument-map": check_argument_map, "abstract": check_abstract, "cold-reader": check_cold_reader,
+    "bridge": check_bridge,
 }
 
 
@@ -2241,12 +3011,15 @@ def cmd_verify_refs(args: argparse.Namespace) -> int:
     if not entries:
         print("refs/refs.bib has no entries")
         return 1
+    print(f"checking {len(entries)} references with the registries, about 5 seconds each ...", flush=True)
     rows = rosrefs.verify_bib(entries)
-    path = rosrefs.write_ledger(root, rows)
+    kept = rosrefs.keep_known(sealed_rows(root, rosrefs.LEDGER.as_posix()), rows, ("citekey", "doi", "url"))
+    with sealed(root, rosrefs.LEDGER.as_posix(), rewrite=True):
+        path = rosrefs.write_ledger(root, kept)
     bad = [r for r in rows if r["status"] not in rosrefs.OK_STATUSES | rosrefs.WEAK_OK_STATUSES]
     for r in rows:
         print(f"  {r['status']:<22} {r['citekey']:<28} sim={r['title_similarity'] or '-':<6} {r['registered_title'][:60]}")
-    print(f"wrote {path.relative_to(root)}: {len(rows) - len(bad)}/{len(rows)} verified")
+    print(f"wrote {path.relative_to(root)}: {len(rows) - len(bad)}/{len(rows)} verified{_no_answer(rows, kept)}")
     return 1 if bad else 0
 
 
@@ -2256,12 +3029,33 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for r in rossetup.load_tools(FRAMEWORK_ROOT):  # same registry as `rosctl setup`
         if not r["check"]:
             continue
-        found, required = shutil.which(r["check"]), r["group"] == "core"
+        found, required = rossetup.find_tool(r["check"]), r["group"] == "core"
         tag = "ok" if found else ("MISSING (required)" if required else "missing (optional)")
-        print(f"  {r['check']:<20} {tag:<20} {found or r['install'].partition(':')[2] + '; ' + r['purpose']}")
+        print(f"  {r['check']:<20} {tag:<20} {found or r['purpose']}")
         ok = ok and (bool(found) or not required)
-    print("Full plan with sizes, cost and login: `rosctl setup`.")
+    if Path.home() / ".gemini" in FRAMEWORK_ROOT.parents:
+        print("  This copy lies inside ~/.gemini, which Antigravity closes to the commands it runs: it asks you for permission each "
+              "time. A copy outside that folder avoids this.")
+    print("Install what is missing: `rosctl setup --install` (Studio: Settings > Tools). Full plan with sizes, cost and "
+          "login: `rosctl setup`.")
     return 0 if ok else 1
+
+
+def cmd_selftest(args: argparse.Namespace) -> int:
+    """Every piece of evidence for this copy of the OS again: 0 only when all of it still holds."""
+    if not (FRAMEWORK_ROOT / "tests").is_dir():
+        print(f"error: {FRAMEWORK_ROOT} holds no tests/ folder, so there is nothing to run")
+        return 2
+    print("Running every test in throwaway projects; your projects, key and settings are not touched. About 3-5 minutes.")
+    rows = rosselftest.run_all(FRAMEWORK_ROOT, lambda line: print(line, flush=True))
+    bad = [r for r in rows if r["failed"]]
+    print(f"{sum(r['tests'] for r in rows)} tests in {len(rows)} files, {sum(r['skipped'] for r in rows)} skipped: "
+          + ("all passed" if not bad else "FAILED in " + ", ".join(r["module"] for r in bad)))
+    if args.live:
+        print("Services on the internet, one question each (a silent one is not a fault of this program):")
+        rosselftest.ask_services(lambda line: print(line, flush=True))
+    print("Not covered here: your own decisions, the AI assistants, Zotero, and how a paper reads.")
+    return 1 if bad else 0
 
 
 def _setup_plan(tools: List[Dict[str, str]], absent: List[Dict[str, str]]) -> None:
@@ -2269,12 +3063,12 @@ def _setup_plan(tools: List[Dict[str, str]], absent: List[Dict[str, str]]) -> No
     for r in tools:
         status = "missing" if r in absent else ("service" if not r["check"] else "ok")
         size = f"{r['size_mb']} MB" if r["size_mb"] else "size ?"
-        print(f"  {status:<8} {r['id']:<15} {r['group']:<10} {r['install']:<40} {size:<8} ({r['size_basis']}) "
+        print(f"  {status:<8} {r['id']:<15} {r['group']:<10} {':'.join(rossetup.install_routes(r)[0]):<40} {size:<8} ({r['size_basis']}) "
               f"cost={r['cost']} login={r['login']}")
     owner = rossetup.needs_owner(tools)
     print(f"Needs an account, a key or money: you set these up yourself ({len(owner)}):")
     for r in owner:
-        print(f"  - {r['id']}: {r['login']}, {r['cost']}. {r['purpose']} -> {r['install'].partition(':')[2]}")
+        print(f"  - {r['id']}: {r['login']}, {r['cost']}. {r['purpose']} -> {rossetup.manual_step(r) or rossetup.install_routes(r)[0][1]}")
 
 
 def _setup_confirmed(args: argparse.Namespace, todo: List[Dict[str, str]]) -> bool:
@@ -2290,6 +3084,9 @@ def _setup_confirmed(args: argparse.Namespace, todo: List[Dict[str, str]]) -> bo
 
 def cmd_setup(args: argparse.Namespace) -> int:
     """Preflight, the tool plan, one permission, install (uv tools isolated), lock and verify. [C98]"""
+    if args.discipline and args.discipline not in load_disciplines(FRAMEWORK_ROOT):
+        print(f"error: unknown discipline '{args.discipline}'. `rosctl domain list` shows all.")
+        return 2
     which, run = rossetup.find_tool, rossetup.run_cmd
     pre = rossetup.preflight(which, run)
     print(f"Preflight: {pre['os']}; Python {pre['python']}{'' if pre['python_ok'] else ' (need >= 3.9)'}; "
@@ -2308,8 +3105,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if todo and not _setup_confirmed(args, todo):
             print("Nothing was installed.")
             return 3
-        for tid, msg in rossetup.install_tools(todo, FRAMEWORK_ROOT, which, run):
-            print(f"  install {tid}: {msg}")
+        rossetup.install_tools(todo, FRAMEWORK_ROOT, which, run, lambda line: print(line, flush=True))
     elif not args.verify:
         print("Nothing was installed. Install with `rosctl setup --install`; check with `rosctl setup --verify`.")
         return 0 if not [r for r in absent if r["group"] == "core"] else 1
@@ -2321,13 +3117,18 @@ def _setup_verify(tools: List[Dict[str, str]], write: bool, which, run) -> int:
     for res in results:
         if res["ok"]:
             res["size_mb"] = rossetup.installed_size_mb(next(r for r in tools if r["id"] == res["id"]), run)
-        print(f"  verify {res['id']:<15} {'OK  ' if res['ok'] else 'FAIL'} {res['version']}  {res['path']}")
+        print(f"  verify {res['id']:<15} {'OK  ' if res['ok'] else 'FAIL' if res['path'] else '--  '} {res['version']}  {res['path']}")
     lock_dir = rossetup.data_dir()
     for msg in rossetup.lock_drift(rossetup.read_lock(lock_dir), results):
         print(f"  changed since lock: {msg}")
     if write:
         print(f"Locked {sum(r['ok'] for r in results)} tool(s) in {rossetup.write_lock(lock_dir, results, rossetup.preflight(which, run))}")
     failed_core = [r["id"] for r in results if r["group"] == "core" and not r["ok"]]
+    todo = [r for r in tools if r["id"] in {x["id"] for x in results if not x["ok"]}]
+    print(f"RESULT: {len(results) - len(todo)} of {len(results)} tools work." + (" Still to do:" if todo else " Nothing left to do."))
+    for r in todo:
+        step = rossetup.manual_step(r)
+        print(f"  {r['id']} ({'needed' if r['group'] == 'core' else 'optional'}: {r['purpose']})" + (f" -> {step}" if step else ""))
     if failed_core:
         print(f"BLOCKED: core tool(s) not working: {', '.join(failed_core)}")
     return 1 if failed_core else 0
@@ -2340,7 +3141,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     text, failed = final_report_text(root, state, current_stage(state), stale_stages(root, state))
     path = root / FINAL_REPORT
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    rosio.atomic_write_text(path, text)
     counts = re.findall(r"^## (.+) \((\d+)\)$", text, re.M)
     print(f"wrote {FINAL_REPORT}: " + ", ".join(f"{n} {t.lower()}" for t, n in counts))
     return 1 if failed else 0
@@ -2351,8 +3152,8 @@ def cmd_render(args: argparse.Namespace) -> int:
     root = find_root(Path.cwd())
     missing = rosrender.missing_tools()
     if missing:
-        print(f"BLOCKED: {', '.join(missing)} not found. Install poppler: brew install poppler "
-              "(Debian/Ubuntu: apt install poppler-utils)")
+        print(f"BLOCKED: {', '.join(missing)} not found (part of poppler). Run `rosctl setup --install` "
+              "(Studio: Settings > Installed tools)")
         return 2
     out_dir = root / "submission/out"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -2406,16 +3207,40 @@ def _csl_file(root: Path) -> Optional[Path]:
     name = rosjournal.csl_name(read_text(root / rosjournal.PROFILE))
     if not name:
         return None
+    get = _fetch_bytes(2)
     try:
-        data = _fetch_bytes(2)(rosjournal.CSL_URL.format(name))
+        try:
+            data = get(rosjournal.CSL_URL.format(name))
+        except OSError:  # most journals are "dependent" styles, kept in their own folder and pointing to a parent
+            data = get(rosjournal.CSL_URL.format(f"dependent/{name}"))
+        if rosjournal.csl_parent(data):
+            data = get(rosjournal.CSL_URL.format(rosjournal.csl_parent(data)))
     except (OSError, RuntimeError) as exc:
         print(f"warning: CSL style '{name}' not downloaded ({exc}); using pandoc's default citation style")
         return None
     if not rosjournal.valid_csl(data):
         print(f"warning: '{name}' is not a CSL style; using pandoc's default citation style")
         return None
-    path.write_bytes(data)
+    rosio.atomic_write_bytes(path, data)
     return path
+
+
+def _word_pictures(root: Path, text: str) -> Tuple[str, Path]:
+    """Word shows an empty frame for a .pdf picture: give it a 300 dpi .png of the same figure. Returns (text, temp folder)."""
+    tmp = Path(tempfile.mkdtemp(prefix="ros-word-"))
+    tool = shutil.which("pdftoppm")
+
+    def png(m: "re.Match[str]") -> str:
+        src = next((p for p in (root / "manuscript" / m.group(2), root / m.group(2)) if p.is_file()), None)
+        if src is None or src.suffix.lower() != ".pdf" or root.resolve() not in src.resolve().parents:
+            return m.group(0)
+        out = tmp / src.stem
+        if not tool or subprocess.run([tool, "-singlefile", "-r", "300", "-png", str(src), str(out)],
+                                      capture_output=True, timeout=120).returncode != 0:
+            print(f"warning: {m.group(2)} will be an empty frame in Word: install poppler (`rosctl setup`) and export again")
+            return m.group(0)
+        return f"![{m.group(1)}]({out.as_posix()}.png"
+    return rosjournal.CAPTIONED_IMAGE_RE.sub(png, text), tmp
 
 
 def cmd_export_docx(args: argparse.Namespace) -> int:
@@ -2459,8 +3284,9 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
     out_dir = root / "submission/out"
     out_dir.mkdir(parents=True, exist_ok=True)
     src = out_dir / "_export.md"
-    src.write_text(rosjournal.export_markdown("\n\n".join(read_text(p) for p in export_files), args.with_sources, banner),
-                   encoding="utf-8")
+    text, pictures = _word_pictures(root, rosjournal.export_markdown("\n\n".join(read_text(p) for p in export_files),
+                                                                     args.with_sources, banner))
+    rosio.atomic_write_text(src, text)
     out = out_dir / ("manuscript_DRAFT.docx" if banner else "manuscript.docx")
     bib = root / "refs/refs.bib"
     csl = _csl_file(root)
@@ -2470,6 +3296,7 @@ def cmd_export_docx(args: argparse.Namespace) -> int:
                                     os.pathsep.join([str(root / "manuscript"), str(root)]))
     proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     src.unlink()
+    shutil.rmtree(pictures, ignore_errors=True)
     if proc.returncode != 0:
         print(f"pandoc failed ({proc.returncode}):\n{proc.stderr.strip()}")
         return 1
@@ -2538,7 +3365,10 @@ def cmd_export_latex(args: argparse.Namespace) -> int:
     except ValueError as exc:
         print(f"error: {exc}")
         return 2
-    if info["template_id"] == "elsarticle":
+    if info["template_id"] == "article":
+        print("No official template is known for this publisher, so this is plain LaTeX. If the journal has its own class, "
+              "download it from the journal's page, then: rosctl template fetch <short-name> --url <page> --from <archive>")
+    if info["template_id"] in {"elsarticle", "article"}:
         print("text font: Times (tell the researcher; to change it edit \\rmdefault in the exported .tex)")
     print(f"wrote {info['tex']} (template={info['template_id']}, bib_entries={info['bib_entries']}, "
           f"figures={len(info['figures'])}, upload_order={info['upload_order']})")
@@ -2569,7 +3399,7 @@ def cmd_build_pack(args: argparse.Namespace) -> int:
         rep.print()
         if not rep.ok:
             return code or 1
-    print("Remember: Q1 Research OS never submits. Review submission/out/pack/HUMAN_SUBMISSION_PLAYBOOK.md and upload yourself.")
+    print("Remember: Q1 Research OS never submits. Review submission/out/HUMAN_SUBMISSION_PLAYBOOK.md and upload yourself.")
     return 0
 
 
@@ -2661,7 +3491,7 @@ def hermes_routes() -> Dict[Tuple[str, str], Callable]:
             "lessons_dir": str(roshermes.lessons_dir()),
             "lessons": roshermes.load_lessons()[-100:][::-1],
             "proposals": list(roshermes.load_proposals().values()),
-            "active_rules": list(store.get("rules", {}).values()),
+            "active_rules": roshermes.signed_rules()[0],
             "rule_set_version": store.get("version", 0),
         }
 
@@ -2715,8 +3545,8 @@ def cmd_hermes(args: argparse.Namespace) -> int:
     if args.action == "ui":
         return rosapps.serve(rosapps.AppServer(args.port, "hermes", hermes_routes()), not args.no_browser)
     if args.action == "list":
-        for p in rosapps.outbox():
-            print(p)
+        bundles = rosapps.outbox()
+        print("\n".join(str(p) for p in bundles) or "The outbox is empty.")
         return 0
     if args.action == "lessons":
         items = roshermes.load_lessons()
@@ -2761,10 +3591,8 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         print(f"{len(props)} proposal(s) total")
         return 0
     if args.action in {"accept-rule", "reject-rule", "rollback-rule"}:
-        refusal = approval_refusal(os.environ, process_ancestry(), sys.stdin.isatty())
-        if refusal:
-            print(f"REFUSED: {refusal}")
-            print(f"AI agents: STOP here; only the human researcher may run `rosctl hermes {args.action}`.")
+        if _human_guard(f"AI agents: STOP here; only the human researcher may run `rosctl hermes {args.action}`.",
+                        prove="" if args.action == "accept-rule" else f"hermes {args.action} {args.rule_id or args.id or ''}"):
             return 3
         rid = (args.rule_id or args.id or "").strip()
         if not rid:
@@ -2783,8 +3611,7 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         print(f"{args.action}: {res['id']} -> {res['status']}")
         return 0
     if args.action == "pin-rules":
-        if _human_guard():
-            print("AI agents: STOP here; only the human researcher may pin project Hermes rules.")
+        if _human_guard("AI agents: STOP here; only the human researcher may pin project Hermes rules."):
             return 3
         root = find_root(Path.cwd())
         p = roshermes.pin_project_rules(root)
@@ -2796,7 +3623,7 @@ def cmd_hermes(args: argparse.Namespace) -> int:
         bundles = rosapps.bundle_from_blocked(load_state(find_root(Path.cwd())), VERSION)
     if not bundles:
         print("Nothing to capture: the project is not blocked. Use --message \"what went wrong\".")
-        return 0
+        return int(args.action == "save")  # nothing was saved
     if args.action == "preview":
         for b in bundles:
             print(rosapps.bundle_bytes(b))
@@ -2858,6 +3685,9 @@ def cmd_context(args: argparse.Namespace) -> int:
                    "manifest": manifest})
     else:
         print(f"Wrote {mpath.relative_to(root).as_posix()}")
+        if args.read:
+            print(roscontext.first_reading(root, manifest))
+            print()
         print(roscontext.format_manifest_text(manifest))
     return 0
 
@@ -2905,6 +3735,9 @@ def cmd_writing_profile(args: argparse.Namespace) -> int:
         "guide_abbreviations": args.guide_abbreviations,
         "guide_units": args.guide_units,
     }
+    if not any(updates.values()):
+        print("error: nothing to set: name at least one setting, e.g. --voice \"mostly passive\" (see `rosctl writing-profile set --help`)")
+        return 2
     merged = dict(cur)
     for k, v in updates.items():
         if v:
@@ -2960,6 +3793,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--note", default="")
     s.add_argument("command", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_run)
+    s = sub.add_parser("bridge", help="run an analysis task in Claude Science by file: export, import, verify, list [C143]")
+    b = s.add_subparsers(dest="action", required=True)
+    x = b.add_parser("export", help="write a zip with the task and the public files it needs")
+    x.add_argument("task", help="what to do, in your words")
+    x.add_argument("--file", action="append", default=[], help="a project file the task needs (repeat for more)")
+    x = b.add_parser("import", help="check the answer zip and take its code in")
+    x.add_argument("id", help="task, for example B01")
+    x.add_argument("answer", help="the downloaded zip, or its unpacked folder")
+    x = b.add_parser("verify", help="run the answer's code here and compare every value")
+    x.add_argument("id", help="task, for example B01")
+    b.add_parser("list", help="show the tasks and where each one stands")
+    s.set_defaults(fn=cmd_bridge)
     s = sub.add_parser("hash", help="print path,sha256,size rows for DATA_PROVENANCE")
     s.add_argument("paths", nargs="+")
     s.set_defaults(fn=cmd_hash)
@@ -2968,7 +3813,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_check)
     sub.add_parser("verify-refs", help="resolve refs.bib DOIs/URLs against registries (network)").set_defaults(fn=cmd_verify_refs)
     sub.add_parser("verify-deps", help="check declared packages exist and are >= 90 days old (network)").set_defaults(fn=cmd_verify_deps)
-    sub.add_parser("next", help="current blockers grouped by the command that fixes them").set_defaults(fn=cmd_next)
+    sub.add_parser("next", help="ONE next action first (file, line, command, when finished), then the other blockers").set_defaults(fn=cmd_next)
     s = sub.add_parser("search", help="search literature across built-in open APIs, save raw output, log it (network)")
     s.add_argument("query")
     s.add_argument(
@@ -2978,6 +3823,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     s.add_argument("--purpose", default="main", help="main | counter-evidence | grey/regional | snowball")
     s.add_argument("--year-from", default="")
+    s.add_argument("--limit", type=int, default=25, choices=range(1, 101), metavar="1-100", help="records to save (default 25)")
     s.set_defaults(fn=cmd_search)
     s = sub.add_parser("quick", help="5-minute lightweight exploratory mode outside any project: search|snowball|verify|promote [C138]")
     s.add_argument("action", choices=["search", "snowball", "verify", "promote"])
@@ -2994,9 +3840,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--direction", choices=list(rossnowball.VALID_DIRECTIONS), default="both")
     s.add_argument("--limit", type=int, default=25, help="max citing/referenced records per seed per direction")
     s.set_defaults(fn=cmd_snowball)
-    s = sub.add_parser("screen", help="literature screening ledger & exact PRISMA 2020 flow: init|import|decide|prisma|check [C133]")
-    s.add_argument("action", choices=["init", "import", "decide", "prisma", "check"])
-    s.add_argument("--id", dest="record_id", default="", help="record_id (e.g. R00001) for decide")
+    s = sub.add_parser("screen", help="literature screening ledger & exact PRISMA 2020 flow: init|import|show|decide|prisma|check [C133]")
+    s.add_argument("action", choices=["init", "import", "show", "decide", "prisma", "check"])
+    s.add_argument("--id", dest="record_id", default="", help="record(s) for decide and show (show without it: the pending ones): R00001, or a list with ranges: R00001,R00004,R00010-R00025")
     s.add_argument("--decision", default="", help="include | exclude | duplicate | pending")
     s.add_argument("--stage-screened", dest="stage_screened", default="title_abstract",
                    help="title_abstract | full_text | dedup")
@@ -3049,14 +3895,16 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("search-data", help="find candidate datasets in DataCite, Zenodo and Dataverse; keep raw "
                                            "answers and log them (network)")
     s.add_argument("query")
-    s.add_argument("--source", action="append", choices=sorted(rosdata.SOURCES), help="repeatable; default all three")
+    s.add_argument("--source", action="append", choices=sorted(rosdata.SOURCES), help="repeatable; omicsdi (gene, protein, microbe data) only runs when named here; default the other three")
     s.set_defaults(fn=cmd_search_data)
     s = sub.add_parser("journal", help="journal requirement discovery: discover <journal name> (ISSN, publisher, "
-                                       "open-access exemplars) | save <url> --to guide|exemplar --name <name> (network)")
-    s.add_argument("action", choices=["discover", "save"])
-    s.add_argument("name", help="discover: the exact journal name; save: the page URL")
+                                       "open-access exemplars) | save <url> --to guide|exemplar --name <name> (network) | "
+                                       "suggest (draft REQUIREMENTS.csv with quotes from the saved guide)")
+    s.add_argument("action", choices=["discover", "save", "suggest"])
+    s.add_argument("name", nargs="?", default="", help="discover: the exact journal name; save: the page URL")
     s.add_argument("--type", choices=rosreq.ARTICLE_TYPES, default="article", help="discover: exemplar article type")
     s.add_argument("--years", type=int, default=2, help="discover: exemplars published in the last N years")
+    s.add_argument("--topic", default="", help="discover: only exemplars with these words in the title")
     s.add_argument("--to", choices=["guide", "exemplar"], default="guide", help="save: submission/guide or exemplars")
     s.add_argument("--name", dest="save_as", default="", help="save: file name, e.g. author-guidelines")
     s.set_defaults(fn=cmd_journal)
@@ -3100,6 +3948,30 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--at", required=True, help="manuscript location, e.g. manuscript/manuscript.md:12")
     s.add_argument("--script", default="")
     s.set_defaults(fn=cmd_cite_number)
+    s = sub.add_parser("cite-claim", help="record the exact words of a source that support a cited sentence (checked against "
+                                          "its saved text)")
+    s.add_argument("citekey")
+    s.add_argument("quote", help="words copied from literature/text/<citekey>.txt")
+    s.add_argument("--support", default="supports", choices=["supports", "partially_supports", "contrasts"])
+    s.add_argument("--claim", default="", help="the claim (default: the manuscript sentence that cites the source)")
+    s.add_argument("--at", default="", help="which citing line, e.g. manuscript/manuscript.md:12 (default: the first "
+                                                  "sentence without a row)")
+    s.add_argument("--by", default="agent", help="who compared the two sentences")
+    s.set_defaults(fn=cmd_cite_claim)
+    s = sub.add_parser("review-run", help="run one independent reviewer in a fresh session and record brain, model, session")
+    s.add_argument("role", choices=[*REVIEW_ROLES, "stats"])
+    s.add_argument("--brain", required=True, choices=sorted(rosreview.COMMANDS))
+    s.add_argument("--model", default="", help="model id; default: what the brain uses")
+    s.set_defaults(fn=cmd_review_run)
+    sub.add_parser("argument-map", help="write the form of manuscript/ARGUMENT_MAP.md (gap, question, method, result, meaning, "
+                   "limit) before the paper is written [C144]").set_defaults(fn=cmd_argument_map)
+    s = sub.add_parser("cold-reader", help="a fresh reader sees only title, abstract and the Introduction's last paragraph and "
+                       "says what the study is about; without options it writes the text to paste elsewhere [C146]")
+    s.add_argument("--brain", default="", choices=sorted(rosreview.COMMANDS))
+    s.add_argument("--model", default="", help="model id; default: what the brain uses")
+    s.add_argument("--answer", default="", help="file with the answer of a new chat or a person")
+    s.add_argument("--reader", default="", help="who gave that answer: a model id, or 'human: name'")
+    s.set_defaults(fn=cmd_cold_reader)
     s = sub.add_parser("log-ai", help="append an AI usage record")
     s.add_argument("--tool", required=True)
     s.add_argument("--model", required=True)
@@ -3112,10 +3984,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--spec", default="", help="spec file inside the project (default manuscript/flowchart.json)")
     s.add_argument("--out", default="", help="output inside the project (default manuscript/figures/Figure_1_study_flowchart.svg)")
     s.set_defaults(fn=cmd_flowchart)
-    s = sub.add_parser("declare-ai", help="write an accurate, journal-aware AI declaration from the AI usage log [C117]")
-    s.add_argument("--publisher", default="", choices=["", *rosmanu.PLACEMENT], help="default: read JOURNAL_PROFILE.md")
-    s.add_argument("--authors", type=int, default=1, help="number of authors (wording)")
-    s.set_defaults(fn=cmd_declare_ai)
+    sub.add_parser("declare-ai", help="HUMAN ONLY, from human_review on: the journal's AI rule word for word, the place and "
+                   "the log, so you can write the AI declaration yourself (writes nothing) [C117]").set_defaults(fn=cmd_declare_ai)
     s = sub.add_parser("brain", help="AI brain checkpoint: status | resume [--with BRAIN] | clear")
     s.add_argument("action", choices=["status", "resume", "clear"])
     s.add_argument("--with", dest="with_", default="", choices=["", "antigravity", "claude", "codex", "opencode"])
@@ -3124,6 +3994,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("relock-tests", help="HUMAN ONLY: accept changed tests after review")
     s.add_argument("--reason", required=True)
     s.set_defaults(fn=cmd_relock_tests)
+    s = sub.add_parser("owner-key", help="the key that signs your decisions: show | HUMAN ONLY: setup, adopt (sign "
+                                         "decisions taken before signatures existed)")
+    s.add_argument("action", choices=["show", "setup", "adopt"])
+    s.set_defaults(fn=cmd_owner_key)
+
     s = sub.add_parser("retain-run", help="HUMAN ONLY: keep a failed/aborted run folder unchanged as a hashed, never-cited "
                                          "artefact (E31 becomes a warning while every byte matches)")
     s.add_argument("folder")
@@ -3161,6 +4036,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--evidence", required=True, help="project file path, @citekey or DOI in refs.bib")
     s.set_defaults(fn=cmd_lesson)
     sub.add_parser("doctor", help="check installed tools").set_defaults(fn=cmd_doctor)
+    s = sub.add_parser("selftest", help="run every test of this copy of the OS again (3-5 minutes)")
+    s.add_argument("--live", action="store_true", help="also ask each literature and dataset service one question (network)")
+    s.set_defaults(fn=cmd_selftest)
     s = sub.add_parser("studio", help="app 1: the Research Studio in your browser: every step from buttons (this computer "
                                       "only; owner-only decisions open a secure terminal window)")
     s.add_argument("--project", default="", help="project folder (default: this folder, else the last one opened)")
@@ -3248,6 +4126,7 @@ def build_parser() -> argparse.ArgumentParser:
         fn=cmd_build_pack)
     s = sub.add_parser("context", help="produce a stage reading manifest, save summary, or verify verbatim reading [C128]")
     s.add_argument("stage", nargs="?", help="stage id (default: current stage)")
+    s.add_argument("--read", action="store_true", help="also print the first reading itself, with line numbers")
     s.add_argument("--check", action="store_true", help="verify .ros/context/<stage>_<run>.md covers the manifest verbatim")
     s.add_argument("--save-from", default="", help="save a markdown summary file (or '-' for stdin) to .ros/context/<stage>_<run>.md")
     s.add_argument("--run", default="", help="optional run id for --save-from")
@@ -3276,13 +4155,25 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     utf8_stdio()
+    rossetup.extend_path()  # the same tools are found from a terminal, an IDE and a double-clicked app
     sub = next((a for a in argv if not a.startswith("-")), "")
     # `rosctl status --json` works too; never steal --json from a user script (`rosctl run python fit.py --json`)
     if "--json" in argv and sub != "run" and "--" not in argv[:argv.index("--json")]:
         argv.remove("--json")
         argv.insert(0, "--json")
     args = build_parser().parse_args(argv)
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except rosio.Unreadable as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        if not rosio.disk_full(exc):
+            raise
+        print(f"error: the disk is full{f' ({exc.filename})' if exc.filename else ''}. No file was left half written, but this "
+              "command did not finish and may not have recorded everything it did.\nFree some space, then run the same "
+              f"command again: rosctl {shlex.join(argv)}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

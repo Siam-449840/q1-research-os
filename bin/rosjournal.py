@@ -19,6 +19,8 @@ REQUIRED_KEYS = [
     "highlights", "exemplar papers", "figure widths (mm)", "minimum font size (pt)",
 ]
 LIMIT_KEYS = ["main text word limit", "abstract word limit", "max references", "max display items"]
+LIMIT_WORDS = {"main text word limit": ["word"], "abstract word limit": ["word|character", "abstract|summary"],
+               "max references": ["reference|citation"], "max display items": ["figure|table|display"]}  # near the number
 KEY_RE = re.compile(r"^\s*[-*]?\s*\**\s*([A-Za-z][A-Za-z ()+/-]{2,40}?)\s*\**\s*:\s*\**\s*(.*?)\s*$")
 NONE_RE = re.compile(r"^(none( stated)?|not (stated|required|applicable)|no (limit|requirement)|n/?a)\b", re.I)
 RANGE_RE = re.compile(r"(\d+)\s*(?:-|–|to)\s*(\d+)")
@@ -185,8 +187,10 @@ def limits_missing_from_guide(profile_text: str, guide_text: str) -> List[str]:
             continue
         digits = str(n)
         pat = digits[:-3] + "[,.   ]?" + digits[-3:] if n >= 1000 else digits  # 8000 = 8,000 = 8 000
-        if not re.search(rf"(?<![\d,.]){pat}(?!\d)", flat):
-            missing.append(f"{PROFILE}: {key} {n} does not appear in the saved guide for authors; copy limits from the "
+        near = LIMIT_WORDS[key]
+        if not any(all(re.search(w, flat[max(0, m.start() - 300):m.end() + 300], re.I) for w in near)
+                   for m in re.finditer(rf"(?<![\d,.]){pat}(?!\d|\s?(?:dpi|ppi|px|pixels?|mm|cm|kb|mb)\b)", flat, re.I)):
+            missing.append(f"{PROFILE}: {key} {n} does not appear in the saved guide for authors next to the words it is about; copy limits from the "
                            "guide, never from memory [C72,E72]")
     return missing
 
@@ -415,4 +419,11 @@ def csl_name(profile_text: str) -> str:
 
 def valid_csl(data: bytes) -> bool:
     head = data[:4000].decode("utf-8", "replace")
-    return "<style" in head and "citationstyles.org" in head
+    return "<style" in head and "http://purl.org/net/xbiblio/csl" in head  # the namespace every CSL style declares
+
+
+def csl_parent(data: bytes) -> str:
+    """The style a dependent one ('nature-climate-change') takes its rules from ('nature'), or ''."""
+    m = re.search(rb"<link\b[^>]*rel=\"independent-parent\"[^>]*>", data)
+    href = re.search(rb"styles/([a-z0-9-]+)\"", m.group(0)) if m else None
+    return href.group(1).decode() if href else ""

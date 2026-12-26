@@ -24,7 +24,7 @@ import re
 import sys
 import sysconfig
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from rosbase import FRAMEWORK_ROOT, Report, atomic_write_text, read_csv, read_text
 
@@ -314,7 +314,8 @@ def check_scope_creep(root: Path, stage: str = "") -> Report:
             if not (expected & all_imports):
                 rep.block(
                     f"requirements.txt declares unused package '{pkg}' (never imported in analysis/ and not named in "
-                    f"PROPOSAL.md, PROTOCOL.md, or {SCOPE_ALLOWLIST}); remove extra dependencies or propose them first [C129]"
+                    f"PROPOSAL.md, PROTOCOL.md, or {SCOPE_ALLOWLIST}); remove it or propose it first; a package that only other packages need "
+                    f"belongs in constraints.txt, with the line `-c constraints.txt` in requirements.txt [C129]"
                 )
     return rep
 

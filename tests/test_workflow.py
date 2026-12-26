@@ -17,9 +17,9 @@ KEYS = [f"work{i:02d}" for i in range(10)]
 BIB = "".join(f"@article{{{k},\n title={{Title of {k}}},\n doi={{10.5555/{k}}},\n year={{2020}}\n}}\n" for k in KEYS)
 CONCEPTS = "".join(f"- Concept {i}: definition and why it matters [@{k}]\n" for i, k in enumerate(KEYS))
 UNDERSTANDING = ("# Understanding\n\n## Core concepts\n\n" + CONCEPTS + "\n## In my own words\n\n" + PROSE * 12
-                 + "\n## What I do not know yet\n\n- one\n- two\n- three\n")
+                 + "\n## What I do not know yet\n\n- one thing unknown\n- two things unknown\n- three things unknown\n")
 EXAM = ("# Examiner\nReviewer: human: supervisor\nVerdict: proceed\n\n"
-        + "".join(f"Q{i}: why?\nA{i}: because.\n" for i in range(1, 6)) + PROSE * 8)
+        + "".join(f"Q{i}: why?\nA{i}: because plots differ.\n" for i in range(1, 6)) + PROSE * 8)
 
 
 class TestUnderstandingGate(ProjectCase):
@@ -39,7 +39,7 @@ class TestUnderstandingGate(ProjectCase):
             (UNDERSTANDING.replace(f" [@{KEYS[9]}]\n", "\n"), "needs >= 10 entries"),  # an uncited concept does not count
             (UNDERSTANDING.replace(f"[@{KEYS[0]}]", "[@ghost2020]"), "@ghost2020 is not in refs/refs.bib"),
             (UNDERSTANDING.replace(PROSE * 12, PROSE * 3), "'## In my own words' has"),
-            (UNDERSTANDING.replace("- three\n", ""), "needs >= 3 honest gaps"),
+            (UNDERSTANDING.replace("- three things unknown\n", ""), "needs >= 3 honest gaps"),
             (UNDERSTANDING.replace("- Concept 0", "- <concept>"), "placeholder"),
         ]
         for text, expected in cases:
@@ -51,7 +51,7 @@ class TestUnderstandingGate(ProjectCase):
         self.assertIn("PRE_REVIEW_understanding.md missing", self.blockers())
 
     def test_examiner_must_be_independent_and_ask_questions(self):
-        self.write("review/PRE_REVIEW_understanding.md", EXAM.replace("Q5: why?\nA5: because.\n", ""))
+        self.write("review/PRE_REVIEW_understanding.md", EXAM.replace("Q5: why?\nA5: because plots differ.\n", ""))
         self.assertIn("needs >= 5 examiner questions", self.blockers())
         self.write("review/PRE_REVIEW_understanding.md", EXAM.replace("Verdict: proceed", "Verdict: revise"))
         self.assertIn("needs 'Verdict: proceed'", self.blockers())

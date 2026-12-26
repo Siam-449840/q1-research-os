@@ -16,11 +16,14 @@ import ipaddress
 import json
 import os
 import re
+import sys
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -49,13 +52,14 @@ DEP_COLUMNS = ["package", "ecosystem", "status", "first_release", "latest_versio
 MIN_TITLE_SIMILARITY = 0.85
 USER_AGENT = f"Q1ResearchOS/{rosbase.VERSION} (+https://github.com/Siam-449840/q1-research-os)"
 TIMEOUT_S = 20
+FULL_TEXT_TIMEOUT_S, FULL_TEXT_URL = 75, re.compile(r"/fullTextXML|efetch\.fcgi\?db=pmc")  # a whole article took 35 s and was then "not available"
 OK_STATUSES = {"verified"}
 WEAK_OK_STATUSES = {"url_reachable"}
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
 
 
-MAX_FETCH_BYTES = 5_000_000
+MAX_FETCH_BYTES = 60_000_000  # PyPI's answer for wrapt has 6.4 MB, and a cut answer cannot be read
 
 
 def url_refusal(url: str) -> str:
@@ -80,8 +84,10 @@ def url_refusal(url: str) -> str:
     return ""
 
 
+REGISTRY_WORKERS = 3
+CROSSREF_TURN = threading.Lock()  # Crossref (behind doi.org) answers one request at a time: x-concurrency-limit: 1
 HTTP_ATTEMPTS = 3
-MAX_RETRY_AFTER_S = 30.0
+MAX_RETRY_AFTER_S = 60.0
 
 
 def retry_delay(exc: urllib.error.HTTPError, attempt: int) -> float:
@@ -97,16 +103,45 @@ def http_fetch(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
     failure or a refused URL."""
     if url_refusal(url):
         return 0, ""
+    if re.match(r"https?://(?:dx\.)?(?:doi|api\.crossref)\.org/", url):
+        with CROSSREF_TURN:
+            return _get(url, headers)
+    return _get(url, headers)
+
+
+def what_to_do(problem: str) -> str:
+    """A failed request's status in plain words, with the next step; '' when the message holds no status."""
+    m = re.search(r"HTTP (\d+|no answer)|network error", problem)
+    code = (m.group(1) or "0") if m else ""
+    if code in {"0", "no answer"}:
+        return "No answer: check the internet connection, then run it again."
+    if code == "429":
+        return ("Too many requests at this moment, not a mistake of yours: wait a few minutes, or use another source. "
+                "A free key of your own raises the limit: `rosctl config set openalex_api_key` (from openalex.org/settings/api) "
+                "or `rosctl config set s2_api_key` (Semantic Scholar).")
+    if code in {"202", "401", "403"}:
+        return ("The service turns programs away (a browser check) or is closed for maintenance; rosctl does not get around "
+                "that. Use another source, or search on its website yourself.")
+    return "The service itself has a problem: run it again later." if code.startswith("5") else ""
+
+
+def _get(url: str, headers: Dict[str, str]) -> Tuple[int, str]:
+    import rosconfig  # lazy, as below
+    key = rosconfig.get("openalex_api_key") if url.startswith("https://api.openalex.org/") else ""
+    if key:  # added here only: the address that is logged or saved never holds it
+        url += ("&" if "?" in url else "?") + "api_key=" + urllib.parse.quote(key)
     for attempt in range(HTTP_ATTEMPTS):
         last = attempt == HTTP_ATTEMPTS - 1
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            with urllib.request.urlopen(req, timeout=FULL_TEXT_TIMEOUT_S if FULL_TEXT_URL.search(url) else TIMEOUT_S) as resp:
                 return resp.status, resp.read(MAX_FETCH_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as exc:
             delay = retry_delay(exc, attempt)
             exc.close()
             if exc.code in (429, 500, 502, 503, 504) and not last:
+                if delay > 10:
+                    print(f"  the service asks us to wait {delay:.0f} seconds ...", file=sys.stderr, flush=True)
                 time.sleep(delay)
                 continue
             return exc.code, ""
@@ -203,6 +238,7 @@ def _fold_ascii(text: str) -> str:
 
 
 def norm_title(title: str) -> str:
+    title = re.sub("[\u2010-\u2015\u2212]", "-", title or "")  # '2014–2017' is not '20142017'
     return " ".join(re.findall(r"[a-z0-9]+", _fold_ascii(title).lower()))
 
 
@@ -321,8 +357,17 @@ def _openreview_acceptance(url: str, fields: Dict[str, str], fetch: Fetch) -> st
     return "unverified"
 
 
-def _retracted(doi: str, fetch: Fetch) -> str:
-    return _openalex_info(doi, fetch)[0]
+def _csl_text(value: object) -> str:
+    text = value if isinstance(value, str) else " ".join(map(str, value or []))
+    return " ".join(re.sub(r"<[^>]+>", "", text).split())  # Crossref titles may carry JATS markup
+
+
+def near_name(a: str, b: str) -> bool:
+    """One letter added, lost or changed in a name of six letters or more: a typing error, or another person."""
+    if min(len(a), len(b)) < 6 or a == b or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
 
 
 def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]:
@@ -331,17 +376,18 @@ def verify_doi(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
            "source": "doi.org", "published_doi": "", "venue_status": ""}
     status, body = fetch(f"https://doi.org/{urllib.parse.quote(doi, safe='/')}",
                          {"Accept": "application/vnd.citationstyles.csl+json"})
-    if status == 404:
-        return {**row, "status": "not_found"}
+    if status == 404:  # the metadata service also answers 404 when it fails; the DOI system itself knows what exists
+        known, _ = fetch(f"https://doi.org/api/handles/{urllib.parse.quote(doi, safe='/')}", {"Accept": "application/json"})
+        return {**row, "status": "not_found" if known == 404 else "error_http_404"}
     if status != 200:
         return {**row, "status": f"error_http_{status}"}
     try:
         meta = json.loads(body)
     except ValueError:
         return {**row, "status": "error_bad_response"}
-    reg_title = meta.get("title") if isinstance(meta.get("title"), str) else " ".join(meta.get("title") or [])
-    reg_title = " ".join(re.sub(r"<[^>]+>", "", reg_title).split())  # Crossref titles may carry JATS markup
-    sim = title_similarity(fields.get("title", ""), reg_title) if fields.get("title") else 0.0
+    short, sub = (_csl_text(meta.get(k)) for k in ("title", "subtitle"))
+    sim, reg_title = max((title_similarity(fields["title"], t) if fields.get("title") else 0.0, t)
+                         for t in {short, f"{short}: {sub}" if sub else short})  # some publishers register the two apart
     oa_retracted, oa_pub_doi = _openalex_info(doi, fetch)
     retracted = "yes" if (oa_retracted == "yes" or _csl_retracted(meta)) else oa_retracted
     wtype = work_type(meta)
@@ -409,9 +455,10 @@ def verify_url(key: str, fields: Dict[str, str], fetch: Fetch) -> Dict[str, str]
 
 
 def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: float = 0.2) -> List[Dict[str, str]]:
-    rows = []
     stamp = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    for key, body in entries.items():
+
+    def one(item: Tuple[str, str]) -> Dict[str, str]:
+        key, body = item
         f = bib_fields(body)
         if f.get("doi"):
             row = verify_doi(key, f, fetch)
@@ -419,9 +466,19 @@ def verify_bib(entries: Dict[str, str], fetch: Fetch = http_fetch, pause_s: floa
             row = verify_url(key, f, fetch)
         else:
             row = {"citekey": key, "status": "no_identifier"}
-        rows.append({c: row.get(c, "") for c in COLUMNS} | {"checked_at": stamp})
         time.sleep(pause_s)
-    return rows
+        return {**{c: row.get(c, "") for c in COLUMNS}, "checked_at": stamp}
+    with ThreadPoolExecutor(REGISTRY_WORKERS) as pool:  # the answers stay in the order of refs.bib
+        return list(pool.map(one, entries.items()))
+
+
+NO_ANSWER_RE = re.compile(r"(?:error_http|url_unreachable)_(?:0|429|5\d\d)$")
+
+
+def keep_known(old: List[Dict[str, str]], new: List[Dict[str, str]], ids: Tuple[str, ...]) -> List[Dict[str, str]]:
+    """A registry that did not answer says nothing about a reference: its last good row stays, with its own date."""
+    good = {tuple(r.get(c, "") for c in ids): r for r in old if r.get("status") in OK_STATUSES | WEAK_OK_STATUSES}
+    return [good.get(tuple(r.get(c, "") for c in ids), r) if NO_ANSWER_RE.match(r["status"]) else r for r in new]
 
 
 def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
@@ -436,10 +493,17 @@ def write_ledger(root: Path, rows: List[Dict[str, str]]) -> Path:
 
 # ----------------------------------------------------------------------------- dependency verification [E105]
 
+def constraint_files(root: Path) -> List[Path]:
+    """Files that requirements.txt names with `-c`: the pins of indirect packages."""
+    req = root / "requirements.txt"
+    names = re.findall(r"^\s*(?:-c|--constraint)[ =]\s*([\w.-]+)\s*(?:#.*)?$", req.read_text(encoding="utf-8") if req.is_file() else "", re.M)
+    return [root / n for n in names if (root / n).is_file()]
+
+
 def declared_dependencies(root: Path) -> List[Tuple[str, str]]:
     """Direct dependencies from pyproject.toml, requirements*.txt and DESCRIPTION (R)."""
     deps = set()
-    for req in root.glob("requirements*.txt"):
+    for req in {*root.glob("requirements*.txt"), *constraint_files(root)}:
         for line in req.read_text(encoding="utf-8").splitlines():
             m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", line.split("#")[0])
             if m:

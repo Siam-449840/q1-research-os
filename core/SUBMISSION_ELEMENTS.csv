@@ -5,8 +5,8 @@ abstract,format,abstract;summary
 keywords,format,keywords;key words
 highlights,format,highlights;research highlights;key points
 graphical-abstract,format,graphical abstract;visual abstract;toc graphic
-word-limit,format,word limit;word count;manuscript length;length of manuscript
-section-order,format,article structure;manuscript structure;structure of the manuscript;section headings
+word-limit,format,word limit;word count;manuscript length;length of manuscript;page limit;number of pages;maximum length;article length
+section-order,format,article structure;manuscript structure;structure of the manuscript;section headings;structure your article;order of sections;sections in the following order
 reference-style,format,reference style;references;citation style;reference list
 reference-limit,format,maximum number of references;reference limit;number of references
 display-items,format,display items;number of figures;number of tables
@@ -16,10 +16,10 @@ supplementary-material,format,supplementary material;supplementary information;s
 title-page,format,title page
 line-numbers,format,line numbers;line numbering
 cover-letter,submission,cover letter;covering letter
-author-contributions,declaration,author contributions;credit author statement;contributor roles;authorship contributions;credit
-ai-disclosure,declaration,generative ai;artificial intelligence;ai-assisted technologies;use of ai;large language models
-data-availability,declaration,data availability;availability of data;data access statement;research data
-code-availability,declaration,code availability;software availability;availability of code
+author-contributions,declaration,author contributions;author contribution;credit author statement;contributor roles;authorship contributions;credit taxonomy
+ai-disclosure,declaration,generative ai;artificial intelligence;ai-assisted technologies;use of ai;large language models;ai tools;ai policy
+data-availability,declaration,data availability;availability of data;data access statement;research data;data sharing;sharing data;share your data
+code-availability,declaration,code availability;software availability;availability of code;code and data availability;model code;code and data policy;code sharing;sharing code;share your code
 competing-interests,declaration,competing interests;conflict of interest;conflicts of interest;declaration of interest;declaration of interests
 funding,declaration,funding;funding sources;financial support;role of the funding source
 ethics-approval,declaration,ethics approval;ethical approval;ethics statement;ethics committee;institutional review board
@@ -29,7 +29,7 @@ orcid,submission,orcid
 reporting-guideline,submission,reporting guidelines;reporting guideline;reporting checklist;equator
 preregistration,submission,preregistration;pre-registration;registered report;trial registration;study registration
 preprint-policy,submission,preprint;preprints;preprint policy
-open-access-fee,submission,article publishing charge;open access fee;article processing charge;apc
+open-access-fee,submission,article publishing charge;open access fee;article processing charge;apc;per article
 suggested-reviewers,submission,suggested reviewers;potential reviewers;reviewer suggestions
 language-editing,submission,language editing;language services;english language
 units,format,units;si units;nomenclature

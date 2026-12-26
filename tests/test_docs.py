@@ -40,6 +40,24 @@ def stage_sections():
     return {m.group(1): m.group(0) for m in re.finditer(r"^### ([a-z_]+):.*?(?=^### |\Z)", body, re.M | re.S)}
 
 
+class TestCountsInReadme(unittest.TestCase):
+    def test_every_count_of_controls_and_errors_is_the_real_one(self):
+        ids = [r["control_id"] for r in rosctl.read_csv(FW / "core/CONTROLS.csv")]
+        errors = len({r["error_id"] for r in rosctl.read_csv(FW / "core/ERROR_CONTROLS.csv")})
+        auto, human = sum(i[0] == "C" for i in ids), sum(i[0] == "H" for i in ids)
+        for pattern, real in ((r"(\d+)\W+automated(?! tests)", auto), (r"\b(\d+) (?:mandatory )?human\b", human), (r"(\d+)\W+controls", auto + human),
+                              (r"(\d+)\W+error modes", errors), (r"C01–C(\d+)", auto), (r"H01–H(\d+)", human)):
+            found = {int(n) for n in re.findall(pattern, README)}
+            self.assertEqual(found, {real}, pattern)
+
+
+class TestConstantsQuestion(unittest.TestCase):
+    def test_own_choices_are_allowed_but_outside_facts_still_need_a_source(self):
+        text = next(r["description"] for r in rosctl.read_csv(FW / "core/CONTROLS.csv") if r["control_id"] == "H08")
+        self.assertIn("'own choice' with its reason (computing settings and design choices only)", text)
+        self.assertRegex(text, "doses, rates.*effect size.*always need a cited official source")
+
+
 class TestCommandsDocumented(unittest.TestCase):
     def test_every_command_subcommand_and_check_is_in_the_command_reference(self):
         ref = section(README, "## 10. Every command, explained", "## 11. ")
@@ -109,6 +127,16 @@ class TestBanglaGuide(unittest.TestCase):
         for cmd in ("rosctl checklist remove", "rosctl packet", "rosctl setup", "rosctl add-data", "rosctl fetch",
                     "rosctl import-proposal", "rosctl change", "rosctl next", "rosctl context", "rosctl writing-profile"):
             self.assertIn(cmd, GUIDE_BN, cmd)
+
+
+class TestExtraSkills(unittest.TestCase):
+    def test_every_installed_extra_skill_has_its_row_and_the_refused_ones_stay_out(self):
+        lists = re.findall(r'^  (?:KD|CS)_SKILLS="([^"]+)"', (FW / "install.sh").read_text(encoding="utf-8"), re.M)
+        skills = " ".join(lists).split()
+        guide = (FW / "docs/SETUP_GUIDE.md").read_text(encoding="utf-8")
+        self.assertEqual([s for s in skills if f"`{s}`" not in guide], [])
+        self.assertIn(f"curated {len(skills)}-skill pack", guide)
+        self.assertEqual(set(skills) & {"literature-review", "citation-management", "citation-verification", "writing-anti-ai"}, set())
 
 
 class TestReadmeCounts(unittest.TestCase):

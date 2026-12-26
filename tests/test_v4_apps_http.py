@@ -96,10 +96,10 @@ class TestV4AppsHttpRoutes(ProjectCase):
 
             # Core GET routes
             for path in (
-                "/api/overview", "/api/status", "/api/stage?id=human_review", "/api/next",
+                "/api/overview", "/api/stage?id=human_review", "/api/next",
                 "/api/reader", "/api/runs", "/api/approvals", "/api/catalog", "/api/guide",
                 "/api/jobs", "/api/agents", "/api/projects", "/api/settings", "/api/tools",
-                "/api/hermes/learning", "/api/human-review",
+                "/api/hermes/learning",
             ):
                 code, data = _req(f"{base}{path}", token=tok)
                 self.assertEqual(code, 200, f"GET {path} failed: {data}")

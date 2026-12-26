@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import csv
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
+
+import rosio
 
 Findings = Tuple[List[str], List[str]]
 ALLOW_RE = re.compile(r"ros:\s*allow-(random|except|warnings|factor)\s+\S+(\s+\S+){2,}")  # annotation needs a >=3-word reason
@@ -177,7 +180,8 @@ PREREG = re.compile(r"\bpre-?regist(er|ered|ration|ering)\b", re.I)
 REGISTRY_ID = re.compile(r"osf\.io/|10\.17605/OSF|aspredicted|clinicaltrials\.gov|NCT\d{8}|PROSPERO|CRD\d{6,}|"
                          r"ISRCTN\d+|registered report|egap\.org|ridie|aearctr", re.I)
 PROCESS_LEAK_BLOCK = re.compile(r"\b(by (the )?owner|the owner|rosctl|the (AI )?agent|Stage \d{1,2}\b|gate (pass|fail)(ed)?|"
-                                r"PILOT_FRICTION)|\[OWNER\b:?", re.I)
+                                r"PILOT_FRICTION|(AI|LLM|agent|simulated|internal)[- ](peer[- ])?review(er)?s? (panel|round|scorecard|agent)s?|"
+                                r"(AI|LLM|simulated|internal) peer[- ]review(er|ed|s)?|review scorecards?|HERMES (rule|lesson|memory|agent)s?)|\[OWNER\b:?", re.I)
 PROCESS_LEAK_WARN = re.compile(r"\b(after|in|during) the (first|second|third|fourth|fifth|\d+(st|nd|rd|th)) (internal )?review\b", re.I)
 PARA_WARN, PARA_BLOCK = 220, 350
 CAPTION_WARN = 80
@@ -501,7 +505,7 @@ def check_schema(root: Path) -> Findings:
     path = root / "data/SCHEMA.csv"
     rows: List[Dict[str, str]] = []
     if path.exists():
-        with path.open(encoding="utf-8-sig") as fh:
+        with rosio.open_csv(path) as fh:
             rows = list(csv.DictReader(fh))
     if not rows:
         return [f"data/SCHEMA.csv missing or empty: declare type, unit, range and date format per analysed column [E33,E110,E111]"], []
@@ -586,8 +590,14 @@ ZERO_WIDTH = re.compile("[​‌‍⁠﻿‮]")
 def scan_injection(text: str) -> List[str]:
     found = [m.group(0) for m in INJECTION.finditer(text)][:3]
     body = text[1:] if text.startswith("\ufeff") else text  # leading UTF-8 BOM is standard file encoding, not hidden bidi/zw injection
-    if ZERO_WIDTH.search(body):
-        found.append("zero-width/bidi control characters")
+    hits = list(ZERO_WIDTH.finditer(body))
+    if hits:
+        a = hits[0].start()
+        line = body.count("\n", 0, a) + 1
+        near = ZERO_WIDTH.sub(lambda m: f"<U+{ord(m.group(0)):04X}>", body[max(body.rfind("\n", 0, a) + 1, a - 40):a + 40].split("\n")[0])
+        rest = Counter(f"U+{ord(ch):04X}" for ch in body if ord(ch) < 32 and ch not in "\t\n\r\f")
+        found.append(f"zero-width/bidi control characters in {len(hits)} place(s), first in line {line}: '{near}'"
+                     + (f"; other control characters: {', '.join(f'{n} x {c}' for c, n in rest.items())}" if rest else ""))
     return found
 
 
@@ -645,10 +655,10 @@ PROTOCOL_RULES = [
     (r"rcbd|randomi[sz]ed complete block|split[- ]plot|factorial|replicat|latin square", r"experimental unit", "define the experimental unit (pseudoreplication) [E24,E25]"),
     (r"factorial|two-way|interaction|×", r"interaction", "factorial designs need an interaction-analysis plan [E45]"),
     (r"sample size|power analysis|statistical power", r"effect size", "power/sample size needs the assumed effect size [E26]"),
-    (r"sample size|power analysis|statistical power", r"source|based on|derived from|pilot|literature", "power/sample size assumptions need a source [E26]"),
+    (r"sample size|power analysis|statistical power", r"\bsource|based on|derived from|pilot|literature", "power/sample size assumptions need a source [E26]"),
     (r"likert", r"ordinal|interval assumption", "Likert data: state ordinal treatment or justify interval assumption [E121]"),
     (r"survey|questionnaire|interview|respondent|farmer|household", r"ethic|consent|irb|review board|approval", "human-participant data need an ethics/consent plan [E124,E37]"),
-    (r"causal|effect of|impact of|treatment effect|attributable", r"identification|confound|randomi[sz]|instrument|difference-in-differences|control group|counterfactual|matching",
+    (r"causal|effect of(?! interest)|impact of|treatment effect|attributable", r"identification|confound|randomi[sz]|instrument|difference-in-differences|control group|counterfactual|matching",
      "causal questions need an identification strategy and confounder control [E23,E27]"),
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"seed",
      "ML needs fixed random seeds [E54,E57]"),
@@ -657,20 +667,26 @@ PROTOCOL_RULES = [
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"nested|validation set|held-out|hold-out|inner fold",
      "hyperparameters must be tuned without touching the test set [E56]"),
     (r"machine learning|random forest|xgboost|gradient boosting|neural network|deep learning|classifier|svm", r"baseline", "ML needs named, equally tuned baselines [E53]"),
-    (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
+    (r"classifi(er|cation)|detection model|disease detection|diagnostic (model|classifier)", r"f1|balanced accuracy|auc|mcc|precision(?! (?:agricultur|farm|irrigat))|recall|kappa", "classification needs imbalance-aware metrics, not accuracy alone [E55]"),
     (r"benchmark|public dataset|kaggle|imagenet|plantvillage|well-known dataset", r"contamination|leak|memori", "public benchmarks need a contamination/leakage statement [E109]"),
     (r"genom|\bsequenc|rna-seq|gwas|snp|(?:gene|genome|transcript|variant)\s+annotation", r"genome (build|assembly|version)|reference (genome|assembly)|ensembl release|gff|gtf", "genomic work must pin reference genome/annotation versions [E114]"),
-    (r"github|repositor(y|ies)|mining software", r"bot|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
+    (r"github|repositor(y|ies)|mining software", r"\bbots?\b|fork|duplicate", "repository mining must filter bots, forks and duplicates [E123]"),
 ]
 
 
 def check_protocol_requirements(protocol: str) -> Findings:
-    low = protocol.lower()
-    blockers = [f"PROTOCOL: {msg}" for trigger, need, msg in PROTOCOL_RULES if re.search(trigger, low) and not re.search(need, low)]
+    """Method-dependent demands on the protocol's own text: the template's headings and comments answer nothing. [C24]"""
+    low = re.sub(r"(?m)<!--[\s\S]*?-->|^#.*$", "", protocol).lower()
+    blockers = []
+    for trigger, need, msg in PROTOCOL_RULES:
+        hit = re.search(trigger, low)
+        if hit and not re.search(need, low):
+            place = " ".join(low[max(0, hit.start() - 40):hit.end() + 40].split())
+            blockers.append(f"PROTOCOL: {msg} - asked because of '...{place}...'; write the plan itself, a single word is no plan")
     return blockers, []
 
 
-LEADING_RQ = re.compile(r"\bRQ\d+:\*{0,2}\s*(why\b|how (much|far|greatly) (does|do|will|can) .{0,80}\b(improve|increase|reduce|enhance|boost)|to (prove|show|demonstrate) that)", re.I)
+LEADING_RQ = re.compile(r"\bRQ\d+:\*{0,2}\s*(why\b|how (much|far|greatly) (does|do|will|can) .{0,80}\b(improve|increase|reduce|enhance|boost)|how much (better|worse|superior) (is|are|does|do)\b|to (prove|show|demonstrate) that)", re.I)
 
 
 def check_neutral_questions(proposal: str) -> Findings:

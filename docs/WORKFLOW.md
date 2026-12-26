@@ -291,9 +291,10 @@ disagree for me to decide, re-run `rosctl gate manuscript`, then run `rosctl gat
 Expected output:
 - `review/RESPONSE_TO_REVIEWERS.md` answering every comment
 - every claimed change present in the manuscript
-- Gate: **PASS**
+- Gate: **NEEDS APPROVAL**
 
-You do: decide every disagreement and submit the revision yourself.
+You do: decide every disagreement, read every change since the letter, `rosctl approve revision`, then submit the
+revision yourself. Until the letter is saved, the text you signed stays frozen.
 
 ## 2. Handling review
 

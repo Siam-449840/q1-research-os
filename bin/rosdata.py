@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+import rosio
 import rosconfig
 
 Fetch = Callable[[str, Dict[str, str]], Tuple[int, str]]
@@ -89,8 +90,21 @@ def _parse_dataverse(data: dict) -> Tuple[int, List[Dict[str, str]]]:
     return int(body.get("total_count") or 0), rows
 
 
+def _omicsdi(query: str, base: str) -> str:
+    only_data = f'{query} NOT repository:"biostudies-literature"'  # two of three hits there are papers (live check 2026-12-23)
+    return f"https://www.omicsdi.org/ws/dataset/search?query={urllib.parse.quote(only_data)}&start=0&size={PER_SOURCE}"
+
+
+def _parse_omicsdi(data: dict) -> Tuple[int, List[Dict[str, str]]]:
+    rows = [{"identifier": f"{d.get('source', '')}:{d.get('id', '')}", "title": d.get("title") or "", "license": NO_LICENSE,
+             "year": str(d.get("publicationDate") or "")[:4],
+             "url": f"https://www.omicsdi.org/dataset/{d.get('source', '')}/{d.get('id', '')}"} for d in data.get("datasets") or []]
+    return int(data.get("count") or 0), rows
+
+
 SOURCES = {"datacite": (_datacite, _parse_datacite), "zenodo": (_zenodo, _parse_zenodo),
-           "dataverse": (_dataverse, _parse_dataverse)}
+           "dataverse": (_dataverse, _parse_dataverse), "omicsdi": (_omicsdi, _parse_omicsdi)}
+ON_REQUEST = {"omicsdi"}  # gene, protein and microbe data (GEO, ArrayExpress, PRIDE, MetaboLights): noise for other questions
 
 
 def search(root: Path, query: str, fetch: Fetch, sources: Optional[List[str]] = None,
@@ -102,7 +116,7 @@ def search(root: Path, query: str, fetch: Fetch, sources: Optional[List[str]] = 
     base = rosconfig.get("dataverse_url", env) or DEFAULT_DATAVERSE
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
     log = []
-    for name in sources or list(SOURCES):
+    for name in sources or [s for s in SOURCES if s not in ON_REQUEST]:
         build, parse = SOURCES[name]
         url = build(all_terms(query), base)
         status, body = fetch(url, {"Accept": "application/json"})
@@ -116,7 +130,7 @@ def search(root: Path, query: str, fetch: Fetch, sources: Optional[List[str]] = 
             total, found = parse(data)
             raw = root / RAW_DIR / f"{stamp}_{name}_{rosauto.slug(query)}.json"
             raw.parent.mkdir(parents=True, exist_ok=True)
-            raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+            rosio.atomic_write_text(raw, json.dumps(data, indent=1))
             row.update(hits=str(total), raw_output=raw.relative_to(root).as_posix(), outcome="ok", note=url)
             for c in found:
                 rosauto.append_row(root / CANDIDATES, CANDIDATE_HEADER, {"source": name, "query": query, **c})

@@ -32,13 +32,13 @@ class TestAcceptance(TestEndToEnd):
         self.s6_figures(); self.assert_gate("figures")
         self.s7_manuscript(); self.assert_gate("manuscript")
         self.s8_review(); self.approve("review")
-        quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
+        self.s10_declaration(); quiet(rosctl.main, ["human-review", "analyse"]); self.approve("human_review")
         self.s9_submission(); self.approve("submission")
         self.write("review/DECISION_LETTER.md", "Dear author, Reviewer 1 asks for the uncertainty of every RMSE and "
                    "a paired test; please revise and resubmit within sixty days.\n")
         self.write("review/RESPONSE_TO_REVIEWERS.md", "**Comment R1.1:** add uncertainty\n**Response:** Added; see Results.\n"
                    "**Change:** Results now state \"Leave-site-out RMSE was\" with the paired test.\n\n" + PROSE * 3)
-        self.assert_gate("revision")
+        self.approve("revision")
 
     def test_full_pipeline_s0_to_s10_then_fault_injection(self):
         """Inherited e2e test; already covered by test_e2e."""
@@ -143,13 +143,15 @@ class TestAcceptance(TestEndToEnd):
                     for k in keys}
         registry["openalex"] = (200, '{"is_retracted": false}')
         rows = rosctl.rosrefs.verify_bib(rosctl.parse_bib(bib), fetch=fake_fetch(registry), pause_s=0)
-        rosctl.rosrefs.write_ledger(self.proj, rows)
+        with rosctl.sealed(self.proj, rosctl.rosrefs.LEDGER.as_posix(), rewrite=True):  # as `rosctl verify-refs` does
+            rosctl.rosrefs.write_ledger(self.proj, rows)
         code, out = self.gate("literature")
         self.assertEqual(code, 1)
         self.assertIn("'ghost2025' failed registry verification", out)
         bib.write_text(good_bib, encoding="utf-8")
-        rosctl.rosrefs.write_ledger(self.proj, rosctl.rosrefs.verify_bib(rosctl.parse_bib(bib), fetch=fake_fetch(registry),
-                                                                         pause_s=0))
+        with rosctl.sealed(self.proj, rosctl.rosrefs.LEDGER.as_posix(), rewrite=True):  # as `rosctl verify-refs` does
+            rosctl.rosrefs.write_ledger(self.proj, rosctl.rosrefs.verify_bib(rosctl.parse_bib(bib), fetch=fake_fetch(registry),
+                                                                             pause_s=0))
 
         ms = self.proj / "manuscript/manuscript.md"
         good = ms.read_text(encoding="utf-8")
@@ -226,6 +228,8 @@ class TestAcceptance(TestEndToEnd):
         state = rosctl.load_state(self.proj)
         state["modes"] = list(rosctl.project_modes(state)) + ["primary-data"]
         self.assertTrue(any("ETHICS.md" in b for b in rosctl.ethics_audit(self.proj, state).blockers))
+        with mock.patch("rosstages.ai_declaration_text", return_value=""):  # the researcher has not written it yet
+            self.assertTrue(any("[C117]" in b for b in rosctl.ethics_audit(self.proj, state).blockers))
 
 
 if __name__ == "__main__":

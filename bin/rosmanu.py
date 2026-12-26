@@ -9,12 +9,16 @@ Each function takes text (testable without a project); the stage checks in rosst
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import itertools
 import json
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+
+import rosio
 
 Findings = Tuple[List[str], List[str]]
 
@@ -152,20 +156,38 @@ def check_scope(abstract: str, others: Dict[str, str], groups: List[Tuple[str, .
     return blockers, warnings
 
 
-def abstract_of(manuscript: str) -> str:
-    m = re.search(r"^#{1,3}\s*abstract\b.*$", manuscript, re.I | re.M)
+def split_abstract(manuscript: str) -> Tuple[str, str]:
+    """(abstract, everything after it). A structured abstract keeps its sub-headings."""
+    m = re.search(r"^(#{1,3})\s*abstract\b.*$", manuscript, re.I | re.M)
     if not m:
-        return ""
+        return "", manuscript
     rest = manuscript[m.end():]
-    nxt = re.search(r"^#{1,3}\s+\S", rest, re.M)
-    return rest[: nxt.start()] if nxt else rest
+    nxt = re.search(rf"^#{{1,{len(m.group(1))}}}\s+\S", rest, re.M)
+    return (rest[: nxt.start()], rest[nxt.start():]) if nxt else (rest, "")
+
+
+def abstract_of(manuscript: str) -> str:
+    return split_abstract(manuscript)[0]
+
+
+def sections_about(text: str, pattern: str) -> List[Tuple[str, str]]:
+    """(heading, body with its subsections) of every section whose heading matches; a matching subsection counts once."""
+    heads = list(re.finditer(r"^(#{1,6})\s+(.+?)\s*$", text, re.M))
+    out, end = [], 0
+    for i, m in enumerate(heads):
+        if m.start() < end or not re.search(pattern, m.group(2), re.I):
+            continue
+        end = next((h.start() for h in heads[i + 1:] if len(h.group(1)) <= len(m.group(1))), len(text))
+        out.append((m.group(2), text[m.end():end]))
+    return out
 
 
 # ----------------------------------------------------------------------------- C116 study flowchart before Methods
 
 FLOW_WORDS = re.compile(r"flow ?chart|workflow|study design|study overview|overview of the study|methodology overview", re.I)
 IMAGE = re.compile(r"!\[(?P<alt>[^\]]*)\]\((?P<src>[^)\s]+)")
-METHODS_HEAD = re.compile(r"^#{1,3}\s*(\d+\.?\s*)?(materials and )?methods?\b.*$", re.I | re.M)
+# "Methods", "2. Materials and Methods", "Data and methods", "Methodology", "Methods and data"
+METHODS_HEAD = re.compile(r"^#{1,3}\s*(\d+\.?\s*)?([\w ,]{1,40}(?:and|&)\s+)?(?:methods?|methodology)\b.*$", re.I | re.M)
 MAX_FLOW_WORDS = 90
 
 
@@ -228,7 +250,7 @@ def flowchart_svg(spec: dict) -> str:
         out.append(f'<text x="{width / 2}" y="{pad + 18}" text-anchor="middle" font-size="17" font-weight="700" '
                    f'fill="#111111">{esc(title)}</text>')
     # Okabe-Ito & Tol colour-blind-safe hues rendered as light tints via fill-opacity so rosfig C92 passes
-    fills = ("#56b4e9", "#009e73", "#e69f00", "#cc79a7", "#88ccee", "#44aa99", "#ddcc77")
+    fills = FLOW_FILLS
     for i, lane in enumerate(lanes):
         x = pad + i * (w + gap)
         out.append(f'<rect x="{x}" y="{top}" width="{w}" height="{box_h}" rx="12" fill="{fills[i % len(fills)]}" '
@@ -249,6 +271,9 @@ def flowchart_svg(spec: dict) -> str:
 def default_flow_spec() -> dict:
     return {"title": "Study overview",
             "lanes": [{"label": s, "items": ["<short label>"]} for s in FLOW_STAGES]}
+
+
+FLOW_FILLS = ("#56b4e9", "#009e73", "#e69f00", "#cc79a7", "#88ccee", "#44aa99", "#ddcc77")
 
 
 def load_flow_spec(path: Path) -> dict:
@@ -295,8 +320,8 @@ def check_declaration_wording(name: str, text: str) -> Findings:
     for ln, line in enumerate(text.splitlines(), 1):
         m = SELF_SABOTAGE.search(line)
         if m:
-            blockers.append(f"{name}:{ln} '{m.group(0)}' misstates authorship: say which tasks a tool assisted with "
-                            f"(`rosctl declare-ai` drafts an accurate statement from the AI usage log) [C117]")
+            blockers.append(f"{name}:{ln} '{m.group(0)}' misstates authorship: the researcher says which tasks a tool "
+                            f"assisted with [C117]")
     return blockers, []
 
 
@@ -317,56 +342,9 @@ PLACEMENT = {
     "generic": ("Declaration of generative AI use", "the section the journal's guide for authors names"),
 }
 
-TASKS = (("literature", r"literat|search|screen|snowball|novelty", "searching and screening the literature"),
-         ("code", r"code|script|analysis|pipeline|test", "writing and testing analysis code that the author ran and checked"),
-         ("verification", r"verif|check|audit|recomput|provenance", "automated verification of numbers, citations and provenance"),
-         ("drafting", r"draft|wrote|write|text|section|manuscript", "drafting text that the author then revised and rewrote"),
-         ("language", r"language|edit|proofread|polish|grammar", "language and editorial checking"))
-
-
 def detect_publisher(profile: str) -> str:
     low = profile.lower()
     return next((key for key, pat in PUBLISHERS if re.search(pat, low)), "generic")
-
-
-def ai_declaration(rows: List[Dict[str, str]], publisher: str, author_plural: bool = False) -> str:
-    """An accurate, policy-aware declaration from the AI usage log. It names every logged tool and only the task
-    kinds the log shows. It never says the AI wrote the work."""
-    if not rows:
-        raise ValueError("ledgers/AI_USAGE_LOG.csv has no rows: log AI use with `rosctl log-ai` first")
-    tools = []
-    for r in rows:
-        tool = (r.get("tool") or "").strip()
-        model = (r.get("model") or "").strip()
-        ver = (r.get("model_version") or "").strip()
-        detail = f"{model} {ver}".strip() if ver and ver.lower() not in model.lower() else model
-        label = detail if (detail and tool and detail.lower().startswith(tool.lower())) else (
-            f"{tool} ({detail})" if (tool and detail) else (tool or detail))
-        if label and label not in tools:
-            tools.append(label)
-    purposes = " ".join(r.get("purpose", "") for r in rows).lower()
-    tasks = [text for _, pat, text in TASKS if re.search(pat, purposes)]
-    heading, where = PLACEMENT.get(publisher, PLACEMENT["generic"])
-    who = "the authors" if author_plural else "the author"
-    take = "take" if author_plural else "takes"
-    task_text = ", ".join(tasks[:-1]) + (" and " if len(tasks) > 1 else "") + tasks[-1] if tasks else "the tasks listed in the AI usage log"
-    body = (f"During the preparation of this work {who} used {', '.join(tools)} for {task_text}. "
-            f"{who.capitalize()} conceived and designed the study, directed and verified every AI-assisted step, "
-            f"checked every number against logged results and every citation against its source, and revised the text "
-            f"in their own words. {who.capitalize()} {take} full responsibility for "
-            f"the content of the publication. No AI tool is listed as an author.")
-    extra = ""
-    if publisher == "taylor" and any("drafting text" in t for t in tasks):
-        extra = ("\n\n> WARNING (Taylor & Francis policy): Taylor & Francis prohibits using generative AI to create a "
-                 "first draft of manuscript text. Confirm that your actual workflow complies with the target journal's "
-                 "current policy before submitting.")
-    elif publisher in {"elsevier", "springer"}:
-        extra = ("\n\n> NOTE: Confirm no raw data-bearing figures or graphical abstracts were generated/altered by "
-                 "generative AI; any permitted AI-assisted schematic must also be disclosed in its figure caption.")
-    return (f"# AI declaration (generated from ledgers/AI_USAGE_LOG.csv)\n\n"
-            f"Publisher profile: {publisher}. Place it in {where}. Check the journal's current AI policy (the guide for "
-            f"authors in submission/) before you paste it; keep it true to what you actually did.\n\n"
-            f"## {heading}\n\n{body}{extra}\n")
 
 
 # ----------------------------------------------------------------------------- C118 separated submission files
@@ -433,6 +411,188 @@ def check_separation(root: Path, main_rel: Optional[str], supplements: List[str]
     return blockers, warnings
 
 
+# ----------------------------------------------------------------------------- C144 argument map
+
+MAP_STEPS = ("Gap", "Question", "Method", "Result", "Meaning", "Limit")
+MAP_ID = re.compile(r"\b(?:RQ|H)\d+\b")
+MAP_ITEM = re.compile(r"(?m)^\s*[-*]\s+")
+MAP_STEP = re.compile(rf"({'|'.join(MAP_STEPS)})s?\s*:\s*(.*)$", re.I | re.S)
+MIN_CLAIM_WORDS = 4
+MAX_CONTRIBUTIONS = 5
+
+
+def map_ids(protocol: str) -> List[str]:
+    """RQ1, RQ2 ..., H1, H2 ... as the frozen protocol names them."""
+    return sorted(set(MAP_ID.findall(protocol)), key=lambda i: (i[0] != "R", int(re.sub(r"\D", "", i))))
+
+
+def read_map(text: str) -> Tuple[List[dict], List[Tuple[str, str]]]:
+    """(chains, contributions): a chain is {"title", "ids", "steps": [(step, claim, [evidence])], "loose": [item]}; a
+    contribution is (what the paper adds, the Results part that shows it)."""
+    text = re.sub(r"<!--.*?-->|^#\s[^\n]*", "", text, flags=re.S | re.M)
+    chains, gives = [], []
+    for title, body in sections_about(text, r"\b(?:RQ|H)\d+\b|contribution"):
+        items = [" ".join(i.replace("**", "").split()) for i in MAP_ITEM.split(body)[1:]]
+        if not MAP_ID.search(title):
+            for item in items:
+                claim, _, part = item.partition("Results part:")
+                gives.append((claim.strip(" |.;"), part.strip(" .`")))
+            continue
+        chain = {"title": title, "ids": MAP_ID.findall(title), "steps": [], "loose": []}
+        for item in items:
+            m = MAP_STEP.match(item)
+            if not m:
+                chain["loose"].append(item)
+                continue
+            claim, _, proof = m.group(2).partition("Evidence:")
+            chain["steps"].append((m.group(1).capitalize(), claim.strip(" |"),
+                                   [t.strip(" `").rstrip(".` ") for t in re.split(r"[;,]\s", proof + " ") if t.strip(" `.")]))
+        chains.append(chain)
+    return chains, gives
+
+
+def map_form(protocol: str) -> str:
+    """The empty form, one chain per hypothesis of the protocol (its research question in the same heading)."""
+    ids = map_ids(protocol)
+    rqs, hyps = [i for i in ids if i[0] == "R"], [i for i in ids if i[0] == "H"]
+    pairs = [", ".join(filter(None, p)) for p in itertools.zip_longest(rqs, hyps)] or ["H1"]
+    out = ["# Argument map", "",
+           "<!-- Fill this in BEFORE writing the paper. It is a working file: it is never part of the paper or the package.",
+           "One claim per line. Every line ends with `Evidence:` and one or more pointers, separated by `;`:",
+           "  @citekey (in refs/refs.bib) | a number_id of ledgers/NUMBER_PROVENANCE.csv | a project file, e.g. results/x.json",
+           "Gap needs a @citekey. Result needs a number_id or a results/ file. The manuscript is never its own evidence.",
+           "Add lines with the same label when a step has two claims. Move an RQ to the heading where it belongs.",
+           "Check it with `rosctl check argument-map`. -->", ""]
+    hints = {"Gap": "<what earlier work leaves open> Evidence: <@citekey>",
+             "Question": "<what this study asks> Evidence: protocol/PROTOCOL.md",
+             "Method": "<how the question is tested> Evidence: protocol/PROTOCOL.md",
+             "Result": "<what was found, with its uncertainty> Evidence: <number_id or results file>",
+             "Meaning": "<what a reader may conclude, and no more> Evidence: <number_id, file or @citekey>",
+             "Limit": "<what this result cannot show, and why> Evidence: <file or @citekey>"}
+    for title in pairs:
+        out += [f"## {title}", "", *(f"- {step}: {hints[step]}" for step in MAP_STEPS), ""]
+    return "\n".join(out + ["## Contributions", "", "<!-- One to five, as the last paragraph of the Introduction states "
+                            "them; each names the heading under Results that shows it. -->",
+                            "- <what this paper adds> Results part: <heading under Results>", ""])
+
+
+def heading_names(heading: str) -> set:
+    """Ways to point to '3.1 Transfer error': the whole heading, its words, its number."""
+    m = re.match(r"\s*((?:\d+\.?)*)\s*(.*)$", heading)
+    return {_norm(x) for x in (heading, m.group(2), m.group(1).rstrip("."))} - {""}
+
+
+# ----------------------------------------------------------------------------- C145 abstract and last paragraph
+
+SAYS_QUESTION = re.compile(r"\?|\b(?:whether|aims?|aimed|objectives?|questions?|hypothes\w+|how (?:much|far|well|many|often)|"
+                           r"to (?:test|determine|assess|quantify|evaluate|compare|estimate|examine|measure|identify)|"
+                           r"(?:tests?|tested|asks?|asked|examines?|examined|investigates?|investigated|compares?|compared))\b", re.I)
+SAYS_UNCERTAINTY = re.compile(r"±|\b(?:CI|CrI|SE|SD|SEM|IQR|intervals?|standard (?:errors?|deviations?)|uncertain\w*|range[ds]?)\b|"
+                              r"\bp\s*[<>=≤≥]", re.I)
+SAYS_LIMIT = re.compile(r"\b(?:limit\w*|caveats?|cannot|could not|only|restricted|confined|not (?:show|establish|test|prove|"
+                        r"generali[sz]\w*|extend|mean|imply)|no (?:claim|evidence)|(?:un|not )(?:tested|known|clear))\b", re.I)
+ROADMAP = re.compile(r"\b(?:rest|remainder|structure) of (?:this|the) (?:paper|article|study|work)\b|"
+                     r"\b(?:paper|article|study) is (?:organi[sz]ed|structured)\b", re.I)
+MIN_LAST_PARAGRAPH_WORDS = 30
+
+
+def last_intro_paragraph(manuscript: str) -> str:
+    """The Introduction's closing paragraph, with the list of contributions that belongs to it. Figures, tables and an
+    outline of the sections are not that paragraph."""
+    found = sections_about(split_abstract(manuscript)[1], r"\bintroduction\b")
+    blocks = [b.strip() for b in re.split(r"\n\s*\n", found[0][1] if found else "")]
+    blocks = [b for b in blocks if b and not re.match(r"[#|!>]", b) and not ROADMAP.search(b)]
+    out: List[str] = []
+    while blocks:
+        out.insert(0, blocks.pop())
+        if not re.match(r"(?:[-*]|\d+[.)])\s", out[0]):
+            break
+    return "\n\n".join(out)
+
+
+def check_abstract_content(name: str, abstract: str, paragraph: str) -> Findings:
+    """What only a reader can judge is a warning: does the abstract ask, give uncertainty and admit a limit? [C145]"""
+    warnings = []
+    if re.search(r"[\u0980-\u09ff]", abstract):  # these words are English; the cold reader judges a Bangla abstract
+        return [], []
+    if not SAYS_QUESTION.search(abstract):
+        warnings.append(f"{name}: the abstract does not seem to say what the study asks [C145]")
+    if re.search(r"\d\.\d|\d\s?%", abstract) and not SAYS_UNCERTAINTY.search(abstract):
+        warnings.append(f"{name}: the abstract gives a result without its uncertainty (interval, error or p-value) [C145]")
+    if not SAYS_LIMIT.search(abstract):
+        warnings.append(f"{name}: the abstract names no main limitation [C145]")
+    n = len(re.findall(r"\w+", paragraph))
+    if n < MIN_LAST_PARAGRAPH_WORDS:
+        warnings.append(f"{name}: the last paragraph of the Introduction has {n} words: it should give the gap, the question, "
+                        f"what this study did and its few contributions [C145]")
+    return [], warnings
+
+
+# ----------------------------------------------------------------------------- C119 abbreviations
+
+ABBREVIATION = re.compile(r"(?<![\w./-])[A-Z]{2,6}s?(?![\w-])")
+KNOWN_SHORT = {"DNA", "RNA", "USA", "US", "UK", "EU", "UN", "CPU", "GPU", "RAM", "API", "URL", "PDF", "CSV", "JSON", "SQL", "GPS",
+               "CI", "SD", "SE", "SEM", "AM", "PM", "UTC", "DOI", "ID", "OK", "NOT", "AND", "OR"}
+
+
+def check_abbreviations(name: str, prose: str) -> Findings:
+    """An abbreviation used more than once is written out where it first appears; a reader's judgement, so a warning. [C119]"""
+    text = "\n".join(ln for ln in split_abstract(prose)[1].splitlines() if not ln.lstrip().startswith(("#", "|", "!")))
+    text = re.sub(r"\[[^\]\n]*@[^\]\n]*\]", " ", text)
+    first: Dict[str, List[str]] = {}
+    for m in ABBREVIATION.finditer(text):
+        first.setdefault(m.group(0).rstrip("s"), []).append(m.group(0))
+    loose = [short for short, uses in first.items() if len(uses) > 1 and short not in KNOWN_SHORT
+             and not re.fullmatch(r"[IVXLC]+", short) and not defined_at_first_use(text, uses[0])]
+    return [], ([f"{name}: {', '.join(loose[:8])}: write the words out where the abbreviation first appears after the "
+                 f"abstract, 'root mean square error (RMSE)' [C119]"] if loose else [])
+
+
+# ----------------------------------------------------------------------------- C146 cold reader
+
+COLD_QUESTIONS = ("Problem", "Why it matters", "What was done", "What was found, with which numbers", "What is not claimed")
+NOT_STATED = "NOT STATED"
+COLD_PROMPT = f"""You are a reader who has never seen this study. Below are its title, its abstract and the last paragraph of
+its Introduction. Use nothing else: open no file, search nothing, and do not guess from what you know of the field.
+
+Answer in this exact form, each answer one to four full sentences in your own words:
+
+""" + "\n".join(f"## {i}. {q}\n<answer>\n" for i, q in enumerate(COLD_QUESTIONS, 1)) + f"""
+Rules:
+- Under 4, give the main numbers exactly as the text gives them, with what they measure and their uncertainty if it is there.
+- Under 5, give the limit the text itself sets: what it says it does not show, or where its result does not apply.
+- When the text does not let you answer a question at all, begin that answer with {NOT_STATED}: and say what is missing. That \
+is useful; a guess is not. When it does answer, give the answer only and add no list of further questions.
+- Your final answer is only these five parts.
+
+---
+
+"""
+
+
+def cold_text(manuscript: str) -> Tuple[str, List[str]]:
+    """(what the cold reader sees, parts that are missing)."""
+    clean = re.sub(r"<!--.*?-->|\[Source:[^\]]*\]", "", manuscript, flags=re.S)
+    title = re.search(r"^#\s+(.+)$", clean, re.M)
+    abstract = "\n".join(ln for ln in abstract_of(clean).splitlines() if not re.match(r"\W*keywords?\b", ln, re.I)).strip()
+    parts = {"title": title.group(1).strip() if title else "", "abstract": abstract,
+             "last paragraph of the Introduction": last_intro_paragraph(clean)}
+    return (f"Title: {parts['title']}\n\nAbstract:\n\n{abstract}\n\nLast paragraph of the Introduction:\n\n"
+            f"{parts['last paragraph of the Introduction']}\n"), [k for k, v in parts.items() if not v]
+
+
+def cold_digest(text: str) -> str:
+    """Line breaks do not change what a reader reads."""
+    return hashlib.sha256(" ".join(text.split()).encode("utf-8")).hexdigest()
+
+
+def cold_answers(report: str) -> Dict[int, str]:
+    """{question number: answer} from '## 1. Problem' or '**1. Problem:** ...'."""
+    heads = list(re.finditer(r"^\s*(?:#{1,6}\s*([1-5])[.):]?[^\n]*|\*\*\s*([1-5])[.)][^*\n]*\*\*:?)", report, re.M))
+    return {int(m.group(1) or m.group(2)): report[m.end(): n.start() if n else len(report)].strip()
+            for m, n in itertools.zip_longest(heads, heads[1:])}
+
+
 if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`, so the figure is a logged output
     import sys
     if len(sys.argv) not in (4, 5) or sys.argv[1] != "draw":
@@ -446,4 +606,4 @@ if __name__ == "__main__":  # `rosctl flowchart` runs this through `rosctl run`,
         sys.exit(f"BLOCKED: {exc}")
     out = Path(sys.argv[3])
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(svg, encoding="utf-8")
+    rosio.atomic_write_text(out, svg)

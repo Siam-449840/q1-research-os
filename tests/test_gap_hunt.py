@@ -66,6 +66,13 @@ class TestGapHunt(ProjectCase):
                 out = self.blockers(hunt({"Statistical risks": f"- Few plots [VERIFIED: {bad}]"}))
                 self.assertIn("(statistical risk): evidence", out)
 
+    def test_a_number_the_cited_paper_does_not_hold_is_named(self):
+        said = "- Smith reports a loss of 99% across sites [VERIFIED: @smith2020]"
+        self.write("literature/text/smith2020.txt", "The loss was 21% across sites.")
+        for text, wrong in ((said, True), (said.replace("99", "21"), False)):
+            warned = " ".join(self.check(hunt({"Contradictions": text})).warnings)
+            self.assertEqual("99 is not in the saved text of @smith2020" in warned, wrong, text)
+
     def test_empty_category_must_say_how_it_was_searched(self):
         for body in ("None found.", "None found.\nSearched: briefly.", SEARCHED):
             with self.subTest(body):

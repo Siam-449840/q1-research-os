@@ -16,7 +16,7 @@ Lock the approved proposal (`C101`), ground every journal rule verbatim in the t
 2. Complete the proposal approval loop before freezing the protocol (`C101`, `C102`, `C103`):
    - **Track B (owner's proposal):**
      - If public data is planned, run `rosctl search-data "<query>"` so `ledgers/DATA_SEARCH_LOG.csv` and `data/DATA_CANDIDATES.csv` are populated (`C103`).
-     - Obtain an independent second review writing `proposal/SUGGESTION_REPORT_r1.md` (with sections: already studied, gap check, alternatives, dataset availability, counter-evidence) and `proposal/SUGGESTIONS.csv` (`id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`).
+     - Obtain an independent second review writing `proposal/SUGGESTION_REPORT_r1.md` (with sections: already studied, gap check, alternatives, dataset availability, counter-evidence, and the first 12 characters of the sha256 of the `PROPOSAL.md` it judged) and `proposal/SUGGESTIONS.csv` (`id,severity,area,suggestion,why,evidence_citekey,quote,label,owner_decision,owner_note`).
      - STOP for the researcher to decide every `BLOCKER`/`MAJOR` row and run `rosctl approve proposal` in their terminal.
    - **Track A (agent-drafted proposal):**
      - Draft `PROPOSAL.md` with `Proposal track: A`, complete `### Writing Profile`, and verbatim quotes for every gap citation; verify `rosctl lint-proposal` and `rosctl writing-profile check`; STOP for the researcher to run `rosctl approve proposal`.
@@ -30,6 +30,7 @@ Lock the approved proposal (`C101`), ground every journal rule verbatim in the t
    This saves readable text under `submission/guide/` (or `submission/GUIDE_FOR_AUTHORS.txt`) and `submission/exemplars/`.
    - **If `rosctl journal save` returns 403 or login required:** stop and ask the researcher to save the official guide page from their browser into `submission/guide/` or `submission/GUIDE_FOR_AUTHORS.txt`.
 4. Build `submission/JOURNAL_PROFILE.md` (>= 80 words) matching `Primary target journal` in `PROPOSAL.md` (`C72`), and fill `submission/REQUIREMENTS.csv` (`rule_id,element,status,source,quote,evidence,checked_by`) covering all 35 seed elements of `core/SUBMISSION_ELEMENTS.csv` with verbatim >= 3-word quotes from the saved guide (`C105`).
+   - Start with `rosctl journal suggest`: it writes a draft row for every element with a real sentence from the saved guide and the page. Read each quote; correct the status or quote where it does not fit. `not stated` is a valid answer, a guess is not.
    - Also check `writing_profile` language rules against the saved guide (`rosctl writing-profile check --strict-guide`). If the primary target journal changed, ask the researcher to update via `rosctl writing-profile set ...` (`C130`).
 5. Write `protocol/PROTOCOL.md` (>= 300 words) containing every required section (`Research Questions`, `Hypotheses`, `Data`, `Variables`, `Primary Analysis`, `Validation Strategy`, `Robustness and Sensitivity`, `Multiple Comparisons and Uncertainty`, `Stopping Rules`, `Success Criteria`, `Deviations`):
    - Every hypothesis `H1..` MUST have an explicit `Decision rule`.

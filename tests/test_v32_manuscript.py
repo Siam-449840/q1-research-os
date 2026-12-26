@@ -115,23 +115,9 @@ class TestAiDeclaration(ProjectCase):
         (self.proj / "submission/COVER_LETTER.md").write_text("This script was generated entirely by AI.\n", encoding="utf-8")
         self.assertTrue(any("[C117]" in b for b in rosctl.check_ai_wording(self.proj).blockers))
 
-    def test_declaration_names_logged_tools_and_tasks_only(self):
-        rows = [{"tool": "Claude Code", "model": "m1", "purpose": "wrote and tested analysis code"},
-                {"tool": "Codex", "model": "m2", "purpose": "verified citations"}]
-        text = rosmanu.ai_declaration(rows, "elsevier")
-        self.assertIn("Claude Code (m1)", text)
-        self.assertIn("Codex (m2)", text)
-        self.assertIn("Declaration of generative AI and AI-assisted technologies", text)
-        self.assertNotIn("literature", text)  # no task the log does not show
-        self.assertEqual(rosmanu.check_declaration_wording("d.md", text)[0], [])
+    def test_publisher_is_recognised_for_the_usual_place(self):
         self.assertEqual(rosmanu.detect_publisher("Publisher: IEEE"), "ieee")
         self.assertEqual(rosmanu.detect_publisher("unknown press"), "generic")
-        with self.assertRaises(ValueError):
-            rosmanu.ai_declaration([], "generic")
-        code, out = quiet(rosctl.main, ["log-ai", "--tool", "OpenCode", "--model", "m3", "--purpose", "language editing"])
-        code, out = quiet(rosctl.main, ["declare-ai", "--publisher", "plos"])
-        self.assertEqual(code, 0, out)
-        self.assertIn("OpenCode (m3)", (self.proj / "submission/AI_DECLARATION.md").read_text(encoding="utf-8"))
 
 
 class TestManuscriptGateRunsTheNewChecks(ProjectCase):
@@ -180,7 +166,9 @@ class TestBrains(PinnedPlatform):
         for line in ("Error: 429 Too Many Requests", "You've hit your usage limit", "insufficient_quota",
                      "RESOURCE_EXHAUSTED", "Claude usage limit reached. Your limit will reset at 5pm"):
             self.assertTrue(rosstudio.quota_hit(["working", line]), line)
-        self.assertEqual(rosstudio.quota_hit(["all good", "done"]), "")
+        real = "You've hit your 5-hour limit \u00b7 resets 1:20pm (Asia/Dhaka)"  # Claude Code, 2026-12-24
+        self.assertEqual(rosstudio.quota_hit(["working", real]), real)
+        self.assertEqual(rosstudio.quota_hit(["all good", "the word limit of the abstract is hit", "done"]), "")
 
     def test_quota_pause_checkpoint_then_resume_or_switch(self):
         cp = rosstudio.save_checkpoint(self.proj, {"stage": "intake", "agent": "claude", "agent_name": "Claude Code",
@@ -191,7 +179,7 @@ class TestBrains(PinnedPlatform):
         self.assertEqual(rosstudio.load_checkpoint(self.proj)["status"], "paused_quota")
         prompt = rosstudio.resume_prompt(cp, cp["task"])
         for part in ("RESUME FROM CHECKPOINT", "Do not redo finished work", "edited PROPOSAL.md", "THE TASK",
-                     "rosctl gate intake", "rosctl next"):
+                     "Run `rosctl gate intake` and `rosctl next` to see what is still open"):
             self.assertIn(part, prompt)
         launched = []
         fake = {"codex": "/bin/codex", "claude": "/bin/claude"}

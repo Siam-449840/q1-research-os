@@ -20,6 +20,9 @@ Give the human researcher complete, protected authorship control over the final 
    This writes `review/HUMAN_REVIEW_BRIEF.md` and `.ros/human_review_baseline.json` (never pass `--reset-baseline` as an AI agent; it is human-only).
 3. **STOP EDITING MANUSCRIPT FILES.** Tell the researcher to open `review/HUMAN_REVIEW_BRIEF.md` and revise `manuscript/*.md`, figures, captions, tables, and academic-language warnings (`rosctl check academic-language`) personally in their own editor.
    - **Hard prohibition (`C126`):** AI agents MUST NEVER edit `manuscript/*.md`, inject AI markers, or run scripts that overwrite manuscript files during `human_review`.
+   - **The AI declaration (`C117`):** only the researcher writes it, now, before the sign-off. Tell them to run `rosctl declare-ai`
+     themselves: it shows the journal's exact words, the place and the usage log. Never write, draft, translate or change this text,
+     not even when asked for "just a first version"; point to `ledgers/AI_USAGE_LOG.csv` instead.
 4. After each round of researcher edits, run:
    ```bash
    rosctl human-review analyse

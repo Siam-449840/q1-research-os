@@ -86,7 +86,7 @@ def bundled_rosctl() -> Path:
     return folder / "_internal" / "bin" / "rosctl.py"
 
 
-def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> None:
+def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> int:
     """Run one smoke step with its output captured and shown (a windowed Windows exe has no console of its own)."""
     print("+", " ".join(str(a) for a in argv), flush=True)
     try:
@@ -99,6 +99,15 @@ def _step(name: str, argv: list, env: dict, cwd=None, ok=(0,), timeout=300) -> N
     print(res.stdout[-3000:], res.stderr[-3000:], sep="\n", flush=True)
     if res.returncode not in ok or "Traceback" in res.stderr:
         sys.exit(f"smoke: {name} failed ({res.returncode})")
+    return res.returncode
+
+
+def _https_step(argv: list, env: dict, cwd=None) -> None:
+    """One real search must succeed. A service may limit a shared build machine (HTTP 429), so the next one is asked."""
+    for source in ("openalex", "crossref", "europe_pmc"):
+        if _step(f"frozen https ({source})", [*argv, "--source", source], env, cwd=cwd, ok=(0, 1)) == 0:
+            return
+    sys.exit("smoke: frozen https failed: no source answered")
 
 
 BUNDLED_DIRS = ("bin", "core", "apps", "skills", "templates", "domains", "knowledge", "examples")
@@ -172,8 +181,7 @@ def smoke(version: str) -> None:
         _step("frozen lint-proposal", [exe, rosctl, "lint-proposal", example], env, cwd=proj, ok=(0, 1))
         _step("frozen template list", [exe, rosctl, "template", "list"], env, cwd=proj)
         _step("frozen config show", [exe, rosctl, "config", "show"], env, cwd=proj)
-        _step("frozen https (OpenAlex)", [exe, rosctl, "quick", "search", "rice yield", "--source", "openalex",
-                                          "--limit", "1", "--out", Path(tmp) / "quick"], env, cwd=proj)
+        _https_step([exe, rosctl, "quick", "search", "rice yield", "--limit", "1", "--out", Path(tmp) / "quick"], env, cwd=proj)
     print("smoke: frozen bundle parity + --help + init / doctor / status / context / gate / lint / template / config "
           "/ HTTPS OK")
 

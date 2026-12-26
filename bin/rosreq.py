@@ -18,6 +18,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+import rosio  # noqa: E402
 import rosbase  # noqa: E402
 
 ROS_ROOT = Path(__file__).resolve().parent.parent
@@ -97,7 +98,9 @@ def guide_files(root: Path) -> List[Path]:
 
 
 def readable_texts(root: Path, files: Sequence[Path]) -> Dict[str, str]:
-    return {p.relative_to(root).as_posix(): page_text(p) for p in files if p.suffix.lower() in READABLE}
+    # a web page and its plain-text copy are one page, not two
+    return {p.relative_to(root).as_posix(): page_text(p) for p in files if p.suffix.lower() in READABLE
+            and not (p.suffix.lower() in (".html", ".htm") and p.with_suffix(".txt") in files)}
 
 
 def exemplar_texts(root: Path) -> Dict[str, str]:
@@ -150,7 +153,7 @@ def mentions(text: str, terms: Sequence[str]) -> str:
 def load_elements(path: Path = ELEMENTS_CSV) -> Dict[str, Tuple[str, List[str]]]:
     """core/SUBMISSION_ELEMENTS.csv: the seed checklist, {element: (group, terms)}. Malformed rows stop rosctl."""
     out: Dict[str, Tuple[str, List[str]]] = {}
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         for row in csv.DictReader(fh):
             terms = [t.strip().lower() for t in (row.get("terms") or "").split(";") if t.strip()]
             if not row.get("element") or not terms or row["element"] in out:
@@ -161,7 +164,7 @@ def load_elements(path: Path = ELEMENTS_CSV) -> Dict[str, Tuple[str, List[str]]]
 
 def load_guidelines(path: Path = GUIDELINES_CSV) -> List[Dict[str, str]]:
     """core/GUIDELINES.csv: reporting guidelines verified at their primary source. Malformed rows stop rosctl."""
-    with path.open(newline="", encoding="utf-8-sig") as fh:
+    with rosio.open_csv(path) as fh:
         rows = list(csv.DictReader(fh))
     for r in rows:
         bad = [k for k in ("guideline", "current", "official_url", "evidence_url", "evidence", "verified_on") if not r.get(k)]
@@ -217,6 +220,50 @@ def _absence_problem(element: str, terms: Sequence[str], guides: Dict[str, str],
         if hit:
             return f"'{element}' is named in {rel} ('{hit}'): it is not absent; record its status with a guide quote"
     return ""
+
+
+_RULE_WORDS = re.compile(r"\b(must|should|shall|required?|mandatory|optional|encouraged?|recommended?|please|not possible|"
+                         r"allowed|accepted|asked|need(?:s|ed)?|include[ds]?|limited)\b", re.I)
+
+
+def suggest_quote(terms: Sequence[str], guides: Dict[str, str]) -> Tuple[str, str]:
+    """(source, sentence): the guide sentence that most looks like a rule about one of the terms, or ('', '')."""
+    best: Tuple[int, str, str] = (0, "", "")
+    pats = [re.compile(_term(t), re.I) for t in terms]
+    for source, text in sorted(guides.items()):
+        for line in text.splitlines():
+            for sentence in re.split(r"(?<=[.!?;])\s+", flat(line)):
+                words = len(sentence.split())
+                if words < MIN_QUOTE_WORDS or not any(p.search(sentence) for p in pats):
+                    continue
+                score = 1 + 4 * bool(_RULE_WORDS.search(sentence)) + 2 * (6 <= words <= 60) + bool(
+                    any(p.match(sentence) for p in pats))
+                if score > best[0]:
+                    best = (score, source, sentence)
+    return best[1], best[2]
+
+
+def suggest_requirements(root: Path) -> Tuple[int, int, int]:
+    """Add a draft row for every element that has none: the quote is copied from the saved guide, and `status` and
+    `checked_by` stay empty, so the gate stays closed until somebody has read it. (quoted, absent, to search by hand)"""
+    import rosauto  # owns the CSV helpers
+    guides = readable_texts(root, guide_files(root))
+    if not guides:
+        raise ValueError(f"no readable guide page under {GUIDE_DIR}/: first rosctl journal save <url> --to guide --name <page>")
+    exemplars, path = exemplar_texts(root), root / REQUIREMENTS
+    have = rosbase.read_csv(path)
+    done, n, counts = {r.get("element", "").strip() for r in have}, len(have), [0, 0, 0]
+    for element, (_, terms) in load_elements().items():
+        if element in done:
+            continue
+        n += 1
+        source, quote = suggest_quote(terms, guides)
+        absent = not quote and not _absence_problem(element, terms, guides, [], exemplars)
+        counts[0 if quote else 1 if absent else 2] += 1
+        rosauto.append_row(path, REQ_HEADER, {
+            "rule_id": f"R{n:02d}", "element": element, "status": "", "source": source, "quote": quote, "evidence": "",
+            "checked_by": ""})
+    return counts[0], counts[1], counts[2]
 
 
 def check_requirements(rows: Sequence[Dict[str, str]], guides: Dict[str, str], unreadable: Sequence[str],
@@ -312,7 +359,8 @@ def is_redacted(body: str) -> bool:
 
 
 def check_declarations(rows: Sequence[Dict[str, str]], manuscript: str,
-                       elements: Dict[str, Tuple[str, List[str]]], title_page: Optional[str] = None) -> List[str]:
+                       elements: Dict[str, Tuple[str, List[str]]], title_page: Optional[str] = None,
+                       skip: Sequence[str] = ()) -> List[str]:
     """Statements the journal requires are present as sections, prohibited ones absent, CRediT roles exact. [C108]
     `title_page` is given for a double-blind journal: a required statement may then be redacted in the manuscript
     ('[Redacted for double-blind review]', as C137 demands) when the full statement is in submission/TITLE_PAGE.md,
@@ -321,7 +369,7 @@ def check_declarations(rows: Sequence[Dict[str, str]], manuscript: str,
     for row in rows:
         element, status = row.get("element", "").strip(), row.get("status", "").strip().lower()
         group, terms = elements.get(element, ("", []))
-        if group != DECLARATION or status not in ("required", "prohibited"):
+        if group != DECLARATION or status not in ("required", "prohibited") or element in skip:
             continue
         body = _section(manuscript, terms)
         if title_page is not None and status == "required" and body is not None and is_redacted(body):
@@ -360,7 +408,7 @@ def _get_json(url: str, fetch: Fetch) -> dict:
 def _keep_raw(root: Path, stamp: str, name: str, data: dict) -> str:
     raw = root / DISCOVERY_RAW / f"{stamp}_{name}.json"
     raw.parent.mkdir(parents=True, exist_ok=True)
-    raw.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    rosio.atomic_write_text(raw, json.dumps(data, indent=1))
     return raw.relative_to(root).as_posix()
 
 
@@ -386,7 +434,7 @@ def _exemplar_row(w: dict) -> Dict[str, str]:
 
 
 def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "article", years: int = 2,
-             today: Optional[date] = None) -> Tuple[Dict[str, str], List[Dict[str, str]]]:
+             today: Optional[date] = None, topic: str = "") -> Tuple[Dict[str, str], List[Dict[str, str]]]:
     """ISSN, publisher and homepage from OpenAlex, plus recent open-access exemplars of one article type. Raw answers
     are kept under submission/discovery_raw/ and exemplars written to submission/EXEMPLARS.csv. [C107]"""
     if article_type not in ARTICLE_TYPES:
@@ -401,7 +449,8 @@ def discover(root: Path, journal: str, fetch: Fetch, article_type: str = "articl
     sid = str(src.get("id", "")).rsplit("/", 1)[-1]
     since = ((today or date.today()) - timedelta(days=365 * years)).isoformat()
     works_url = "https://api.openalex.org/works?" + urllib.parse.urlencode({
-        "filter": f"primary_location.source.id:{sid},is_oa:true,type:{article_type},from_publication_date:{since}",
+        "filter": f"primary_location.source.id:{sid},is_oa:true,type:{article_type},from_publication_date:{since}"
+                  + (f",title.search:{re.sub(r'[,|:]', ' ', topic)}" if topic.strip() else ""),
         "sort": "publication_date:desc", "per-page": "25"})
     works = _get_json(works_url, fetch)
     raw_works = _keep_raw(root, stamp, "works", works)
@@ -442,7 +491,7 @@ def _html_stub_reason(data: bytes) -> str:
 
 def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes) -> List[Path]:
     """Save one public guide page or exemplar article with its URL, date and SHA-256 in that folder's SOURCES.csv.
-    Existing files are never overwritten. A PDF also gets a pdftotext copy so its text can be checked. [C107]"""
+    Existing files are never overwritten. A PDF or web page also gets a plain-text copy, so its text can be read and quoted. [C107]"""
     import rosaccess  # owns the HTTP and PDF helpers
     import rosauto  # owns the CSV helpers
     folder = {"guide": GUIDE_DIR, "exemplar": EXEMPLAR_DIR}.get(to)
@@ -466,22 +515,27 @@ def save_page(root: Path, url: str, to: str, name: str, fetch_bytes: FetchBytes)
                 f"(File > Save As, plus a .txt copy) into {folder}/"
             )
     target = root / folder / f"{name}{ext}"
-    sidecar = target.with_suffix(".txt") if ext == ".pdf" else None
+    sidecar = target.with_suffix(".txt") if ext != ".txt" else None  # readable copy: quotes are taken from plain text
     if target.exists():
         raise ValueError(f"{target.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
     if sidecar is not None and sidecar.exists():
         raise ValueError(f"{sidecar.relative_to(root).as_posix()} exists; choose another --name (saved pages are never overwritten)")
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(data)
+    rosio.atomic_write_bytes(target, data)
     written = [target]
-    if ext == ".pdf":
-        text = rosaccess.pdf_to_text(data)
-        if text.strip() and sidecar is not None:
-            sidecar.write_text(text, encoding="utf-8")
+    if sidecar is not None:
+        text = rosaccess.pdf_to_text(data) if ext == ".pdf" else html_text(data.decode("utf-8", errors="replace"))
+        if text.strip():
+            rosio.atomic_write_text(sidecar, text)
             written.append(sidecar)
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    for p in written:
-        rosauto.append_row(root / folder / SOURCES_NAME, SOURCES_HEADER, {
-            "file": p.name, "url": url, "retrieved_utc": stamp, "http_status": str(status),
-            "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": str(p.stat().st_size)})
+    try:
+        for p in written:
+            rosauto.append_row(root / folder / SOURCES_NAME, SOURCES_HEADER, {
+                "file": p.name, "url": url, "retrieved_utc": stamp, "http_status": str(status),
+                "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "bytes": str(p.stat().st_size)})
+    except OSError:  # a page without its row could never be saved again
+        for p in written:
+            p.unlink()
+        raise
     return written

@@ -16,3 +16,4 @@
 14. **Survivorship and selection bias:** studying only popular or still-active repositories → state the sampling frame and its bias; compare with a random sample where possible.
 15. **Many projects, many tests:** per-project significance tests across hundreds of projects → control multiplicity (Holm or FDR) or use a single mixed model.
 16. **Unrealistic evaluation settings:** within-version cross-validation for defect prediction, or tools given information they would not have in practice → evaluate in the setting the tool would be used (next release, unseen project).
+17. **Labels cover only part of the history:** a dataset may hold issues from one date on, commits from much earlier → state from which date to which date labels were collected, and count that every training set holds enough positive labels known at that time.

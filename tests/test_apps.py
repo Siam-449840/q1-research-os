@@ -147,17 +147,24 @@ class ServerCase(ProjectCase):
 
 
 class TestStudioServer(ServerCase):
+    def test_the_server_starts_without_asking_the_name_service(self):
+        """Python's HTTPServer looks up the name of 127.0.0.1; on a Mac without a quick name service that takes half a minute."""
+        with mock.patch("socket.getfqdn", side_effect=AssertionError("name lookup")):
+            server = rosapps.AppServer(0, "studio", {})
+        self.addCleanup(server.server_close)
+        self.assertEqual((server.server_name, server.server_port), ("127.0.0.1", server.server_address[1]))
+
     def test_server_binds_locally_and_checks_token_and_host(self):
         base = self.start("studio", rosctl.studio_routes(self.proj))
         self.assertTrue(base.startswith("http://127.0.0.1:"))
         self.assertEqual(self.get(base + "/")[0], 403)
         self.assertEqual(self.get(base + "/?token=t0ken-for-tests")[0], 200)
-        self.assertEqual(self.get(base + "/api/status")[0], 403)
-        self.assertEqual(self.get(base + "/api/status?token=t0ken-for-tests")[0], 403)  # API: header only
-        code, body = self.get(base + "/api/status", {"X-Ros-Token": "t0ken-for-tests"})
+        self.assertEqual(self.get(base + "/api/overview")[0], 403)
+        self.assertEqual(self.get(base + "/api/overview?token=t0ken-for-tests")[0], 403)  # API: header only
+        code, body = self.get(base + "/api/overview", {"X-Ros-Token": "t0ken-for-tests"})
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(body)["current"], "intake")
-        self.assertEqual(self.get(base + "/api/status", {"X-Ros-Token": "t0ken-for-tests", "Host": "evil.example"})[0], 403)
+        self.assertEqual(self.get(base + "/api/overview", {"X-Ros-Token": "t0ken-for-tests", "Host": "evil.example"})[0], 403)
 
     def test_next_and_reader_views_return_plain_reports(self):
         base = self.start("studio", rosctl.studio_routes(self.proj))

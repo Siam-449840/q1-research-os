@@ -49,7 +49,7 @@ Before writing starts, read the target journal's official author guide and quote
 - **Manuscript language:** <English | Bangla | other journal-specified>
 - **English variant:** <US | UK | not applicable>
 - **Discipline style:** <STEM (IEEE/Vancouver/Nature/Elsevier) | Social science (APA 7) | Humanities (MLA/Chicago) | journal-defined>
-- **Voice preference:** <journal default | active "we" allowed | mostly passive>
+- **Voice preference:** <journal default | active "we" allowed (two or more authors) | mostly passive>
 - **Journal language guide URL:** <official https URL of the primary target journal's author guide>
 - **Guide — language:** <quoted line from guide, or "not specified in guide">
 - **Guide — US/UK English:** <quoted line from guide, or "not specified in guide">
@@ -60,7 +60,7 @@ Before writing starts, read the target journal's official author guide and quote
 
 ## 1. Contribution Statement
 
-<!-- ONE or two sentences, <= 60 words. Pattern: "We show/quantify/develop X for Y using Z, which
+<!-- ONE or two sentences, <= 60 words. Pattern: "This study shows/quantifies/develops X for Y using Z, which
 matters because W." If you cannot write this, you are not ready to start. -->
 
 <contribution sentence>

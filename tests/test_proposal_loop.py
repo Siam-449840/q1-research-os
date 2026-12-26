@@ -123,6 +123,28 @@ class TestApprovalLock(LoopCase):
         ledger.write_text(ledger.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
         self.assertIn("has no approve row for round 1", self.lock())
 
+    def test_accepted_corrections_must_be_in_the_proposal_before_it_is_locked(self):
+        rows = HEAD + "S1,BLOCKER,gap,Drop the claim,Already done,,,INFERRED,accept,the gap claim goes\n"
+        self.round_b(rows)
+        report = rosloop.latest_report(self.proj)
+        judged = rosctl.sha256_file(self.proj / "PROPOSAL.md")[:12]
+        report.write_text(report.read_text(encoding="utf-8") + f"\nJudged: PROPOSAL.md sha256 {judged}\n", encoding="utf-8")
+        found = lambda: " ".join(rosloop.proposal_findings(self.proj, rosctl.load_state(self.proj), rosctl.read_manifest(self.proj)[0])[0].blockers)
+        self.assertIn("accepted 1 BLOCKER/MAJOR suggestion(s) (S1), but PROPOSAL.md is still the text", found())
+        with (self.proj / "PROPOSAL.md").open("a", encoding="utf-8") as fh:
+            fh.write("\nThe claim is gone.\n")
+        self.assertNotIn("still the text", found())
+        self.round_b(rows.replace("accept,the gap claim goes", "accept,ok ok ok"))
+        self.assertIn("3 different words", found())
+        self.round_b(rows)
+        sha = rosctl.sha256_file(self.proj / "PROPOSAL.md")
+        with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            for said, want in ((["not all"], 1), (["all in", f"I APPROVE proposal {sha[:12]}"], 0)):
+                with mock.patch("builtins.input", side_effect=said):
+                    code, out = quiet(rosctl.main, ["approve", "proposal"])
+                self.assertEqual(code, want, out)
+                self.assertIn("S1 BLOCKER: Drop the claim", out)
+
     def test_owner_approval_command_needs_a_human_literature_approval_and_the_exact_sha_phrase(self):
         self.round_b()
         code, out = quiet(rosctl.main, ["approve", "proposal"])  # the test runner has no TTY: agents are refused
@@ -131,11 +153,11 @@ class TestApprovalLock(LoopCase):
         with mock.patch.object(rosctl, "approval_refusal", return_value=""):
             with mock.patch("builtins.input", side_effect=["no"]):  # MINOR rows not acknowledged: nothing recorded
                 self.assertEqual(quiet(rosctl.main, ["approve", "proposal"])[0], 1)
-            with mock.patch("builtins.input", side_effect=["ack", "I APPROVE proposal"]):
+            with mock.patch("builtins.input", side_effect=["ack", "all in", "I APPROVE proposal"]):
                 code, out = quiet(rosctl.main, ["approve", "proposal"])
             self.assertEqual(code, 1, out)
             self.assertNotIn("proposal_approval", rosctl.load_state(self.proj))
-            with mock.patch("builtins.input", side_effect=["ack", f"I APPROVE proposal {sha[:12]}"]):
+            with mock.patch("builtins.input", side_effect=["ack", "all in", f"I APPROVE proposal {sha[:12]}"]):
                 code, out = quiet(rosctl.main, ["approve", "proposal"])
             self.assertEqual(code, 0, out)
             self.assertEqual(rosctl.load_state(self.proj)["proposal_approval"]["sha256"], sha)
@@ -238,7 +260,11 @@ class TestSuggestions(LoopCase):
         self.assertEqual(code, 3, out)  # the test runner has no TTY: agents are refused
         self.round_b()
         self.approve_proposal()
+        before = (self.proj / rosctl.STATE_FILE).read_bytes()
         with mock.patch.object(rosctl, "approval_refusal", return_value=""):
+            code, out = quiet(rosctl.main, ["track", "set", "B", "--reason", "the same track again"])
+            self.assertEqual((code, "already" in out), (2, True), out)  # nothing is thrown away for nothing
+            self.assertEqual((self.proj / rosctl.STATE_FILE).read_bytes(), before)
             code, out = quiet(rosctl.main, ["track", "set", "A", "--reason", "no proposal after all"])
         self.assertEqual(code, 0, out)
         state = rosctl.load_state(self.proj)
@@ -257,7 +283,9 @@ A_QUOTES = ["random cross-validation overestimated map accuracy in every spatial
 BRIEF_TEXT = ("# Research brief\n\n## Topic and why it matters\n\n" + "I want to know whether rice yield models "
               "built from satellite and weather data in one part of Bangladesh still work in other agro-ecological "
               "zones, because extension services reuse such models across districts without checking. " * 3
-              + "\n\n## Question idea\n\nHow much accuracy is lost when a model moves to a new zone?\n")
+              + "\n\n## Question idea\n\nHow much accuracy is lost when a model moves to a new zone?\n"
+              "\n## Data idea\n\nPublic satellite and weather data; yields from the district office.\n"
+              "\n## Setting and constraints\n\nBangladesh, one author, no budget.\n\n## Journal idea\n\nunknown\n")
 
 
 def track_a_draft():
@@ -283,9 +311,11 @@ class TestTrackA(LoopCase):
     def texts(self):
         for i, q in enumerate(A_QUOTES):
             self.write(f"literature/text/work{i:02d}.txt", f"ACCESS: full-text\nSOURCE: test\n\nThe authors found {q}.\n")
+        rosctl.record_outputs(self.proj, ["rosctl", "fetch-text"], {})  # as `rosctl fetch-text` does: a hand-written text blocks
 
     def test_brief_passes_intake_without_any_proposal_and_the_draft_never_voids_earlier_approvals(self):
         self.assert_gate("intake")  # PROPOSAL.md is still the blank template
+        self.assertIn("Is this your own idea", rosctl.packet_text(self.proj, rosctl.load_state(self.proj), "understanding")[0])
         self.s_understanding(); self.approve("understanding")
         self.s1_literature(); self.approve("literature")
         self.texts()
@@ -338,6 +368,29 @@ class TestTrackA(LoopCase):
         (self.proj / rosloop.BRIEF).unlink()
         self.assertIn("Track A starts from proposal/BRIEF.md", quiet(rosctl.main, ["gate", "intake"])[1])
 
+    def test_the_ai_is_told_to_ask_for_the_idea_and_to_read_the_brief(self):
+        todo = json.dumps(rosctl.next_action(self.proj, "intake", ["[brief] proposal/BRIEF.md: placeholder '<x>'"]))
+        self.assertIn("ask the RESEARCHER", todo)
+        for stage in ("understanding", "literature"):
+            listed = [f["path"] for f in rosctl.roscontext.build_reading_manifest(self.proj, stage)["files"]]
+            self.assertEqual((rosloop.BRIEF in listed, "PROPOSAL.md" in listed), (True, False), listed)
+
+    def test_a_brief_needs_its_parts_an_open_question_and_no_early_claim(self):
+        brief = self.proj / rosloop.BRIEF
+        parts = "".join(f"\n## {p.capitalize()}\n\n{{{i}}}\n" for i, p in enumerate(rosloop.BRIEF_PARTS))
+        filler = "I would like to learn how interval width changes when samples are small and skewed. "
+
+        def found(question, topic=filler * 5):
+            brief.write_text(parts.format(topic, question, "unknown", "one author, three months", "unknown"), encoding="utf-8")
+            return " | ".join(rosloop.check_brief(self.proj).blockers)
+
+        self.assertEqual(found("How does the bootstrap compare with the t interval for skewed data?"), "")
+        self.assertIn("already holds the answer", found("Why is the bootstrap better than the t interval?"))
+        self.assertIn("no reference and no gap claim yet", found("How do they compare?", filler * 5 + "No study exists yet."))
+        self.assertIn("no reference and no gap claim yet", found("How do they compare?", filler * 5 + "See 10.1234/fake.5678."))
+        brief.write_text("## Question idea\n\n" + "word " * 150, encoding="utf-8")
+        self.assertEqual(sum("needs '## " in b for b in rosloop.check_brief(self.proj).blockers), 4)
+
 
 SEARCH_ROUTES = {
     "api.datacite.org": (200, json.dumps({"meta": {"total": 1778}, "data": [{"attributes": {
@@ -380,6 +433,16 @@ class TestSearchData(ProjectCase):
         self.assertEqual([r["outcome"] for r in read_rows(self.proj / rosdata.SEARCH_LOG)], ["ok", "failed", "ok"])
         code, out, _ = self.run_search({})
         self.assertEqual(code, 1, out)
+
+    def test_omics_data_is_searched_only_when_asked_for(self):
+        answer = json.dumps({"count": 1909, "datasets": [{"id": "E-GEOD-6533", "source": "biostudies-arrayexpress",
+                                                          "title": "Drought genes in rice", "publicationDate": "20100605"}]})
+        code, out, _ = self.run_search({**SEARCH_ROUTES, "omicsdi.org/ws/dataset/search": (200, answer)}, "--source", "omicsdi")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(r["source"], r["hits"]) for r in read_rows(self.proj / rosdata.SEARCH_LOG)], [("omicsdi", "1909")])
+        row = read_rows(self.proj / rosdata.CANDIDATES)[0]
+        self.assertEqual((row["identifier"], row["year"], row["url"]), ("biostudies-arrayexpress:E-GEOD-6533", "2010",
+                         "https://www.omicsdi.org/dataset/biostudies-arrayexpress/E-GEOD-6533"))
 
     def test_no_hits_anywhere_prints_the_collection_fallback(self):
         empty = {"api.datacite.org": (200, '{"meta": {"total": 0}, "data": []}'),

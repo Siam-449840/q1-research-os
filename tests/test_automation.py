@@ -33,13 +33,18 @@ def registry(url, headers):
 
 
 class TestSearchHelper(ProjectCase):
+    def test_an_empty_first_author_is_dropped(self):
+        bib = rosauto.clean_bibtex("@article{x, title={A sample}, author={ and Mindell, Jennifer S. and Tolonen, Hanna}, year={2015} }")
+        self.assertIn("author={Mindell, Jennifer S. and Tolonen", bib)
+        self.assertEqual(rosauto.make_citekey(bib, []), "mindell2015sample")
+
     def test_search_saves_raw_output_and_logs_a_row_the_gate_accepts(self):
         row = rosauto.run_search(self.proj, "spatial cross-validation crop yield", "openalex", "counter-evidence", "2015", registry)
         self.assertEqual(row["hits"], "42")
         raw = json.loads((self.proj / row["raw_output"]).read_text(encoding="utf-8"))
         self.assertEqual(raw["total"], 42)
         rep = rosctl.Report("s")
-        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep)
+        rosctl._check_search_log(self.proj, rosctl.read_csv(self.proj / "ledgers/SEARCH_LOG.csv"), rep, rep.block)
         self.assertFalse(any("raw_output" in b or "hits" in b for b in rep.blockers))
 
     def test_truncated_response_is_retried_then_refused_never_parsed(self):
@@ -152,6 +157,7 @@ class TestPilotFindings(ProjectCase):
     def test_cite_number_validates_before_writing(self):
         self.write("analysis/m.py", "import json\njson.dump({'a': 1.5781, 'b': 1.5781}, open('results/m.json', 'w'))\n")
         quiet(rosctl.main, ["run", "--", sys.executable, "analysis/m.py"])
+        self.write("manuscript/manuscript.md", "# T\n\nThe error was 1.578.\n")
         code, out = quiet(rosctl.main, ["cite-number", "1.578", "results/m.json", "$.b", "--at", "manuscript/manuscript.md:3"])
         self.assertEqual(code, 0, out)
         code, out = quiet(rosctl.main, ["cite-number", "1.700", "results/m.json", "$.b", "--at", "x"])
@@ -170,7 +176,6 @@ class TestGuidanceHelpers(ProjectCase):
 
     def test_log_ai_produces_a_row_the_ai_gate_accepts(self):
         quiet(rosctl.main, ["log-ai", "--tool", "Claude Code", "--model", "claude-opus-5-5", "--purpose", "drafting methods"])
-        self.write("manuscript/manuscript.md", "## Declaration of Generative AI Use\nClaude Code drafted text; authors verified.\n")
         self.assertEqual(rosctl.check_ai_log(self.proj).blockers, [])
 
 

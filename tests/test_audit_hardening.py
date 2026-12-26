@@ -233,7 +233,7 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         self.assertAlmostEqual(rosfig.width_mm(p), 190.0, places=1)
         self.assertEqual(rosfig.palette_problems(Path(rosmanu.__file__).read_text(encoding="utf-8")), [])
 
-    def test_publisher_ai_headings_pass_c43_and_c44(self):
+    def test_publisher_ai_headings_count_as_the_declaration(self):
         self.write(
             "ledgers/AI_USAGE_LOG.csv",
             "timestamp_utc,tool,model,model_version,purpose,prompt_ref,output_ref\n"
@@ -259,20 +259,18 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         ]:
             self.write("manuscript/manuscript.md", base + heading + "## References\n\n")
             srep = rosctl.check_manuscript_structure(self.proj)
-            airep = rosctl.check_ai_log(self.proj)
+            airep = rosctl.check_ai_declaration(self.proj)
             self.assertEqual([b for b in srep.blockers if "ai" in b.lower()], [], f"{pub}: {srep.blockers}")
             self.assertTrue(airep.ok, f"{pub}: {airep.blockers}")
-        # Negative cases: normal Acknowledgments ("assisted" with fieldwork) and topical LLM section MUST fail C44/C43
+        # Negative cases: normal Acknowledgments ("assisted" with fieldwork) and topical LLM section are no declaration (C117)
         for bad_name, bad_sec in [
             ("fieldwork-ack", "## Acknowledgments\n\nWe thank Dr. Smith who assisted with fieldwork and Claude Code users.\n\n"),
             ("topical-llm", "## 2. Large Language Models Evaluated\n\nWe evaluated Claude Code on a benchmark.\n\n"),
             ("thai-word", "## Thai Use of Maize\n\nClaude Code was not declared.\n\n"),
         ]:
             self.write("manuscript/manuscript.md", base + bad_sec + "## References\n\n")
-            srep = rosctl.check_manuscript_structure(self.proj)
-            airep = rosctl.check_ai_log(self.proj)
-            self.assertTrue(any("generative ai" in b.lower() for b in srep.blockers), f"{bad_name}: {srep.blockers}")
-            self.assertFalse(airep.ok, f"{bad_name}: expected C43 blocker")
+            airep = rosctl.check_ai_declaration(self.proj)
+            self.assertFalse(airep.ok, f"{bad_name}: expected C117 blocker")
 
     def test_flowchart_cli_registers_manifest_passes_stage_figures_and_blocks_json_bypass(self):
         self.write("submission/JOURNAL_PROFILE.md",
@@ -351,16 +349,6 @@ class TestPublishingAccessAndCliFixes(ProjectCase):
         self.write("submission/REPORTING_CHECKLIST.md", "# Checklist\n\nGuideline: ARRIVE 2010\n\n" + table)
         rep = rosctl.check_reporting_checklist(self.proj)
         self.assertTrue(any("[C106]" in b for b in rep.blockers), rep.blockers)
-
-    def test_ai_declaration_includes_model_version_and_publisher_warnings(self):
-        rows = [{"tool": "Claude Code", "model": "claude-sonnet", "model_version": "4.5", "purpose": "drafting text"}]
-        tf = rosmanu.ai_declaration(rows, "taylor")
-        self.assertIn("claude-sonnet 4.5", tf)
-        self.assertIn("WARNING (Taylor & Francis policy)", tf)
-        mdpi = rosmanu.ai_declaration(rows, "mdpi")
-        self.assertIn("both the Acknowledgments section", mdpi)
-        els = rosmanu.ai_declaration(rows, "elsevier")
-        self.assertIn("figure caption", els)
 
     def test_rosaccess_blocks_shadow_redirects_and_partial_pdf_source(self):
         handler = rosaccess._NoBlockedRedirect()
