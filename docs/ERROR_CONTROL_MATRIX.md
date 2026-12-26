@@ -287,7 +287,7 @@ Enforcement: fail-closed gate: 80, fail-closed gate + human gate: 65, mandatory 
 | H05 | human | literature | `rosctl approve literature` | The sources cited in NOVELTY_VERDICT really say what is attributed to them, and they are primary sources. |
 | H06 | human | protocol | `rosctl approve protocol` | The design matches the question; causal claims only where the design identifies causation; controls and confounders are listed. |
 | H07 | human | protocol | `rosctl approve protocol` | Experimental unit, replication, blocking and season/location effects are correct (no pseudoreplication). |
-| H08 | human | protocol | `rosctl approve protocol` | Sample size/power and every protocol constant (doses, rates, varieties, seasons, local units, standards) come from cited official sources. |
+| H08 | human | protocol | `rosctl approve protocol` | Every protocol constant has a cited source, or is marked 'own choice' with its reason (computing settings and design choices only). Facts about the outside world (doses, rates, varieties, seasons, local units, standards) and the effect size behind the sample size/power always need a cited official source. |
 | H09 | human | protocol | `rosctl approve protocol` | Model choices are right: fixed vs random effects, sum-of-squares type, transformations, assumption checks, post-hoc tests, interactions. |
 | H10 | human | review | `rosctl approve review` | I verified the randomly sampled numbers against the results files and the sampled claims against the source passages. |
 | H11 | human | review | `rosctl approve review` | No overstatement: no may->does, lab->field, correlation->causation, untested mechanisms, or generalisation beyond sites, seasons and populations. |

@@ -51,6 +51,13 @@ class TestCountsInReadme(unittest.TestCase):
             self.assertEqual(found, {real}, pattern)
 
 
+class TestConstantsQuestion(unittest.TestCase):
+    def test_own_choices_are_allowed_but_outside_facts_still_need_a_source(self):
+        text = next(r["description"] for r in rosctl.read_csv(FW / "core/CONTROLS.csv") if r["control_id"] == "H08")
+        self.assertIn("'own choice' with its reason (computing settings and design choices only)", text)
+        self.assertRegex(text, "doses, rates.*effect size.*always need a cited official source")
+
+
 class TestCommandsDocumented(unittest.TestCase):
     def test_every_command_subcommand_and_check_is_in_the_command_reference(self):
         ref = section(README, "## 10. Every command, explained", "## 11. ")
